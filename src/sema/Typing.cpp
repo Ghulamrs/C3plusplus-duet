@@ -162,6 +162,24 @@ Resolution Typer::boundCall(syntax::NodeId id) const {
     return out;
 }
 
+// A by-value class parameter that arrives by address is held as a reference, as the parser declares it (Abi::passedByAddress).
+TypeId Typer::heldParameter(const Parser &p, const std::string &binding, const Local &l, TypeId t) {
+    const Type *b = p.types_.type(t);
+    return !binding.empty() && l.isParameter && l.type != nullptr && !l.type->isReference() && p.dependentType(l.type) && b != nullptr &&
+           !b->isReference() && Abi::passedByAddress(*b, p.target_) ? TypeTable::id(p.types_.referenceTo(b)) : t;
+}
+
+// A name of such a parameter: the `var` before it that declares its serial.
+TypeId Typer::heldParameter(const Parser &p, const std::string &binding, syntax::NodeId name, int serial, TypeId t) {
+    const Type *b = p.types_.type(t);
+    if (binding.empty() || b == nullptr || b->isReference() || !Abi::passedByAddress(*b, p.target_)) return t;
+    for (std::uint32_t k = name.v; k-- > 1; ) {
+        const auto dl = p.declaredLocals_.find(k);
+        if (dl != p.declaredLocals_.end() && dl->second.serial == serial && dl->second.name == p.syntaxTree_.text(name)) return heldParameter(p, binding, dl->second, t);
+    }
+    return t;
+}
+
 void Typer::record(syntax::NodeId id, TypedId t) {
     if (p_.syntaxTree_.node(id).kind == syntax::Kind::Var && p_.declaredLocals_.count(id.v) != 0) {
         // A local's `var` carries the record its names carry - kind Local, the parser's serial, a static one's name - so
@@ -172,6 +190,7 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         out.serial = p_.declaredLocals_.at(id.v).serial;
         out.type = bound(TypeTable::id(p_.declaredLocals_.at(id.v).type));
         if (p_.dependentType(p_.types_.type(out.type)) && autoClass(p_, binding_, id) != nullptr) out.type = TypeTable::id(autoClass(p_, binding_, id));
+        out.type = heldParameter(p_, binding_, p_.declaredLocals_.at(id.v), out.type);
         out.isVolatile = p_.declaredLocals_.at(id.v).isVolatile;
         tree_.setResolution(t, out);
     }
@@ -200,6 +219,8 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         if (out.type.valid() && r->second.what == Parser::Resolved::Local && p_.dependentType(p_.types_.type(out.type)) && autoClass(p_, binding_, id) != nullptr)
             out.type = TypeTable::id(autoClass(p_, binding_, id));     // m8r5k47
         out.type = classNewType(p_, binding_, id.v, out.type);
+        if (r->second.what == Parser::Resolved::Local && r->second.type != nullptr && p_.dependentType(r->second.type) && !r->second.type->isReference())
+            out.type = heldParameter(p_, binding_, id, r->second.serial, out.type);
         if (!binding_.empty() && out.owner.valid()) out.owner = bound(out.owner);     // a covered class's member: the class the program uses
         if (!binding_.empty()) out.symbol = p_.tmpl_.symbolUnder(out.symbol);
         if (!binding_.empty() && p_.tmpl_.bound_.at(binding_).statics.count(id.v) != 0) {     // m8r5e14: the made class's own static
@@ -604,10 +625,12 @@ std::string Typer::recordDiffers(const Parser &p, const TypedTree &tree, TypedId
                                                                                     : p.tmpl_.substitute(p.tmpl_.bound_.at(binding).s, pr->second.type).type));
         const bool ac = pr->second.what == Parser::Resolved::Local && p.dependentType(p.types_.type(want)) && autoClass(p, binding, n.syntax) != nullptr;
         const TypeId wanted = ac ? TypeTable::id(autoClass(p, binding, n.syntax)) : want;     // m8r5k47: the record's auto local
+        const bool held = pr->second.what == Parser::Resolved::Local && pr->second.type != nullptr && p.dependentType(pr->second.type) && !pr->second.type->isReference();
+        const TypeId kept = held ? heldParameter(p, binding, n.syntax, pr->second.serial, wanted) : wanted;
         const bool folded = !binding.empty() && p.tmpl_.bound_.at(binding).values.count(id) != 0;
         const bool st = !binding.empty() && p.tmpl_.bound_.at(binding).statics.count(id) != 0;     // m8r5e14: the made class's static
         const Type::StaticMember sm = st ? p.tmpl_.bound_.at(binding).statics.at(id) : Type::StaticMember();
-        if (r.what != pr->second.what || p.types_.type(r.type) != p.types_.type(wanted) ||
+        if (r.what != pr->second.what || p.types_.type(r.type) != p.types_.type(kept) ||
             p.types_.type(r.owner) != (binding.empty() ? pr->second.owner : p.tmpl_.substitute(p.tmpl_.bound_.at(binding).s, pr->second.owner).type) ||
             r.symbol != (st ? sm.symbol : binding.empty() ? pr->second.symbol : p.tmpl_.symbolUnder(pr->second.symbol)) ||
             r.serial != (st ? (sm.folded ? 1 : -1) : binding.empty() || pr->second.what != Parser::Resolved::Member ? pr->second.serial

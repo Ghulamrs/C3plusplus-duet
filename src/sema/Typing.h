@@ -284,6 +284,8 @@ private:
     TypedId node(syntax::NodeId id);
     // The parser's record, cast type, folded value and literal token for syntax node `id`, copied onto typed node `t`.
     void record(syntax::NodeId id, TypedId t);
+    static TypeId heldParameter(const Parser &p, const std::string &binding, const Local &l, TypeId t);
+    static TypeId heldParameter(const Parser &p, const std::string &binding, syntax::NodeId name, int serial, TypeId t);
     // A Parser::Resolved onto the typed tree's record, field for field, its two types as the table's handles - defined in
     // the class, which cxx3 needs of a member template, and a member because Parser::Resolved is the Typer's to see.
     template <class R> static Resolution copied(const R &r) {

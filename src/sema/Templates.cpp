@@ -1785,13 +1785,18 @@ bool Templates::memberTypeTemporary(syntax::NodeId call, const Substituted &s, c
     return true;
 }
 
+// A by-value class parameter that arrives by address is held as a reference, as the parser declares it (Abi::passedByAddress).
+const Type *Templates::heldParameter(const FrameEvent &r, const Type *t) const {
+    return r.kind == 'd' && r.param && t != nullptr && !p_.dependentType(t) && Abi::passedByAddress(*t, p_.target_) ? p_.types_.referenceTo(t) : t;
+}
+
 // R5-e: what keeps a local or parameter of class `cls`, which the read named over the parameters, from the made body; empty if none.
 std::string Templates::ownedShape(syntax::NodeId var, const Type *cls, bool array, bool param) const {
     if (array) return "an array of them, whose vector helper the replay emits";
     if (cls->kind() == Kind::Union || p_.dependentType(cls) || !cls->isComplete()) return "a union, or a class the binding leaves incomplete";
     const Signature *d = p_.destructorOf(cls);
     if (d != nullptr && (d->access != Access::Public || d->deleted)) return "a class whose destructor is not public";
-    if (param) return d != nullptr ? "a parameter of a class with a destructor, which the Microsoft ABI's callee destroys" : std::string();
+    if (param) return d != nullptr && p_.target_.microsoftNames() ? "a parameter of a class with a destructor, which the Microsoft ABI's callee destroys" : std::string();
     const std::unordered_map<std::uint32_t, int>::const_iterator form = p_.varForms_.find(var.v);
     if (form != p_.varForms_.end() && form->second >= 2) return "a braced initialiser";
     const std::unordered_map<std::uint32_t, Parser::LocalBuilt>::const_iterator l = p_.localBuilt_.find(var.v);
@@ -4963,7 +4968,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             for (std::size_t q = 0; q < read.size(); q++) apartAt_ += std::string(q == k ? " |" : " ") + read[q].kind + "@" + std::to_string(read[q].offset);
             return "the read's " + step + " where the replay has " + frameStepName(y.kind);
         }
-        const Type *t = substitute(s, r.type, At{ p_.at_ }).type;
+        const Type *t = heldParameter(r, substitute(s, r.type, At{ p_.at_ }).type);
         if (t != nullptr && p_.dependentType(t) && r.kind == 'd' && autoFrameClass(r, s) != nullptr) t = autos[r.serial] = autoFrameClass(r, s);     // m8r5k47
         if (t != nullptr && p_.dependentType(t) && r.kind == 'f' && autos.count(r.serial) != 0) t = autos[r.serial];
         if (held && t != y.type) {
@@ -5141,7 +5146,7 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
         else if (r.kind == 'V') save = laid[k];
         else if (r.kind == 'e') size = laid[k];
         if (r.kind != 'd') continue;
-        const Type *t = substitute(s, r.type, At{ p_.at_ }).type;
+        const Type *t = heldParameter(r, substitute(s, r.type, At{ p_.at_ }).type);
         if (p_.dependentType(t) && autoFrameClass(r, s) != nullptr) t = autoFrameClass(r, s);     // m8r5k47: layFrame's
         const Type *stored = t->isReference() ? p_.types_.pointerTo(t->referent()) : t;
         // A member's `this` is declared after its parameters and is its first (definition's paramSlots).
