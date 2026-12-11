@@ -1,5 +1,5 @@
 // R5: a by-value parameter of a class with a destructor, passed by address on Itanium and held as a reference there,
-// made from the read; the caller destroys it, so no body of the callee's is owed (make_pair's shape).
+// made from the read; on Itanium the caller destroys it, on Microsoft the callee (make_pair's shape).
 #define LF_BALANCE_ONLY
 #include "lifetime.h"
 
