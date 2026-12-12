@@ -450,6 +450,7 @@ bool Parser::extendTemporary(const Expr &addr, const std::string &name) {
 
 ExprPtr Parser::endFullExpression(ExprPtr e) {
     if (pendingTemps_.empty()) return e;
+    const syntax::NodeId full = syn(e);
     std::vector<Temporary> mine;
     mine.swap(pendingTemps_);
 
@@ -469,6 +470,8 @@ ExprPtr Parser::endFullExpression(ExprPtr e) {
     int keep = 0;
     if (hasValue) {
         keep = allocateFrameSlot(t);
+        if (patternBody_ && dependentType(t) && full.valid() && frameLog_ != nullptr && !frameLog_->empty())
+            frameLog_->back().serial = static_cast<int>(full.v);     // a dependent value kept: its expression, for layFrame's binding
         ExprPtr where(Var::local("$full", keep));
         where->setType(t);
         ExprPtr save(new Assign(std::move(where), std::move(e)));
