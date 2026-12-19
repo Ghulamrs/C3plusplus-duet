@@ -17185,3 +17185,235 @@ Gates at 29fca897: g++ -Werror build rc 0; exclusions 0/0, comments 0, memory-ga
 node-casts 141), replay-residue rc 0, ide rc 0; FULL self-compile stage 0 102 of 102 (207 s); run.sh plain 1,549 passed, 0
 failed. **Not run (the box's slots queued 13 min behind the gates; the hour): run.sh -templates=subst (stopped mid-run), typed.sh
 both, subst.sh, identical four targets, -check census at 29fca897** - owed before the merge. Owed to Windows: names.sh for template-subst-classid (no .nonames written), clang's .expected (g++'s now).
+
+### R5: the `T()` row under a call's argument (m8r5e79), 2026-12-09 - two walls lifted, the 52 at the held map:97 family's third
+
+Branch m8-r5e79 at m6d-w88 51398fa8 (= REF; g++ -Werror builds it, no merge fault). Log `boxkit/m8r5e79-handover.md`. **REF
+-check (x86_64-linux, 102 rc 0): falling back 106,621, members 62,953, functions 5,147, 0 replayed, frame differ 0 (66,402), made
+differ 0 (132,804); the largest free row 52 "a value-initialised class `T()` but a return's or a declarator's ... under a call's
+argument" = map:97 29 + unordered_map:66 5 site lines, the class V of operator[]'s `value_type(k, V())`.** Two steps, each
+measured: fdeedd4e - the `T()` as a call's argument (not the callee) passes as a return's or a declarator's; the 52 then stopped at
+callArgTypes ("a call a function template may answer over ... a class prvalue", pair's constructor). a4d83732 - callArgTypes takes
+`V()` of a class with no destructor as a class prvalue. **NEW a4d83732 -check: totals = REF, frame differ 0, made differ 0, 0
+replayed; the 52 now stand at "a member call on a bound class over an argument the read does not type here (a class prvalue whose
+constructor binds a prvalue by its own temporary, a slot the replay lays apart)"** - `tree_.insertUnique(value_type(k, V()), &made)`,
+the class-V twin of the held 102 row (scalar V, map:97's lane): nothing made, so the measure without -check is REF's by
+construction (REF 2,321: members 1,443, functions 315, member-templates 327, sfinae 139, constexpr-ahead 73, defaults 24). Probe
+template-subst-valueinit-arg (map, unordered_map and a function template's own `f(k, T())` over a class with a constructor and
+one without): g++ = .expected, NEW -O0/1/2 plain and -templates=subst right. EXCLUSIONS five Templates.cpp citations +4.
+Owed: the third wall is the map:97 lane's; clang's .expected (g++'s now) and names.sh for the probe on Windows.
+
+**R5: the class-V `value_type(k, V())` wall (m8r5e81), 2026-12-09.** Over m8r5e79's 1acd03ae, Linux only. 62824f16 -
+prvaluesBound lays a slot for a constructor's `const V &` bound to `V()` of a class with no destructor (valueInitBound), and
+callArgTypes' refusal passes it; the implicit-destructor refusal splits its text (class `V()` / scalar). **NEW 62824f16 -check
+(102 rc 0): totals = REF (falling back 106,621; members 62,953; functions 5,147), frame differ 0 (66,402), made differ 0
+(132,804), 0 replayed; the 52 stay at their text** - nothing made, so without -check is REF's 2,321 by construction (k0 not
+run: the hour). Why: the pair constructor overload resolution chooses for `V()` is `pair(const T1 &, T2 &&)` (include/utility
+27, 51), an rvalue reference, which valueInitBound (const lvalue only) does not take - the next step is valueInitBound over
+`V &&`, then the frame check of that slot; the 102 (scalar V, implicit destructor) untouched. FULL self-compile stage 0 102/102.
+The probe template-subst-valueinit-bound was withdrawn (b8ff60f5): its `slot()` of an array of a class meets the refusal
+"would run ... constructor once per element". Not run: run.sh, typed.sh, subst.sh, identical, static gates (EXCLUSIONS five
+Templates.cpp citations +5, 8025bcb9, each read at its fail line). Owed to Windows: nothing new.
+**R5: make_pair's by-value class parameters with a destructor (m8r5e80), 2026-12-09 - the 128 made on Itanium.** m8r5e77 found the
+shape (a revert on m8-r5e77, f680d448): the replay holds a parameter Abi::passedByAddress as `T &` (ParserTopLevel.cpp's `held`), the
+read's dependent `T a` was laid as the object. Templates::paramHeld gives layFrame's and madeFromRead's 'd' of a parameter the
+parser's rule: a class passed by address is its reference (stored a pointer, declared `T &`); ownedShape refuses the destructor
+parameter only where Abi::calleeDestroys (Microsoft, guardParameter), by name as before. The Typer needs nothing: the lowering takes
+a class parameter's address from its incoming value whatever its typed `var` says. Probe template-subst-byvaldtor (m8r5e77's;
+g++ = .expected; -O0/1/2 plain and -templates=subst ok, ledger 0; -check frame 3 equal, made 3 equal). REF e38dc6b3 (w88).
+**x86_64-linux WITHOUT -check (102 rc 0): falling back 2,321 -> 2,193 - functions 315 -> 187; members 1,443, member-templates 327,
+sfinae 139, constexpr-ahead 73, defaults 24 unchanged.** -check NEW: 106,621 (= REF), 0 replayed, frame differ 0 (equal 66,402 ->
+66,530), made differ 0 (132,804 -> 133,060), covered functions 4,832 -> 4,960: the row is gone, no sub-shape of it left on
+x86_64-linux. Owed to Windows: names.sh for template-subst-byvaldtor, clang's .expected (g++'s now); the row stays refused there.
+### R5: __hash_table:84's const find through `const_cast<C *>(this)` (m8r5e78), 2026-12-09
+
+The row m8r5e75 found and did not make: 38 members, one site, include/__hash_table:84:20, `const_iterator find(const Key &k)
+const { return const_cast<__hash_table *>(this)->find(k); }`. Its split line at 51398fa8 is nondependentCall's "a call through a
+value or a member with a type-dependent part" (m8r5e75's name never fired: a Cast node's text is the whole `const_cast<...>`;
+m8r5e76's e20b6526 names it apart in nondependentCall). cf0ee9a7 makes the call: substShape's Call case takes
+`const_cast<C *>(this)->f(k)` (constThisCast) on castObjectClass's class through memberCallOn - the non-const set, the const
+twin dropped for a non-const object. The probe template-subst-constfind then showed the second wall: the return's iterator ->
+const_iterator by the constructor template is not built by the lowering ("outside the SSA lowering: a constructed class returned
+from another type", -templates=subst at -O0/1/2) and the made frame differs (the replay's const_iterator slot). 502eb1f0
+refuses by name where the made call's class result is a return's operand converted to another class: **"a call through
+`const_cast<C *>(this)` whose class result the return converts to another class, which the lowering does not build"** - the 38
+now stand under that name; nothing more is made. The next step is the return's conversion by a constructor template (a
+constructed class returned from another type, in the lowering and in substShape's frame).
+
+Measure (x86_64-linux): REF 51398fa8 -check falling back 106,621 (members 62,953, functions 5,147), frame differ 0 (66,402), made
+differ 0 (132,804), 82,463 classes / 0 replayed; NEW 502eb1f0 the same, but sfinae-trials 35,529 (+1, Templates.cpp's own unit,
+whose source changed). WITHOUT -check, REF 2,321 (members 1,443, functions 315, member-templates 327, sfinae 139, constexpr-ahead
+73, defaults 24). Probe: g++ = .expected; NEW -O0/1/2 plain and -templates=subst all right; -check frame 14 equal, 0 differ.
+Static gates at 502eb1f0: comments 0, memory-gate lower, ast-residue rc 0 (ExprPtr 2012, node-casts 141), replay-residue rc 0,
+ide rc 0; exclusions: Templates.cpp's five citations moved +24, re-pointed by hand (6955, 8770, 8466, 6249, 6197; the check not
+re-run). Not run (the hour; the slots queued behind two other lanes' builds): run.sh, typed.sh, subst.sh, identical, FULL self-compile,
+NEW without -check. Owed to Windows: names.sh for template-subst-constfind, clang's .expected (written by hand, held to g++).
+### R5: __hash_table:84's return converting the call's iterator to const_iterator (m8r5e82), 2026-12-09
+
+m8r5e78's second wall, 24 members at 364b2ae8 (one site, include/__hash_table:84:20). Tried and reverted (e49f9e73): dfaf0df3,
+0acefeae, 2b6d84f9 instantiate the return class's constructor templates for the call's class (instantiateConstructorTemplates),
+take rankedBest's public `C(const D &)`, and record it in either door's Bound::converts by the call node (returnsConverted_; the
+member door held no convertsHeld_); Typer::convertedBuilt answers it under the binding, so Lowering::returnConstructed's
+convertedTemporary builds it. Probe template-subst-constfind: g++ = .expected, -O0/1/2 plain and -templates=subst right, the 2
+members made (falling back 0) - but **-check frame differs 2: the replay lays the converted temporary's slot (`a@32`, the
+const_iterator, beside the call's `a@24` iterator) that the read's frame (readFrames_) lacks**. The next step: an 'a' FrameEvent of
+the return's class at the return's step where returnsConverted_ records, then the census. Note: cxx3 refuses `::Kind::Void` in an
+expression (the self-compile of Templates.cpp) - temporarySignature spells the constructor's type.
+
+Measure (x86_64-linux, REF 364b2ae8, 101 of 102 units - the Templates unit read 0acefeae's sources and failed on `::Kind`):
+-check falling back 98,777 (members 59,100, functions 4,898), frame differ 0 (62,582), made differ 0 (125,164), 79,747 classes / 0
+replayed; WITHOUT -check 2,004 - members 1,312, functions 174, member-templates 296, sfinae 128, constexpr-ahead 70, defaults 24.
+NEW = REF (the branch's tree is 364b2ae8's). No gate run on NEW (nothing kept). Owed to Windows: nothing new.
+### R5: __hash_table:84's return, the converted temporary's slot in the made frame (m8r5e84), 2026-12-09
+
+m8r5e82's work brought back (71fb3360 = `git revert e49f9e73`) and its frame differ mended (7d462465): the read logs the call
+`const_cast<C *>(this)->find(k)` as an 'M' (keyed by the call node), and layFrame's 'M' now pushes, after the call's slot, the
+return's converted temporary - Bound::converts at that call with a two-parameter constructor signature (returnsConverted_'s) -
+into `bound`, so it is laid and held against the replay's `a@32` as completeCall's other trailing slots are. Probe
+template-subst-constfind: g++ = .expected, -O0/1/2 plain and -templates=subst right, -check frame (16) member: equal, made equal.
+EXCLUSIONS' five Templates.cpp citations +4 (7715f6e2).
+
+Measure (x86_64-linux, REF 364b2ae8, NEW 7715f6e2, both over NEW's 102 sources): WITHOUT -check falling back **2,193 -> 2,155**:
+members 1,443 -> 1,405; functions 187, member-templates 327, sfinae 139, constexpr-ahead 73, defaults 24 equal. -check: frame differ
+0 (66,537 -> 66,575 equal), made differ 0 (133,074 -> 133,150), 82,463 classes / 0 replayed; the row ("a call through
+`const_cast<C *>(this)` whose class result the return converts ...") 38 -> 0; sfinae-trials 35,532 -> 35,570 under -check only
+(the constructor template's trials; equal without it). Gates on NEW: FULL self-compile 102/102; run.sh plain and -templates=subst 1551/0; typed.sh both 1176/0; subst.sh 0 failed
+(3 counts below the record, not re-recorded); identical vs REF x86_64-windows/-linux -O0/1/2 plain and subst 10,665 / 0 differ
+each (arm64-darwin and tms6747 not run: the hour); static
+(exclusions 0/0, comments 0, memory-gate lower, ast-residue and replay-residue rc 0). Owed to Windows: names.sh for
+template-subst-constfind (m8r5e78's probe).
+
+**R5: the class-V `value_type(k, V())` bodies past `pair(const T1 &, T2 &&)` (m8r5e83), 2026-12-09.** Over 506f6366 (m8r5e81's
+0cb58590 + m6d-w89; it and REF build with g++ -Werror - no merge fault), Linux only. 3bb34c15: valueInitBound takes a `V &&` as
+well as a `const V &`. **-check (102 rc 0) NEW = REF: falling back 106,622, members 62,953, functions 5,147; frame differ 0
+(66,530), made differ 0 (133,060), 0 replayed (82,463). WITHOUT -check NEW = REF 2,193 by part** (members 1,443, functions 187,
+member-templates 327, sfinae 139, constexpr-ahead 73, defaults 24). The 52 (map:97 45, unordered_map:66 7) all pass their wall,
+0 made: 34 (map:97; Lowering, Typing, ParserTopLevel) meet "a class prvalue of an implicit destructor whose constructor binds a
+value-initialised class `V()`"; 11 (map:97; Templates, Lowering, C6xPipe) "a data member of a call's result other than a scalar"
+(`tree_.nodeValue(n).second`); 7 (unordered_map:66; Typing, ParserStmt, ParserExpr) "a member that is no data member of a bound
+class reached by name" (`at->second`). The 102 scalar row untouched. Probe template-subst-valueinit-rref (ledger 0): g++ =
+.expected, NEW -O0/1/2 plain and subst right, -check frame/made equal. FULL self-compile 102/102; run.sh plain and subst 1553/0;
+typed.sh both 1178/0; subst.sh 1 failed (door class-members shape 19 > 14, functions 61 > 60, valueinit-arg.cpp:24:30 not
+recorded - REF's run not ended at hand-back); static: memory lower, ast-residue/replay-residue/ide rc 0, comments fixed (d9179acb,
+the base's 1286), exclusions re-pointed (8b4beaac, the base's five). Not run: identical. Owed to Windows: names.sh and clang's
+.expected for template-subst-valueinit-rref.
+
+**R5: map:97's `value_type(k, V())` under an implicit destructor - a declaration's temporaries owe no block pad (m8r5e85),
+2026-12-09.** Over m8r5e83's 0b0ceba8 (= REF), Linux only. The root of m8r5e42's "f@17 f@96 e@96": map:97 is `__tree_link *n =
+tree_.insertUnique(value_type(k, V()), &made);`, a declaration, whose temporaries temporaryEffects flushes - never statementTemps_ -
+so the replay's block opens no wrapCleanups and lays no slot; the read's 'T' owed its block's 'W' slot whatever the statement.
+a891109f: the read logs 'Y' (endFullExpression: the block's pad) and 'X' (temporaryEffects: none); layFrame's 'T' with a
+destructor owes the 'W' slot and ownedPads_ only past a 'Y' (a 'T' no mark ends is owed as before); callArgTypes' refusal "a class
+prvalue of an implicit destructor whose constructor binds a value-initialised class `V()` / a scalar prvalue ..." is gone (both).
+**x86_64-linux WITHOUT -check (102 rc 0): falling back 2,193 -> 2,131 - members 1,443 -> 1,381; functions 187, member-templates
+327, sfinae 139, constexpr-ahead 73, defaults 24 unchanged.** -check NEW: 106,623, 0 replayed, frame differ 0 (equal 66,530 ->
+66,592), made differ 0 (133,060 -> 133,184). The 62 made are m8r5e42's scalar map:97 bodies (map<string, int/long/...>); the 34
+class-`V` bodies pass to the next wall, map:97's 45 "a data member of a call's result other than a scalar" (`.second` of class V,
+the 11's). Probe template-subst-valueinit-dtor (map<string, Pt/Raw>, a Two<Key, V> with a written Key destructor; ledger 0): g++ =
+.expected; -check frame/made equal. subst.sh's one failure (class-members shape 19 > 14, functions 61 > 60, valueinit-arg.cpp:24:30)
+is REF's too (REF 0b0ceba8 subst.sh, same three lines) - the base's, not re-recorded. EXCLUSIONS ParserExprCall.cpp 703 -> 705.
+Owed to Windows: names.sh and clang's .expected for template-subst-valueinit-dtor.
+
+## R5 by Claude Duet: 27 commits on m6d-w89, reviewed and mended (C3plusplus-duet c3-on-w89, 2026-12-11 to 2026-12-13)
+
+Base m6d-w89 4193650e. The review's #4-#21 and #23-#31: b040d2ac, 2bb408e5, d3e52f7c, 30c369e9, 75ed7b36, 3f2a36e3,
+6301ecaa, 174fa5d7, a880d39a, 49546c17, 05be0bcf, c53ff044, 559c837f, a7857745, 09229dca, 93870b28, 5221c8ae, 5ef6c4da;
+after the rebase (a46011f9) a9ee5cb1, adf9ac58, bdd19cc9, 928d3bb2, cca0ed3d, e21a98d0, 6d82d3f3, 570d84dd, fb68a906. Each
+makes one more shape from the read, as this tree's own R5 lanes do; each commit's message holds its gates, and the working
+notes hold the Windows census commit by commit under the old sum (2,569 -> 725; 625 at the rebase). The sum was wrong until
+4997aee3 (see M6-PLAN's entry of 2026-12-13): the honest figures are 3,077 at w89's start, 706 at 4997aee3, 747 at f46c9157
+and 1,241 at the mending's tip (6a9f6e96's +528). Fable 5.2's findings on this work were F6 (ceilings raised: back to the
+base's 59 shapes and 18 unread in 13 reasons), F7 (counts in place of equality, cca0ed3d's parser re-read and magic keys,
+reused frame-log fields, flag parameters: 8319ae18, eba410f0) and F10 (adf9ac58's expected output: 6a9f6e96); the mending's
+commits and gates are in M6-PLAN's entry. Owed: the subst cases' run on the Windows box beyond the GitHub check, names.sh.
+
+## R5 by Claude Duet: the approval review's mending (C3plusplus-duet c3-on-w89, 2026-12-13)
+
+Fable 5.2's approval review approved 33 of 36 corrections (91.7%). The mending is in M6-PLAN's entry of the same date:
+bc740bd6, f7e026d2, 9c6d6782, 4354048e (the cases ceiling 59 -> 38 shapes, self 3 -> 1), 73e37809, a72b09ba.
+cca0ed3d's read of a pack template's body per pack length stays until M8.4's pack expansion, and the template check now
+compares against it.
+
+## R5 by Claude Duet: Windows fallbacks after the approval review (C3plusplus-duet c3-on-w89, 2026-12-13 to 2026-12-14)
+
+39 commits, 16699d2a to b242c5bc, each one more shape made from the read with its own case and its gates in its message.
+13faaef3 drops 6a9f6e96's pair<const K, V> constructor from the key alone, as asked. The Windows census (census-safe.sh,
+back=) goes 1,241 at the mending's tip, 1,217 at 16699d2a, 890 at 13faaef3, 718 at 0984234d, 629 at 9d8a9a71, 495 at
+23b8ef7a, 493 at 7df97d43 and 431 at b242c5bc (members 250, functions 129, member templates 47, defaults 4, constexpr
+ahead 1). Every step keeps check mode clean (no made body differs from the replay's) and the replay sweep (REF_FLAGS=""
+against -templates=subst on one binary) at the same content set. Left: functional's explicit-argument pack calls (M8.4),
+vector's placement new of classes with destructors, unordered_set's iterator conversion for operator!= (patch
+cast-temporary-wip-2026-12-13.diff), made calls that fill default arguments (unordered_map's V()), OptCore.h:273's
+conditional with class temporaries in both arms, and about twenty single shapes.
+
+## R5 by Claude Duet: Windows fallbacks after the four mended fixes (C3plusplus-duet c3-on-w89, from 2026-12-15)
+
+From af1e475e, each commit one more shape made from the read, with its own case, its subst-made.list count and its
+gates in its message. The Windows census (census-safe.sh, back=): 443 at af1e475e, 427 at 1f2dff2c (a const lvalue's
+copy past a constructor template), 396 at cccbde6e (a value-initialised `new T()` of a class), 386 at 7822cf5d (a
+`sizeof(T)` beside a static the class folds from it, deque's block size, folded again under the binding), 366 at 7df0b10f
+(an `auto` local from `*p`, `p[i]` or `std::move` of one whose element is a scalar, sort's pivot and swap), 351 at e6280094
+(`a[i] == b[i]` over a class's operator[] giving a scalar, vector's `==` and `<`), 348 at 038fa0a4 (an operator over a class
+member of another template than its object's, pair's `a.first < b.first` over strings; a pair of pairs stays the replay's),
+342 at 52b5aeaa (a `switch` over no template parameter, each label a literal or an enumerator the read folds, floatingArith
+and floatingCompare; a label over a parameter, `sizeof(T)` or `T(x)`, stays the replay's), 329 at d2a7c81b (`C<T>()` of a
+class no constructor builds, its temporary the zeroed bytes, sort's and stable_sort's `__sort_less<T>()`), 329 at 953feb91
+(`true`, `false` and `nullptr` passed as prvalues to a class temporary, `found(a[0], true)`; the gain is in the suite only),
+329 at 19ad4936 (`C(x)` cast to a class another template's member names, its temporary built by the constructor the read
+picks; the gain is in the suite only), 304 at the next (a prvalue of another class converted by `C(const D &)`, its constructor
+templates made first: `at != t_.end()`, `const_iterator at = t_.find(k)` and `const_iterator(t_.insertNew(k))`, unordered_set's
+insert), 274 at the next (a node's `: value(v)` copying a `pair<const K, V>`, pair's constructor from `pair<K, V>` ranked
+as a loser with its templates made), 258 at the next (a class over a pack read again for each pack length its
+specializations ask, its members forwarding the pack to a function object through `*p` or through a function pointer held in
+a local, a parameter or a data member: std::function's model and its call, scalars only; a function object through `*`
+returning a class stays the replay's. A pack member's declaration read by plain -check=templates is its pattern, so the
+case's class-members and partial-members shapes are recorded at 5 and 1; under -templates=subst the read per length matches), 241 at the next (`std::forward<A>(x)` over an A that is a reference
+to a class, an lvalue returned as `std::move`'s xvalue is: the deduced call made, its reference binding the local), 222 at the next (a call through a
+function pointer whose parameters are references, to a class or not: std::function's model and its call over `const C &` and `C &`;
+a class taken by value stays the replay's, which copies it into a slot of its own), 198 at the next (that class by value made as
+well where it has no destructor: the read logs its dependent call, and the copy's slot is laid where the replay's completeCall lays it), 173 at
+the next (a lambda behind std::function taking such a class by value made as well: its call through `*` lays the copies after any
+returned class's slot, as the replay does; a class's prvalue argument stays the replay's, which lays its temporary first), 165 at the
+next (a `?:` whose arms are values of one class with no destructor and a trivial copy made as well: such an arm's temporary needs no
+guard, and `C()` of a class the read knew types as that class), 141 at the
+next (`T()` of a class whose constructor takes defaults made as well: those defaults are read once, as `T()` reads them, and each
+made body lays their temporaries before the argument's own; a constructor of a template keeps the replay), 141 at the
+next (a range-based for over a dependent named range whose class gives member begin and end
+returning pointers is made from the read: its iterator slots are typed under the binding and the
+loop calls the class's own begin and end; ADL ends, class iterators and prvalue ranges keep the replay), 141 at the
+next (a range-based for over a library class in a read: the held class is made and the read
+made again, the last call's argument flag is no longer read, no class is made over the read's own
+local class, and a read made again names its local class anew), 141 at the
+next (a class written inside a member template's body with data members alone is made under
+the binding as the instance's own local class, and the replay beside it takes that class), 141 at the
+next (the made member body is laid out under the binding its walk extended with the local classes
+it made, so a range-based for over a container of such a class types its ends), 141 at the
+next (a braced temporary of a plain class of scalar members, each value of its member's own
+type, is made from the read as the parser's plain temporary; a conversion that could narrow keeps
+the replay), 141 at the
+next (a class local copy-initialised from a call's prvalue of its own trivially copied class, the
+call dependent, is the call's result, the read's guess at its constructor dropped), 141 at the
+next (an `auto` or `const auto` local initialised from a member call on an object of a fixed
+class takes that call's return type as the binding chooses it, and a read frame's local is typed
+from its own `var` node, never from a same-named local of another body), 141 at the
+next (a dependent-name call of a member over a built-in operator on such a local's member,
+`add(pad->second * key.weight)`, types its argument: the local's name takes its type from its
+initialiser and its `->` the operator-> the body's walk chose), 141 at the
+next (a dependent-name call of a member from a non-const member body, where every member of
+that name is const, ranks them over the arguments alone, the implied object binding each alike), 141 at the
+next (a class local assigned a value-initialised prvalue of its own non-dependent class,
+`cur = Block();`, takes it by the class's move assignment), 141 at the
+next (a member of a subscript's element the walk chose, `costOf(s[k].ins)`, passed as an
+lvalue of the member's type), 141 at the
+next (a local of a non-dependent class from an ADL-only call returning that class by value,
+`const Control c = controlOf(s[k].ins)`, is the call's result, with no constructor record), 141 at the
+next (a class local assigned that call's class result, `d = controlOf(s[k].ins)`, takes it by
+the class's move assignment once the call is chosen), 141 at the
+next (a member call on a bound object's public data member, `e.dir.begins()` through
+`const E &e = s[k]`, the local bound to the element and not copied), 141 at the
+next (an operator over a class data member of an element or a call's result, `s[j].label == c.target`,
+replayed: the walk chose no operator for it, and the made body reached the lowering untyped), 141 at the
+next (a member call on a data member of an element, `s[k].dir.ends()`, once `s[k]` is chosen,
+returning a scalar or void), 140 at the
+next (an operator over a class data member of an element or a call's result, `s[j].label == c.target`,
+chosen once `s[j]` is; its operand typed after the walk).
