@@ -6,6 +6,8 @@
 # host target. The cases that are meant to fail to compile (<case>.error)
 # are the front end's and are not run here.
 #
+# tests/tms6747-ccs.txt names the cases left out because they fail on TI's CCS 5.5 simulator as well, the measure the
+# owner set (2026-12-20); a case named on the command line runs all the same.
 # Two lists of cases are skipped by name, each with its reason beside it:
 # tests/tms6747-exceptions.txt, the cases that throw or need a landing pad,
 # which this target does not unwind yet; and tests/tms6747-lp64.txt, the
@@ -61,6 +63,7 @@ one() {
     fi
     if [ -z "$only" ] && grep -q "^$base[[:space:]]" tests/tms6747-exceptions.txt; then echo eh > "$OUT/$base.verdict"; return; fi
     if [ -z "$only" ] && grep -q "^$base[[:space:]]" tests/tms6747-lp64.txt; then echo lp64 > "$OUT/$base.verdict"; return; fi
+    if [ -z "$only" ] && grep -q "^$base[[:space:]]" tests/tms6747-ccs.txt; then echo ccs > "$OUT/$base.verdict"; return; fi
 
     # The CPU limit catches a hang, so it is twice the slowest ordinary case: regex-ecmascript takes 5 s at -O2 alone, and two jobs
     # on the Linux box's hyperthread siblings took it past 10 (M2.7).
@@ -166,9 +169,10 @@ JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
 cases | xargs -P "$JOBS" -I{} sh "$0" --one "$only" {}
 for base in $(cases); do cat "$OUT/$base.report"; done
 count() { cat "$OUT"/*.verdict 2>/dev/null | grep -cx "$1" || true; }
-pass=$(( $(count pass) + $(count simskip) )); simskip=$(count simskip); vmskip=$(count vmskip); fail=$(count fail); skipEh=$(count eh); skipLp=$(count lp64); skipNt=$(count notarget)
+pass=$(( $(count pass) + $(count simskip) )); simskip=$(count simskip); vmskip=$(count vmskip); fail=$(count fail); skipEh=$(count eh); skipLp=$(count lp64); skipNt=$(count notarget); skipCcs=$(count ccs)
 
 echo "tms6747.sh: $pass passed, $fail failed, $skipEh skipped for exceptions, $skipLp skipped for a 64-bit long, $skipNt not for this target"
+echo "tms6747.sh: $skipCcs left out as failing on TI's CCS 5.5 simulator too (tests/tms6747-ccs.txt)"
 [ "$SIM" = 1 ] && echo "tms6747.sh: every pass also on sim6747 (asm6x, lnk6x, $RTSLIB) but $simskip in tests/tms6747-sim.txt"
 echo "tms6747.sh: $vmskip not run on vm6747 (tests/tms6747-vm.txt)$([ "$SIM" = 1 ] && echo ", run on sim6747 alone" || echo ", and SIM=0 runs no other leg")"
 if [ -n "$CYCLES" ]; then

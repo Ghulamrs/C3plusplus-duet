@@ -1,0 +1,8 @@
+# Cases left out of the tms6747 checks because they fail on TI's CCS 5.5 simulator too, the measure the owner set on
+# 2026-12-20 ("if it also faults on ccs5.5 simulator too, then exclude these checks for tms6747 target"). Each was linked
+# by cl6x 7.4.4 against rts6740_elf_eh.lib and run there on the Windows box that day, with no flags and at -O2; the result
+# is beside it. A case named on the command line runs all the same. A line goes when its case runs right on that simulator.
+condition-variable prints nothing and runs out its time on CCS 5.5, as it hangs sim6747 and prints nothing on vm6747
+aggregate-member-own-destructor prints on CCS 5.5 the wrong output sim6747 prints; vm6747 alone runs it right
+full-expression-kept-extra-temporaries prints on CCS 5.5 the wrong output sim6747 prints; vm6747 alone runs it right
+member-template-constructor-base prints on CCS 5.5 the wrong output sim6747 prints; vm6747 alone runs it right
