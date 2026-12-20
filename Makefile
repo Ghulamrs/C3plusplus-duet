@@ -108,7 +108,7 @@ BINDIR  ?= .
 PROGRAM  = cxx3
 TARGET   = $(BINDIR)/$(PROGRAM).exe
 
-.PHONY: all test golden corpus open comments clean help tsan determinism
+.PHONY: all test golden corpus open comments clean help tsan ubsan determinism
 
 all: $(TARGET)
 
@@ -224,8 +224,22 @@ $(TSANDIR)/cxx3.exe: $(TSANOBJS)
 tsan: $(TSANDIR)/cxx3.exe
 	@./tools/tsan-check $(TSANDIR)/cxx3.exe
 
+# **The compiler under UndefinedBehaviorSanitizer** (0dfddec4's four fixes): the sources built with
+# -fsanitize=undefined into obj-ubsan/, then tools/ubsan-check - the cases that reach those four
+# places, on every target at -O0 and -O2, failing on any report.
+UBSANDIR  = obj-ubsan
+UBSANOBJS = $(patsubst src/%.cpp,$(UBSANDIR)/%.o,$(SRCS))
+$(UBSANDIR)/%.o: src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -fsanitize=undefined -fno-sanitize-recover=undefined -MMD -MP -c $< -o $@
+$(UBSANDIR)/cxx3.exe: $(UBSANOBJS)
+	$(CXX) $(CXXFLAGS) -fsanitize=undefined -o $@ $(UBSANOBJS)
+-include $(UBSANOBJS:.o=.d)
+ubsan: $(UBSANDIR)/cxx3.exe
+	@./tools/ubsan-check $(UBSANDIR)/cxx3.exe
+
 clean:
-	rm -rf $(OBJDIR) $(TARGET) $(TSANDIR)
+	rm -rf $(OBJDIR) $(TARGET) $(TSANDIR) $(UBSANDIR)
 	rm -rf tests/out-run tests/out-emit tests/out-emit-O2 tests/out-corpus tests/out-open tests/out-tsan tests/out-syntax tests/out-typed
 # **tests/out-emit.golden is deliberately not on that line**, and this is the
 # exception the rule below is otherwise right about: a golden is recorded before

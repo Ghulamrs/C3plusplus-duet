@@ -1,0 +1,21 @@
+#!/bin/sh
+# The compiler under UndefinedBehaviorSanitizer: `make ubsan` builds a -fsanitize=undefined cxx3 into obj-ubsan/ and
+# hands it here. Each case named, or every case, compiled for the four targets at -O0 and -O2; a compile that prints
+# "runtime error:" is a report, and any report fails the check. A case the compiler refuses is no report.
+#
+#   tools/ubsan-check obj-ubsan/cxx3.exe [case ...]
+set -u
+cd "$(dirname "$0")/.." || exit 2
+UBSAN=$(cd "$(dirname "${1:?tools/ubsan-check: needs the instrumented compiler}")" && pwd)/$(basename "$1")
+shift
+T=tests/out-ubsan; rm -rf "$T"; mkdir -p "$T"
+JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
+if [ $# -gt 0 ]; then for c in "$@"; do echo "tests/cases/$c.cpp"; done; else ls tests/cases/*.cpp | grep -v '\.part\.cpp$'; fi |
+    UBSAN="$UBSAN" T="$T" xargs -P "$JOBS" -n 1 sh -c '
+        for arch in x86_64-linux x86_64-windows arm64-darwin tms6747; do for O in -O0 -O2; do
+            "$UBSAN" -nologo -arch $arch $O -S "$0" -o /dev/null 2>&1 | grep "runtime error:" | sed "s|^|$(basename "$0" .cpp) $arch $O: |"
+        done; done' > "$T/reports.txt"
+n=$(wc -l < "$T/reports.txt" | tr -d ' ')
+head -20 "$T/reports.txt"
+echo "ubsan-check: $n reports"
+[ "$n" -eq 0 ]

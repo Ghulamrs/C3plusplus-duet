@@ -10,6 +10,7 @@ tests/out-*/
 cxx3 *.exe
 obj-msvc/
 obj-tsan/
+obj-ubsan/
 winout-tools/
 cxx3-msvc.exe
 
