@@ -19,13 +19,15 @@
 #      differs from its replay, or that the check failed, is one tests/subst-check.known records, a count a case and target.
 #   9. suite: the suite's bodies made by replay under the switch and their distinct reasons, for each target that
 #      tests/subst-suite.ceiling names: a count there only goes down.
-#   tests/subst.sh [run|typed|census|bodies|self|fallbacks|same|check|suite]...   (all nine by default)
+#  10. status: the status block at doc-cxx3/M8-PLAN.md's head holds the figure lines of tests/subst-fallbacks.ceiling
+#      and tests/subst-suite.ceiling as they stand.
+#   tests/subst.sh [run|typed|census|bodies|self|fallbacks|same|check|suite|status]...   (all ten by default)
 cd "$(dirname "$0")/.."
 CXX1="${CXX1:-./cxx3.exe}"
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}
 OUT=tests/out-subst
 export CXX1 OUT
-steps="${*:-run typed census bodies self fallbacks same check suite}"
+steps="${*:-run typed census bodies self fallbacks same check suite status}"
 bad=0
 mkdir -p "$OUT"
 # ceiling <corpus> <suffix>: from $OUT/*.<suffix>, the unread bodies ("count door | reason"), each door's sums ("door <name>
@@ -512,7 +514,14 @@ suite)
         if [ "$reasons" -gt "$heldReasons" ]; then echo "FAIL suite $arch: $reasons reasons above the ceiling of $heldReasons"; bad=$((bad + 1)); fi
         if [ "$back" -lt "$heldBack" ] || [ "$reasons" -lt "$heldReasons" ]; then echo "    below the ceiling of $heldBack and $heldReasons: record again (SUBST_RECORD=1 sh tests/subst.sh suite)"; fi
     done ;;
-*) echo "subst.sh: no step '$step' (run, typed, census, bodies, self, fallbacks, same, check, suite)"; exit 2 ;;
+status)
+    # The status block at doc-cxx3/M8-PLAN.md's head: each figure line of the files it names, as the files hold it now.
+    plan=doc-cxx3/M8-PLAN.md
+    sed -n '/^<!-- status/,/^<!-- end status -->$/p' "$plan" | grep '^    tests/' > "$OUT/status.plan"
+    for f in tests/subst-fallbacks.ceiling tests/subst-suite.ceiling; do grep -v '^#' "$f" | sed "s|^|    $f: |"; done > "$OUT/status.files"
+    if cmp -s "$OUT/status.plan" "$OUT/status.files"; then echo "subst.sh status: $plan's status block holds the files' $(wc -l < "$OUT/status.files" | tr -d ' ') lines"
+    else echo "FAIL status: $plan's status block differs from the files it names:"; diff "$OUT/status.plan" "$OUT/status.files" | grep '^[<>]'; bad=$((bad + 1)); fi ;;
+*) echo "subst.sh: no step '$step' (run, typed, census, bodies, self, fallbacks, same, check, suite, status)"; exit 2 ;;
 esac; done
 echo "subst.sh: $bad failed"
 [ "$bad" -eq 0 ]

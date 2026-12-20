@@ -1,5 +1,15 @@
 # M8: template substitution in place of token replay, VM `--run`, `--health` on the typed tree
 
+<!-- status: R5's held counts, each line one of the files it names; tests/subst.sh status fails when they differ -->
+**Status at R5's close (2026-12-20).** The self-host makes every body from the read; the suite's bodies made by replay
+and tms6747's are held and only go down, the next stage's work (see "R5 by Claude Duet: the Windows fallbacks to 0").
+    tests/subst-fallbacks.ceiling: x86_64-windows 0
+    tests/subst-fallbacks.ceiling: x86_64-linux 0
+    tests/subst-suite.ceiling: x86_64-windows 1629 120
+    tests/subst-suite.ceiling: x86_64-linux 1629 120
+    tests/subst-suite.ceiling: tms6747 16317 119
+<!-- end status -->
+
 Written 2026-10-26 by Fable 5.1, from `12dc8dc` (`m3-line`, M3b.1 and M7 merged), branch `m8-plan`. Design
 section 12's M8 row - *Template substitution replaces token replay where the suite allows, and replay is
 deleted; VM `--run` and VM reference test; `--health` on the typed tree* (R4.5, R4.6) - and sections 3.4, 7 and 9
@@ -17417,3 +17427,80 @@ next (a member call on a data member of an element, `s[k].dir.ends()`, once `s[k
 returning a scalar or void), 140 at the
 next (an operator over a class data member of an element or a call's result, `s[j].label == c.target`,
 chosen once `s[j]` is; its operand typed after the walk).
+
+## R5 by Claude Duet: the Windows fallbacks to 0, the stage review and its mending (C3plusplus-duet c3-on-w89, 2026-12-15 to 2026-12-20)
+
+**The record from 140 to 0.** The census of the compiler's own sources under `-templates=subst` (census-safe.sh, back=,
+x86_64-windows), continued from the 140 above, one count a commit, each commit with its own case and gates in its
+message: 118 at 19dd944d (Dec 16, rank a member call past member templates whose deduction fails); 106 at ef113959 (Dec
+16, move a class xvalue into a by-value constructor parameter in a made new); 94 at fca751a7 (Dec 16, value-initialise a
+made body's class by a default constructor with defaults); 85 at 9a216009 (Dec 16, make a call through a function
+pointer member that returns a class); 74 at 804e65b6 (Dec 17, make a function object called through * that returns a
+class); 73 at 301ddd16 (Dec 17, pass a member to the member operator that compares it); 71 at dfcd6727 (Dec 17, pass a
+class lvalue by value to a member of a fixed class); 66 at 9fb5514a (Dec 17, pass a class lvalue by value to a function
+object called by name); 64 at a58c15c2 (Dec 17, return a local built in the caller's object from a made body); 63 at
+9cedeb25 (Dec 17, return a small class by value from a qualified call in a made body); 62 at 54b04079 (Dec 17, count no
+fallback where a member template is only declared); 61 at f611b3d1 (Dec 17, make a member template's call of another
+through this in an ordinary class); 57 at a5bfc7d4 (Dec 17, make pair's operator< over a member pair by asking
+converting constructors as the replay does); 56 at da7d9b4e (Dec 17, make a member initialiser that moves a class with
+no constructor in by a static_cast); 54 at 8d3b333d (Dec 17, make a member initialiser that copies a class member from
+another object's member by its copy constructor); 53 at b1b1d2ed (Dec 17, make a subscript and a member call on a bound
+class's class member by its own operators); 51 at fbf284b6 (Dec 17, make a function template that returns a reference by
+its written return type); 50 at f474a9f5 (Dec 17, make an element of a pointer reached through its increment); 49 at
+e902e6f3 (Dec 17, make an operator over class elements a subscript gives); 48 at b84e27f1 (Dec 17, make an operator over
+`*i` that a function template deduces for); 47 at 2bc6a341 (Dec 17, make a function template whose type parameter binds
+an array of scalars); 46 at 71e7dffb (Dec 17, make std::find over a vector of strings for a string literal); 44 at
+4d4ca80d (Dec 17, make a class member moved in by std::move from a parameter); 42 at 8b920b6c (Dec 17, make a member
+call over a class prvalue passed by value); 41 at 4d3440bb (Dec 18, make a member's value-initialisation by a default
+constructor taking defaults); 40 at 9256a99c (Dec 18, make a vector assigned from a braced list); 39 at 247ddf01 (Dec
+18, make a member-type temporary over a trivial class a call returns); 37 at d798fc59 (Dec 18, make a cast to a member
+type the read took for a namespace template); 36 at fbdd96ef (Dec 18, make a member call over a cast to a class copied
+by value); 35 at 60d0e596 (Dec 18, make a dependent-name member call over a class lvalue copied by value); 34 at
+cae27564 (Dec 18, take an element of an element of scalars as no class's object); 33 at 44353da7 (Dec 18, make a scalar
+lvalue's pseudo-destructor through a call's result); 32 at de932c6b (Dec 18, make a local of an empty comparator with no
+constructor); 29 at b10d09d9 (Dec 18, make a class member copied from a const lvalue of its own class); 27 at 78e23814
+(Dec 18, make a member call on a held class temporary, std::function's swap); 26 at 4e51f443 (Dec 18, make a member call
+on a deduced call's class result, duration_cast's count); 25 at 8d1d31fb (Dec 18, make shared_ptr's pointer constructor,
+its count's plain new); 23 at b0286b84 (Dec 18, make make_shared over an explicit constructor template, shared_ptr's);
+22 at da9f545c (Dec 18, make a new from an xvalue of its own class, make_shared's moved value); 21 at 5a5330fc (Dec 18,
+make duration_cast's `return To(...)` from the read); 20 at 8611c408 (Dec 18, choose a deduced comparison over two
+member-call results from the read); 19 at f68b132a (Dec 18, make a push_back over an unchosen call on an object no
+binding changes); 18 at d39c126f (Dec 18, choose a deduced operator returning a class from the read); 14 at 0f7310d8
+(Dec 18, read a default's nested member name and carry a pattern's id over the program's classes); 12 at a2c6e0ad (Dec
+18, make a pair of pairs' mem-initialiser from the read); 11 at 81224310 (Dec 18, make pair's operator< over a pair
+holding two pairs from the read); 8 at 778200b3 (Dec 18, make a class template's member template over its own pack from
+the read); 7 at d9db8090 (Dec 18, make a member call binding a converted arithmetic value to a reference from the read);
+6 at 568eaaa9 (Dec 19, make a new whose constructor takes a converted class argument from the read); 5 at 781a16e5 (Dec
+19, substitute a class assignment from a member of a chosen call's result); 3 at 38fb1ed0 (Dec 19, substitute `new
+T(C(v))` over a class cast copied as bytes); 1 at 2c7a8f31 (Dec 19, substitute a placement new that makes a constructor
+template); 0 at d38d5bc3 (Dec 19, make a lambda's closure and call operator from the read). At 2018059 the self-host
+builds every body from the read on both ABIs (back=0 for x86_64-windows and x86_64-linux), which is the first half of
+R5's exit; 1994765d holds both in `tests/subst-fallbacks.ceiling`.
+
+**The stage review (2026-12-20, Fable 5.2) and its mending.** The review held R5 against this plan and found its exit
+not reached: 3 high, 7 medium and 5 low findings - wrong code under substitution in four forms (H1), nine bodies refused
+under substitution that the default mode compiles (H2), the suite's 1,611 bodies falling back on each ABI with the
+whitelist not deleted (H3), a check that compared shapes and not calls (M1), gates and records missing or raised (M2 to
+M7, L1 to L5). The owner's own trial merge added T1 to T7 (names beside clang, the Windows structure check, reasonless
+replays, tms6747's census, tms6747 and simulator runs, two C++14 cases' names). Decisions (the owner's,
+r5-mending-plan-2026-12-20.md): R5 closes with the suite's count held and its bringing to 0, with the whitelist's
+deletion, moved to the next stage (D1a); a compile under the switch is a trial with a net (D2); faults older than R5 are
+left out (D4); tms6747's count is recorded and held (D5). The mending, one commit a fix with its own test: 34c15630 (M1,
+`tests/subst.sh same`), 6c13604d (the net), 1994765d (L3), 4206598b (L5), 96af560f, be610751, 6690d78f, ab17760e (H1),
+d381bd8a, 62267723, 7dd43b17, 1773f680, 09534275, 32790225, 53728c00, 55db15a2, 2694c645 (H2), 2b790f2a (M4,
+tools/pre-push), ca25cc24 (L4), 2882d89c (L1), 12325023 (T2), 8045453a (T6), 52204452 (T7, the C6000's decayed array
+address), b71cd94e, b6c6f06f, 1a259c78 (M2, `tests/subst.sh check`), d09314fc (T3), 86f4fd06 (M6 and
+tools/shape-ceiling), b426f0a7 (H3's held count, `tests/subst.sh suite`), ff6670c1 (T4), 179a419d (M3, the self-host
+under substitution), d0bcdea9 and 6f0f3e00 (M5, ml64's mergeable functions and read-only objects private to their
+object), a638bce7, 117c661d, 9d08c659, cb8257c8, bfcf0b2b, d60645c9, 7da019cd (T1: four real names differences mended,
+every other recorded with its reason, names.sh 1,465 passed), 0ecbe786 (M1's probes examined), b8ba03f0 and e23a6218
+(L2), and this entry (M7). The report, a row a commit with its test and gates, is r5-mending-report-2026-12-20.md in the
+owner's project files.
+
+**What stands at R5's close.** The self-host: 0 bodies falling back on both ABIs, and the stages agree with the switch
+in every compile (tools/pre-push self-subst, 102 of 102). The suite: the count `tests/subst-suite.ceiling` holds, which
+only goes down - the next stage's work, with the whitelist's deletion. On tms6747 every body the other targets make from
+the read is replayed by a rule (`Templates::astTarget`), and its suite count is held the same way; making them from the
+read there is the next stage's. The status block at this plan's head carries the two files' figures and
+`tests/subst.sh status` fails when it differs from them; it is the one edit above "Where it stands", made by the mending
+plan's M7.
