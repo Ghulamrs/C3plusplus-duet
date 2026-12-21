@@ -7715,7 +7715,7 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
     g.setSymbol(sp.symbol);
     if (f == nullptr) return "no function read";
     const Type *r = returnLeaf(f->returns());
-    if (r != nullptr && r->dependentExpr() != nullptr) return "a decltype return, which the replay works out";
+    if (r != nullptr && r->dependentExpr() != nullptr && madeReturns_ == nullptr) return "a decltype return, which the replay works out";
     if (returns == nullptr || p_.dependentType(returns)) return "a return type the binding does not carry";
     // Step 33: the read's exception marks, carried - the lowering lays the pads and regions from the typed tree, as for the replay's;
     // not past a parameter the read left dependent, nor an array (the replay's vector helper, `__cxx1_vec_del_`)
