@@ -6407,6 +6407,8 @@ std::string Templates::sfinaeSubstituted(const TemplateDecl &decl, const std::ve
                                          const Type **formed) {
     Substituted s;     // R5 step 2: a member template's pattern not layered has its class bound already, its own parameters from 0
     const char *why = trialSubstituted(decl, binding, values, packs, &s, !decl.layered);
+    const TrialLeaf leaf(this, &s, pos, &p_.target_, &p_.lookup_);     // R6: `enable_if<sizeof(T) == 4>::type`, its value folded as a default's
+    s.leaf = &leaf;
     std::string failed;
     const Type *at = nullptr;
     *formed = nullptr;
