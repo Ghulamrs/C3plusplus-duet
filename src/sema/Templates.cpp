@@ -6726,7 +6726,13 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                         const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(key);
                         for (std::size_t q = 0; keep && set != nullptr && pattern.functions.size() > fnsHad && q < set->size(); q++)
                             if (p_.lookup_.functions_[(*set)[q]].symbol == pattern.functions.back().symbol()) outOfLineOverload_[start] = q;
-                    } else p_.topLevel(pattern);
+                    } else {
+                        p_.topLevel(pattern);
+                        const std::string tag = readTag + (o.nested.empty() ? "" : "::" + o.nested);     // its overload among the read class's
+                        const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(tag + "::" + o.member);
+                        for (std::size_t q = 0; keep && set != nullptr && pattern.functions.size() > fnsHad && q < set->size(); q++)
+                            if (p_.lookup_.functions_[(*set)[q]].symbol == pattern.functions.back().symbol()) outOfLineOverload_[start] = q;
+                    }
                     if (keep && pattern.functions.size() > fnsHad) keepRead(start, pattern.functions.back());
                     if (keep) outOfLineClass_[start] = made;
                 }
@@ -8727,7 +8733,9 @@ void Templates::instantiatePending() {
                     b.tag = specializations_[i].key + (o.nested.empty() ? "" : "::" + o.nested);
                     b.start = o.start; b.local = o.nested.empty() ? specializations_[i].name : o.nested.substr(o.nested.rfind(':') + 1); b.key = b.tag + "::" + o.member;
                     const std::vector<std::size_t> *set = o.isData ? nullptr : p_.lookup_.overloadsOf(b.key);
+                    const std::map<std::size_t, std::size_t>::const_iterator at = outOfLineOverload_.find(o.start);
                     if (set != nullptr && set->size() == 1) b.which = (*set)[0];
+                    else if (set != nullptr && at != outOfLineOverload_.end() && at->second < set->size()) b.which = (*set)[at->second];     // its read's place
                     Bound made;
                     const std::string why = b.which == Parser::PendingBody::npos() || c == coveredClass_.end() || checkBodies_
                                           ? "replayed: a member defined out of line" : memberShape(specializations_[i], b, outOfLineFor(specializations_[i], c->second, b.start), &made);

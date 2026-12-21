@@ -532,3 +532,6 @@ template-template-deduction tms6747 8 substituted with no replay
 template-subst-ttbound x86_64-linux 2 substituted with no replay
 template-subst-ttbound x86_64-windows 2 substituted with no replay
 template-subst-ttbound tms6747 2 substituted with no replay
+ref-qualifier-template x86_64-linux 6 member: substituted with no replay
+ref-qualifier-template x86_64-windows 6 member: substituted with no replay
+ref-qualifier-template tms6747 6 member: substituted with no replay
