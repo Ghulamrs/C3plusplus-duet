@@ -2,7 +2,7 @@ name: windows
 
 on:
   push:
-    branches: [c3-on-w89]
+    branches: [c3-on-w89, c3-r6]
   workflow_dispatch:
 
 permissions:
