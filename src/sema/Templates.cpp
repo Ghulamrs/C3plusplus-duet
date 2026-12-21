@@ -1159,7 +1159,7 @@ std::string Templates::nondependentCall(syntax::NodeId call) const {
     if (r->second.indirect ? !viaMember : r->second.symbol.empty() || calleeKind == syntax::Kind::Member)
         return "a call through a value, a member or a class, or one the read did not resolve";
     const Type &f = *r->second.type;
-    bool scalars = !f.isVariadicFn() && (f.returns()->isVoid() || f.returns()->isScalar()), byReference = false;
+    bool scalars = f.returns()->isVoid() || f.returns()->isScalar(), byReference = false;     // R6: variadic too, its arguments the read's ([temp.nondep])
     for (const Type *q : f.params()) {     // `std::remove(b, e, &r)`: a template's `const T &` of a scalar, deduced as it is requested
         const bool held = q->isReference() && !q->isRValueReference() && q->referent()->isScalar();
         scalars = scalars && (q->isScalar() || held), byReference = byReference || held;
