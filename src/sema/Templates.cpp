@@ -832,6 +832,9 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     }
     for (std::size_t q = 0; q < sp.params.size(); q++) {
         if (sp.params[q].isPack && at != sp.start) continue;
+        if (sp.params[q].isTemplate && !sp.params[q].isPack && q < sp.binding.size() && sp.binding[q] != nullptr && sp.binding[q]->isTemplateName() &&
+            p_.findTemplate(sp.binding[q]->templateName()) != templates_.end())
+            continue;     // R6: a template template one, the template bound by name (Substituted::templates)
         if (sp.params[q].isPack || sp.params[q].isTemplate) return *why = "replayed: a pack or template parameter, bound by name", false;
         const Type *pt = sp.params[q].type != nullptr ? Parser::paramTypeIn(sp.params[q], sp.binding) : nullptr;
         if (pt != nullptr && (pt->unqualified() != p_.types_.get(Kind::Int) || q >= b.values.size()))
@@ -840,6 +843,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     for (std::size_t q = 0; q < b.types.size(); q++) {
         if (q < sp.params.size() && sp.params[q].type != nullptr) continue;     // a non-type parameter: its value, in valueShape
         if (q < sp.params.size() && sp.params[q].isPack) continue;     // its members, below
+        if (q < sp.params.size() && sp.params[q].isTemplate) continue;
         if (!b.types[q].valid()) return *why = "replayed: a type parameter bound to no type", false;
         // A class's locals are built by records keyed on the replay's own nodes (Typer::localBuilt): a class is bound where no
         // object of it is built, copied or destroyed - reached by reference or pointer alone (boundObject, in substShape).
@@ -868,6 +872,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     made.read = read->second;
     for (std::size_t q = 0; q < b.types.size(); q++) {
         if (q < sp.params.size() && sp.params[q].type != nullptr) continue;
+        if (q < sp.params.size() && sp.params[q].isTemplate) { made.s.templates[static_cast<int>(q)] = p_.findTemplate(sp.binding[q]->templateName())->first; continue; }
         if (q < sp.params.size() && sp.params[q].isPack) {
             for (std::size_t m = 0; at != sp.start && m < sp.packs[q].size(); m++)
                 made.s.from.push_back(p_.types_.packMember(static_cast<int>(q), m)), made.s.to.push_back(sp.packs[q][m]);
