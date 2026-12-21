@@ -520,3 +520,9 @@ template-subst-byvaldtor tms6747 6 member: substituted with no replay
 template-sfinae-leading-decltype x86_64-linux 16 substituted: formed, declared from the substituted signature
 template-sfinae-leading-decltype x86_64-windows 16 substituted: formed, declared from the substituted signature
 template-sfinae-leading-decltype tms6747 16 substituted: formed, declared from the substituted signature
+template-subst-depref-member x86_64-linux 13 member: substituted with no replay
+template-subst-depref-member x86_64-windows 13 member: substituted with no replay
+template-subst-depref-member tms6747 13 member: substituted with no replay
+template-subst-memberarg x86_64-linux 4 member: substituted with no replay
+template-subst-memberarg x86_64-windows 4 member: substituted with no replay
+template-subst-memberarg tms6747 4 member: substituted with no replay

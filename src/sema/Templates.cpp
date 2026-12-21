@@ -1218,7 +1218,8 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
         const Signature &f = p_.lookup_.functions_[q < p_.lookup_.functions_.size() ? q : 0];
         if (q == p_.lookup_.functions_.size() || !f.owner.empty()) return "a dependent-name call the definition's lookup found a member (or no recorded function) for";
         const char *why = f.variadic || f.deleted || p_.overload_.leastArguments(f) != f.params.size() ? "a dependent-name call of a function with a default, variadic arguments or deleted" : !(f.returns->isVoid() || f.returns->isScalar()) ? "a dependent-name call of a function returning a class or a reference" : nullptr;
-        for (std::size_t k = 0; why == nullptr && k < f.params.size(); k++) why = f.params[k]->isScalar() ? nullptr : "a dependent-name call of a function over a class or a reference";
+        for (std::size_t k = 0; why == nullptr && k < f.params.size(); k++)     // R6: an lvalue reference too, bound as it is below
+            why = f.params[k]->isScalar() || (f.params[k]->isReference() && !f.params[k]->isRValueReference()) ? nullptr : "a dependent-name call of a function over a class or a reference";
         if (why != nullptr) return why;
         set.push_back(q);
     }
@@ -1272,6 +1273,19 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
     if (best < 0) return "a dependent-name call with no best candidate, which the replay refuses";
     *chosen = viable[static_cast<std::size_t>(best)];
     const Signature &f = p_.lookup_.functions_[*chosen];
+    for (std::size_t q = 0; q < given.size() && q < f.params.size(); q++) {     // a reference binds the argument's own lvalue, no temporary
+        if (!f.params[q]->isReference()) continue;
+        bool viaCall = false;     // `getx(*it)`: an operator's result, which the replay holds in a slot of its own
+        for (std::vector<syntax::NodeId> work(1, st.child(call, static_cast<std::uint32_t>(q + 1))); !work.empty() && !viaCall; ) {
+            const syntax::NodeId id = work.back();
+            work.pop_back();
+            viaCall = calls.count(id.v) != 0 || st.node(id).kind == syntax::Kind::Call;
+            for (std::uint32_t k = 0; k < st.node(id).count; k++) work.push_back(st.child(id, k));
+        }
+        if (viaCall || !argTypes[q]->isReference() || argTypes[q]->referent()->unqualified() != f.params[q]->referent()->unqualified() ||
+            (argTypes[q]->referent()->isConst() && !f.params[q]->referent()->isConst()))
+            return "a dependent-name call of a function over a class or a reference";
+    }
     for (std::size_t q = 0; searched && q < given.size() && q < f.params.size(); q++) {     // `h(&t)` to a base at an offset: the replay's slot
         const Type *from = given[q]->isPointer() ? given[q]->pointee()->unqualified() : given[q];
         const Type *to = f.params[q]->isReference() ? f.params[q]->referent() : f.params[q]->isPointer() ? f.params[q]->pointee() : nullptr;
