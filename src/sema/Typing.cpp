@@ -254,6 +254,7 @@ void Typer::record(syntax::NodeId id, TypedId t) {
             const Type::StaticMember &sm = p_.tmpl_.bound_.at(binding_).statics.at(id.v);
             out.symbol = sm.symbol, out.serial = sm.folded ? 1 : -1, out.value = sm.value;
         }
+        if (heldUnder(id, TypeTable::id(r->second.type)).valid()) out.type = heldUnder(id, TypeTable::id(r->second.type));
         if (!binding_.empty() && r->second.what == Parser::Resolved::Member)      // the offset the program's class lays it at
             out.serial = p_.tmpl_.offsetUnder(p_.tmpl_.bound_.at(binding_).s, r->second.owner, p_.syntaxTree_.text(id), out.serial);
         if (!binding_.empty() && p_.tmpl_.bound_.at(binding_).values.count(id.v) != 0)
@@ -384,6 +385,7 @@ const Type *Typer::resolvedType(syntax::NodeId id, syntax::Kind kind) const {
             break;
         case Parser::Resolved::Member:
             if (kind != syntax::Kind::Name && kind != syntax::Kind::Member) return nullptr;
+            if (heldUnder(id, TypeTable::id(t)).valid()) t = p_.types_.type(heldUnder(id, TypeTable::id(t)));
             break;
         case Parser::Resolved::Temporary:
             if (kind != syntax::Kind::Call && kind != syntax::Kind::Name && kind != syntax::Kind::Cast) return nullptr;
@@ -424,6 +426,18 @@ const Type *Typer::recordedValue(syntax::NodeId id) {
     recorded_++;
     source_[id.v] = 'v';
     return r->second.type;
+}
+
+// `T slot[N + 1]` the read held at an unknown bound: the made class's member, its bound folded.
+TypeId Typer::heldUnder(syntax::NodeId id, TypeId read) const {
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
+    if (binding_.empty() || !read.valid() || !p_.types_.type(read)->unqualified()->isArray() ||
+        p_.types_.type(read)->unqualified()->length() >= 0 || r == p_.resolutions_.end() || r->second.what != Parser::Resolved::Member)
+        return TypeId();
+    const TypeId made = TypeTable::id(p_.tmpl_.memberUnder(p_.tmpl_.bound_.at(binding_).s, r->second.owner, p_.syntaxTree_.text(id)));
+    if (!made.valid() || !p_.types_.type(made)->isArray() || p_.types_.type(made)->length() < 0) return TypeId();
+    if (!p_.types_.type(read)->isConst() || p_.types_.type(made)->isConst()) return made;
+    return TypeTable::id(p_.types_.withConst(p_.types_.type(made)));     // in a const member, its elements const
 }
 
 // A name: a local of this function's scopes, which the typer saw declared, else the entity the parser recorded for it.

@@ -321,6 +321,7 @@ private:
     TypeId bound(TypeId t) const;
     void scopedCheck(syntax::NodeId id, TypeId from) const;
     static const Type *autoType(const Parser &p, const std::string &binding, syntax::NodeId id);     // m8r5k47: an `auto` local's type
+    TypeId heldUnder(syntax::NodeId id, TypeId read) const;
     TypeId boundValue(TypeId t) const;      // an expression's type under the binding (Templates::valueUnder)
     // Where two typed bodies differ for the lowering, empty if nowhere; a local's serial, a frame fact, is the replay's (`serials`).
     std::string typedApart(TypedId a, TypedId b, std::map<int, int> &serials, std::vector<std::pair<TypedId, TypedId> > &locals) const;
