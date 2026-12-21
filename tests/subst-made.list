@@ -493,3 +493,9 @@ template-sfinae-misc x86_64-windows 8 substituted with no replay
 trailing-return-template-decltype x86_64-linux 9 substituted: formed, declared from the substituted signature
 trailing-return-template-decltype x86_64-windows 9 substituted: formed, declared from the substituted signature
 template-subst tms6747 42 substituted with no replay
+template-out-of-line-constructor x86_64-linux 3 member: substituted with no replay
+template-out-of-line-constructor x86_64-windows 3 member: substituted with no replay
+template-out-of-line-constructor tms6747 3 member: substituted with no replay
+template-subst-namedenum x86_64-linux 1 member: substituted with no replay
+template-subst-namedenum x86_64-windows 1 member: substituted with no replay
+template-subst-namedenum tms6747 1 member: substituted with no replay

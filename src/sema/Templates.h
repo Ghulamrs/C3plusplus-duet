@@ -578,6 +578,8 @@ public:
     std::size_t functionOf(const std::string &read) const;     // the unit's function of the read's symbol under the binding, or its count
     std::vector<std::string> readChosen(syntax::NodeId id) const;     // the functions the read chose at a non-dependent operator, arrow or conversion
     std::map<std::size_t, syntax::NodeId> readBody_;            // a function template's read body, by its `afterParams`
+    std::map<std::size_t, const Type *> outOfLineClass_;     // R6: the class an out-of-line member's read re-read, by its start
+    std::map<std::size_t, std::size_t> outOfLineOverload_;     // R6: an out-of-line constructor's place among its class's, by its start
     std::map<std::string, const Type *> localsMade_;     // a read's local class, by instance symbol and its read tag
     const Type *shapedClosure_ = nullptr;     // while memberShape asks a lambda's call operator: the read's closure
     // A body over a type pack read again for one length of it (readArity), kept by arityKey: the pack's members
@@ -592,6 +594,7 @@ public:
     std::map<std::string, CoveredPick> coveredPick_;
     std::map<std::string, Substituted> arityCovered_;     // by tag: coveredFor's
     const Substituted &coveredFor(const Specialization &cls, const Substituted &s);
+    Substituted outOfLineFor(const Specialization &cls, const Substituted &s, std::size_t start);
     std::size_t memberShift_ = 0;     // while a member body of such a class is made: its read's key past the template's own
     std::size_t readOf(const PendingBody &body) const { return body.start + memberShift_; }
     syntax::NodeId arityRead(syntax::NodeId read, syntax::NodeId replay);

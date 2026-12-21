@@ -6478,7 +6478,7 @@ void Templates::tallyRead(ReadDoor door, std::size_t mark, std::string why, bool
     }
     if (wantsBody) declRead_[door].push_back(read);
     if (wantsBody && door == ReadMember) memberTemplateRead_.insert(at);
-    if (wantsBody && (door == ReadFunction || ((substitute_ || checkBodies_) && (door == ReadClass || door == ReadPartial)))) readBody_[at] = read;
+    if (wantsBody && (door == ReadFunction || ((substitute_ || checkBodies_) && (door == ReadClass || door == ReadPartial || door == ReadOutOfLine)))) readBody_[at] = read;
     if (wantsBody) p_.syntaxTree_.noteRead(read);
     else declTally_[door][0]++;
 }
@@ -6647,9 +6647,27 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                 }
                 p_.replayingInline_ = true;
                 if (door == ReadOutOfLine) {
-                    p_.at_ = decl.outOfLine[which].start;
+                    const std::size_t start = decl.outOfLine[which].start, fnsHad = pattern.functions.size();
+                    const bool keep = substitute_ && outermost && readShift_ == 0;     // R6: kept as a member's read, its frame's steps logged
+                    struct LogBack { Parser *p; std::vector<FrameEvent> *was; ~LogBack() { p->frameLog_ = was; } } logBack = { &p_, p_.frameLog_ };
+                    if (keep) readFrames_[start].clear(), p_.frameLog_ = &readFrames_[start];
+                    const TemplateDecl::OutOfLine &o = decl.outOfLine[which];
+                    p_.at_ = start;
                     reentered("jump: a member defined out of line");
-                    p_.topLevel(pattern);
+                    if (o.constructor || o.destructor) {     // shaped as one held in the class, as its replay is
+                        const std::string tag = readTag + (o.nested.empty() ? "" : "::" + o.nested);
+                        const std::string key = o.constructor ? Parser::constructorKey(tag) : Parser::destructorKey(tag);
+                        p_.frameLog_ = logBack.was;
+                        std::map<std::size_t, std::vector<FrameEvent> > *const wasFrames = p_.bodyFrames_;
+                        if (keep) p_.bodyFrames_ = &readFrames_;
+                        p_.replayInlineBodies(std::vector<Parser::PendingBody>(1, Parser::PendingBody(tag, start, o.member, key, Parser::PendingBody::npos())));
+                        p_.bodyFrames_ = wasFrames;
+                        const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(key);
+                        for (std::size_t q = 0; keep && set != nullptr && pattern.functions.size() > fnsHad && q < set->size(); q++)
+                            if (p_.lookup_.functions_[(*set)[q]].symbol == pattern.functions.back().symbol()) outOfLineOverload_[start] = q;
+                    } else p_.topLevel(pattern);
+                    if (keep && pattern.functions.size() > fnsHad) keepRead(start, pattern.functions.back());
+                    if (keep) outOfLineClass_[start] = made;
                 }
                 // Each held member body is a read of its own: one refused leaves the others read.
                 for (std::size_t b = 0; door != ReadOutOfLine && b < bodies.size(); b++) {
@@ -6853,6 +6871,15 @@ const Templates::Substituted &Templates::coveredFor(const Specialization &cls, c
     readStands(key, made, &bare);
     bare.readShift = key - (pick->second.partial ? decl->second.partials[pick->second.which].bodyAt : decl->second.afterParams);
     mine = bare;
+    return mine;
+}
+
+// R6: a member defined out of line, its read under the class its own read re-read: the class door's binding, that class the made one.
+Templates::Substituted Templates::outOfLineFor(const Specialization &cls, const Substituted &s, std::size_t start) {
+    Substituted mine = coveredFor(cls, s);
+    const std::map<std::size_t, const Type *>::const_iterator read = outOfLineClass_.find(start);
+    const Type *made = p_.lookup_.findTypedef(cls.key);
+    if (read != outOfLineClass_.end() && read->second != nullptr && made != nullptr) mine.from.push_back(read->second), mine.to.push_back(made);
     return mine;
 }
 
@@ -8568,6 +8595,9 @@ void Templates::instantiatePending() {
                         Parser::PendingBody b;
                         b.tag = tag; b.start = o.start; b.local = o.member; b.which = Parser::PendingBody::npos();
                         b.key = o.constructor ? Parser::constructorKey(tag) : Parser::destructorKey(tag);
+                        const std::map<std::size_t, std::size_t>::const_iterator q = outOfLineOverload_.find(o.start);     // R6: its read's overload
+                        const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(b.key);
+                        if (substitute_ && !checkBodies_ && q != outOfLineOverload_.end() && set != nullptr && q->second < set->size()) b.which = (*set)[q->second];
                         now.push_back(b);
                         continue;
                     }
@@ -8591,6 +8621,7 @@ void Templates::instantiatePending() {
                 specializations_[i].emitted = true;
             }
             again = true;
+            std::vector<Parser::PendingBody> outsideMade(outsideNow.size(), Parser::PendingBody(std::string(), 0, std::string(), std::string(), Parser::PendingBody::npos()));     // R6: each made from its read, or `which` npos
             Trials asked;     // R5-d step 3: this body's requested trials, held for its replay (trialAgain)
             struct AskedBack { Templates *t; Trials *was; ~AskedBack() { t->asked_ = was; } } askedBack = { this, asked_ };
             asked_ = &asked;
@@ -8615,7 +8646,7 @@ void Templates::instantiatePending() {
                 for (std::size_t b = 0; b < now.size(); b++) {
                     Bound made;
                     const std::string why = c == coveredClass_.end() ? "replayed: its class replayed: " + classWhy(specializations_[i].key)
-                                          : memberShape(specializations_[i], now[b], coveredFor(specializations_[i], c->second), &made);
+                                          : memberShape(specializations_[i], now[b], outOfLineFor(specializations_[i], c->second, now[b].start), &made);
                     memberCensus_[why]++;
                     if (why.compare(0, 8, "covered:") != 0) {
                         if (checkBodies_ && readBody_.count(now[b].start) != 0)     // m8r5e62: by the read body's site
@@ -8629,7 +8660,21 @@ void Templates::instantiatePending() {
                     if (checkBodies_) memberFrames[now[b].start], replayCensus_["member: beside a replay, under -check=templates"]++;
                     else memberMade_[now[b].start] = std::make_pair(p_.lookup_.functions_[now[b].which].symbol, made.s);
                 }
-                if (!outsideNow.empty()) memberCensus_["replayed: a member defined out of line"] += static_cast<int>(outsideNow.size());
+                for (std::size_t k = 0; k < outsideNow.size(); k++) {     // R6: one defined out of line, made from its own read
+                    const TemplateDecl::OutOfLine &o = templates_[specializations_[i].name].outOfLine[outsideNow[k]];
+                    Parser::PendingBody &b = outsideMade[k];
+                    b.tag = specializations_[i].key + (o.nested.empty() ? "" : "::" + o.nested);
+                    b.start = o.start; b.local = o.nested.empty() ? specializations_[i].name : o.nested.substr(o.nested.rfind(':') + 1); b.key = b.tag + "::" + o.member;
+                    const std::vector<std::size_t> *set = o.isData ? nullptr : p_.lookup_.overloadsOf(b.key);
+                    if (set != nullptr && set->size() == 1) b.which = (*set)[0];
+                    Bound made;
+                    const std::string why = b.which == Parser::PendingBody::npos() || c == coveredClass_.end() || checkBodies_
+                                          ? "replayed: a member defined out of line" : memberShape(specializations_[i], b, outOfLineFor(specializations_[i], c->second, b.start), &made);
+                    memberCensus_[why]++;
+                    if (why.compare(0, 8, "covered:") != 0) { b.which = Parser::PendingBody::npos(); continue; }
+                    bound_[p_.lookup_.functions_[b.which].symbol] = made;
+                    memberMade_[b.start] = std::make_pair(p_.lookup_.functions_[b.which].symbol, made.s);
+                }
             }
 
             // Copied, not held by reference: replaying may append to the
@@ -8674,12 +8719,19 @@ void Templates::instantiatePending() {
                 p_.bodyFrames_ = framesBack.was;
                 membersSeen_ = &seen;
                 for (std::size_t b = 0; b < now.size(); b++)
-                    if (memberFrames.count(now[b].start) != 0) memberFrame(now[b], coveredFor(sp, c->second), memberFrames[now[b].start]);
+                    if (memberFrames.count(now[b].start) != 0) memberFrame(now[b], outOfLineFor(sp, c->second, now[b].start), memberFrames[now[b].start]);
                 membersSeen_ = nullptr;
                 // And the ones written outside it, which need no owner: the
                 // tokens say `Box<T>::get`, so with T bound the ordinary
                 // member-definition path reads the qualifier itself.
                 for (std::size_t k = 0; k < outsideNow.size(); k++) {
+                    if (outsideMade[k].which != Parser::PendingBody::npos()) {
+                        const int mayThrow = p_.mayThrow_;
+                        p_.mayThrow_ = 0;     // as the definition's own path starts a body
+                        if (madeMember(outsideMade[k])) continue;
+                        p_.mayThrow_ = mayThrow;
+                        memberMade_.erase(outsideMade[k].start);
+                    }
                     p_.at_ = templates_[sp.name].outOfLine[outsideNow[k]].start;
                     reentered("jump: a member defined out of line");
                     p_.topLevel(*p_.current_);
