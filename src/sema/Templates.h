@@ -294,6 +294,7 @@ public:
     const char *decltypeCall(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out);
     const char *decltypeOperator(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out);
     const char *decltypeUnder(const Substituted &s, const Type *fn, const Type *leaf, std::size_t pos, const Type **out);
+    const char *decltypeExpr(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out);
     std::string formedHeld(const TemplateDecl &decl, const Type *formed, const Signature &read) const;     // -check=templates' line
     std::map<std::string, long> sfinaeReport_;
     bool idUnder(const Substituted &s, const Type *e, std::string *name, std::vector<TemplateArg> *args) const;     // `$TT<i>` renamed, its list laid

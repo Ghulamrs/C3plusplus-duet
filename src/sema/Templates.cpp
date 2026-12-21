@@ -6329,7 +6329,10 @@ static const Type *returnLeaf(const Type *r) {
 // `decltype(t.f())` or `decltype(T().f())`: the object a function parameter or a value-initialised `T` under `s`, its class complete,
 // and `f` its one member function of that name, public, of no parameters or ref-qualifier, callable on the object's cv.
 const char *Templates::decltypeUnder(const Substituted &s, const Type *fn, const Type *leaf, std::size_t pos, const Type **out) {
-    const DepExpr *e = leaf->dependentExpr();
+    return decltypeExpr(s, fn, leaf->dependentExpr(), pos, out);
+}
+
+const char *Templates::decltypeExpr(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out) {
     *out = nullptr;
     if (e->op == DepExpr::Operator) return decltypeOperator(s, fn, e, pos, out);
     if (e->op == DepExpr::Call && !e->kids.empty() && e->kids[0]->op == DepExpr::UnresolvedName) return decltypeCall(s, fn, e, pos, out);
@@ -6373,6 +6376,17 @@ const Type *Templates::decltypeScalar(const Substituted &s, const Type *fn, cons
                (k->kids.empty() || decltypeScalar(s, fn, k->kids[0], pos) != nullptr)) {
         const Substitution r = substitute(s, k->type, At{ pos });
         if (r.carried()) t = r.type;
+    } else if (k->op == DepExpr::TemplateParam && k->index >= 0 && static_cast<std::size_t>(k->index) < s.valueTypes.size()) {
+        t = s.valueTypes[static_cast<std::size_t>(k->index)];     // `t + N`: N's declared type
+    } else if (k->op == DepExpr::SizeofType && k->type != nullptr) {     // `sizeof(T)`, T a complete object type ([expr.sizeof]/1)
+        const Substitution r = substitute(s, k->type, At{ pos });
+        const Type *u = r.carried() && r.type != nullptr ? r.type->unqualified() : nullptr;
+        if (u != nullptr && !p_.dependentType(u) && (u->isScalar() || (u->isStructOrUnion() && u->isComplete()))) t = p_.types_.get(p_.target_.sizeType());
+    } else if (k->op == DepExpr::SizeofExpr && k->kids.size() == 1 && decltypeScalar(s, fn, k->kids[0], pos) != nullptr) {
+        t = p_.types_.get(p_.target_.sizeType());
+    } else if (k->op == DepExpr::Call) {     // `t.size()`: the member call decltypeUnder types
+        const Type *r = nullptr;
+        if (decltypeExpr(s, fn, k, pos, &r) == nullptr) t = r;
     }
     if (t != nullptr && t->isReference()) t = t->referent();
     if (t != nullptr) t = t->unqualified();
