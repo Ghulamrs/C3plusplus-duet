@@ -1229,12 +1229,32 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
     std::vector<const Type *> argTypes;     // each typed as a call's argument; a pointer to a fundamental type has no namespace either
     const std::string typed = callArgTypes(call, s, &calls, &argTypes);
     if (!typed.empty()) return "a dependent-name call over an argument the instantiation does not type here: " + typed;
+    bool searched = false;
     for (const Type *a : argTypes) {
         const Type *t = (a->isReference() ? a->referent() : a)->unqualified();
         const Type *to = t->isPointer() ? t->pointee()->unqualified() : nullptr;
-        if ((!t->isArithmetic() || t->isEnumeration()) && (to == nullptr || !(to->isVoid() || (to->isArithmetic() && !to->isEnumeration()))))
-            return "a dependent-name call over an argument whose type ADL would search";
+        searched = searched || ((!t->isArithmetic() || t->isEnumeration()) && (to == nullptr || !(to->isVoid() || (to->isArithmetic() && !to->isEnumeration()))));
         given.push_back(t);
+    }
+    if (searched) {     // R6: ADL's set at the instantiation beside the definition's, by the keys the replay's candidate set asks
+        const std::string written = st.text(callee);
+        const std::vector<std::string> keys = p_.overload_.adlKeys(written, given), prefixes = p_.lookup_.associatedPrefixes(given, false);
+        for (std::size_t k = 0; k < keys.size(); k++) {
+            const std::vector<std::size_t> *found = p_.lookup_.overloadsOf(keys[k]);
+            bool asked = keys[k] == written;
+            for (std::size_t q = 0; q < prefixes.size() && !asked; q++) asked = prefixes[q] + written == keys[k];
+            if (found != nullptr && !asked) return "a dependent-name call over an argument whose type ADL would search";
+            for (std::size_t q = 0; found != nullptr && q < found->size(); q++) {
+                const Signature &f = p_.lookup_.functions_[(*found)[q]];
+                if (std::find(set.begin(), set.end(), (*found)[q]) != set.end()) continue;
+                if (f.fromTemplate || !f.owner.empty() || f.variadic || f.deleted || p_.overload_.leastArguments(f) != f.params.size() ||
+                    !(f.returns->isVoid() || f.returns->isScalar()))
+                    return "a dependent-name call over an argument whose type ADL would search";
+                for (std::size_t m = 0; m < f.params.size(); m++)
+                    if (!f.params[m]->isScalar()) return "a dependent-name call over an argument whose type ADL would search";
+                set.push_back((*found)[q]);
+            }
+        }
     }
     for (std::size_t k = 0; k < set.size(); k++) {
         const Signature &f = p_.lookup_.functions_[set[k]];
@@ -1251,6 +1271,13 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
     const int best = viable.empty() ? -1 : p_.overload_.bestViable(viable, ranks, given, false);
     if (best < 0) return "a dependent-name call with no best candidate, which the replay refuses";
     *chosen = viable[static_cast<std::size_t>(best)];
+    const Signature &f = p_.lookup_.functions_[*chosen];
+    for (std::size_t q = 0; searched && q < given.size() && q < f.params.size(); q++) {     // `h(&t)` to a base at an offset: the replay's slot
+        const Type *from = given[q]->isPointer() ? given[q]->pointee()->unqualified() : given[q];
+        const Type *to = f.params[q]->isReference() ? f.params[q]->referent() : f.params[q]->isPointer() ? f.params[q]->pointee() : nullptr;
+        if (to != nullptr && to->unqualified()->isStructOrUnion() && from->isStructOrUnion() && p_.accessibleBaseOffset(from, to->unqualified()) != 0)
+            return "a reference or pointer to a bound class's base at a nonzero offset, whose conversion the replay lays a slot for";
+    }
     return std::string();
 }
 
@@ -1267,6 +1294,8 @@ static int argumentCategory(const syntax::Tree &st, syntax::NodeId a) {
     if (k == syntax::Kind::IntLit || k == syntax::Kind::FloatLit || k == syntax::Kind::CharLit) return 0;
     if (k == syntax::Kind::WordLit && (op == "true" || op == "false" || op == "nullptr")) return 0;     // [lex.bool], [lex.nullptr]
     if (k == syntax::Kind::Cast && st.node(a).count == 0) return 0;     // `T()`, no operand: a prvalue ([expr.type.conv]/2)
+    if (k == syntax::Kind::This) return 0;     // [expr.prim.this]/1: a prvalue
+    if (k == syntax::Kind::StringLit) return 1;     // [expr.prim.literal]/1: an lvalue
     if (k == syntax::Kind::Unary && st.node(a).count == 1) return op == "*" ? 1 : op == "&" || op == "-" || op == "+" || op == "!" || op == "~" ? 0 : -1;
     if (k == syntax::Kind::Member && st.node(a).count == 1)      // `p->m` names an object; `o.m` one where `o` is a name or `o.n` such an object
         return op.compare(0, 2, "->") == 0 || (op.compare(0, 1, ".") == 0 && (st.node(st.child(a, 0)).kind == syntax::Kind::Name ||

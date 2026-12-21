@@ -511,3 +511,9 @@ template-nontype-overload tms6747 4 substituted: formed, declared from the subst
 integral-constant x86_64-linux 2 substituted: formed, declared from the substituted signature
 integral-constant x86_64-windows 2 substituted: formed, declared from the substituted signature
 integral-constant tms6747 2 substituted: formed, declared from the substituted signature
+template-subst-classid x86_64-linux 9 member: substituted with no replay
+template-subst-classid x86_64-windows 9 member: substituted with no replay
+template-subst-classid tms6747 9 member: substituted with no replay
+template-subst-byvaldtor x86_64-linux 6 member: substituted with no replay
+template-subst-byvaldtor x86_64-windows 6 member: substituted with no replay
+template-subst-byvaldtor tms6747 6 member: substituted with no replay
