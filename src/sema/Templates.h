@@ -291,6 +291,7 @@ public:
     bool madeAtUse(const Type *e) const;     // a not-carried leaf the trial asks again At the use
     // 4f: a return `decltype` of a member call the binding types (its one public member function's return), or why not.
     const Type *decltypeScalar(const Substituted &s, const Type *fn, const DepExpr *k, std::size_t pos);
+    const char *decltypeCall(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out);
     const char *decltypeOperator(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out);
     const char *decltypeUnder(const Substituted &s, const Type *fn, const Type *leaf, std::size_t pos, const Type **out);
     std::string formedHeld(const TemplateDecl &decl, const Type *formed, const Signature &read) const;     // -check=templates' line

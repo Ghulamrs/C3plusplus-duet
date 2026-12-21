@@ -6332,6 +6332,7 @@ const char *Templates::decltypeUnder(const Substituted &s, const Type *fn, const
     const DepExpr *e = leaf->dependentExpr();
     *out = nullptr;
     if (e->op == DepExpr::Operator) return decltypeOperator(s, fn, e, pos, out);
+    if (e->op == DepExpr::Call && !e->kids.empty() && e->kids[0]->op == DepExpr::UnresolvedName) return decltypeCall(s, fn, e, pos, out);
     if ((e->op == DepExpr::Cast || e->op == DepExpr::CastList) && decltypeScalar(s, fn, e, pos) != nullptr)     // R6: `T()`, `T(x)`
         return *out = decltypeScalar(s, fn, e, pos), nullptr;
     if (e->op != DepExpr::Call || e->kids.size() != 1 || (e->kids[0]->op != DepExpr::Member && e->kids[0]->op != DepExpr::Arrow))
@@ -6376,6 +6377,42 @@ const Type *Templates::decltypeScalar(const Substituted &s, const Type *fn, cons
     if (t != nullptr && t->isReference()) t = t->referent();
     if (t != nullptr) t = t->unqualified();
     return t == nullptr || p_.dependentType(t) || !t->isArithmetic() ? nullptr : t;
+}
+
+// R6: `decltype(f(a, ...))`, f a name of functions no template, each argument of arithmetic type under `s` (decltypeScalar): the
+// return of the one the arguments rank best, as the replay's call chooses it; else the re-read's.
+const char *Templates::decltypeCall(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out) {
+    const std::string &name = e->kids[0]->name;
+    const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(name);
+    if (set == nullptr || fnTemplates_.count(name) != 0 || memberTemplates_.count(name) != 0) return "a 'decltype' of a call of no plain function";
+    std::vector<const Type *> given;
+    for (std::size_t k = 1; k < e->kids.size(); k++) {
+        const Type *t = decltypeScalar(s, fn, e->kids[k], pos);
+        if (t == nullptr) return "a 'decltype' of a call over an argument not of arithmetic type";
+        given.push_back(t);
+    }
+    std::vector<std::size_t> viable;
+    std::vector<std::vector<Rank> > ranks;
+    for (std::size_t q = 0; q < set->size(); q++) {
+        const Signature &f = p_.lookup_.functions_[(*set)[q]];
+        if (!f.owner.empty() || f.fromTemplate || f.variadic || f.deleted || f.params.size() != given.size() ||
+            p_.overload_.leastArguments(f) != f.params.size())
+            return "a 'decltype' of a call of a function the read would rank";
+        std::vector<Rank> rank;
+        for (std::size_t k = 0; k < given.size() && (rank.empty() || rank.back() != Rank::None); k++) {
+            RankedArgument a;
+            a.type = given[k]->id();
+            a.lvalue = false;
+            rank.push_back(p_.overload_.rankArgument(a, f.params[k]));
+        }
+        if (rank.empty() || rank.back() != Rank::None) viable.push_back((*set)[q]), ranks.push_back(rank);
+    }
+    const int best = viable.empty() ? -1 : p_.overload_.bestViable(viable, ranks, given, false);
+    if (best < 0) return "a 'decltype' of a call with no best function";
+    const Type *r = p_.lookup_.functions_[viable[static_cast<std::size_t>(best)]].returns;
+    if (r == nullptr || p_.dependentType(r)) return "a 'decltype' of a call of a function the read would rank";
+    *out = r->isReference() ? r : r->isStructOrUnion() ? r : r->unqualified();     // [dcl.type.simple]/4: a prvalue's cv dropped but a class's
+    return nullptr;
 }
 
 // R6: `decltype(a op b)` and `decltype(op a)`, each operand a function parameter or a literal of arithmetic type under `s`: the
