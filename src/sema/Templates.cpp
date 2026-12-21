@@ -6313,6 +6313,8 @@ const char *Templates::decltypeUnder(const Substituted &s, const Type *fn, const
     const DepExpr *e = leaf->dependentExpr();
     *out = nullptr;
     if (e->op == DepExpr::Operator) return decltypeOperator(s, fn, e, pos, out);
+    if ((e->op == DepExpr::Cast || e->op == DepExpr::CastList) && decltypeScalar(s, fn, e, pos) != nullptr)     // R6: `T()`, `T(x)`
+        return *out = decltypeScalar(s, fn, e, pos), nullptr;
     if (e->op != DepExpr::Call || e->kids.size() != 1 || (e->kids[0]->op != DepExpr::Member && e->kids[0]->op != DepExpr::Arrow))
         return "a 'decltype' of no member call without arguments";
     const DepExpr *object = e->kids[0]->kids[0];
@@ -6339,20 +6341,31 @@ const char *Templates::decltypeUnder(const Substituted &s, const Type *fn, const
     return nullptr;
 }
 
+// R6: an operand of arithmetic type under `s` - a literal, a function parameter, or `T()` or `T(x)` of an arithmetic T over
+// such an operand - its prvalue's type; else null.
+const Type *Templates::decltypeScalar(const Substituted &s, const Type *fn, const DepExpr *k, std::size_t pos) {
+    const Type *t = nullptr;
+    if (k->op == DepExpr::Literal) t = k->type;
+    else if (k->op == DepExpr::FunctionParam && k->index >= 0 && static_cast<std::size_t>(k->index) < fn->params().size()) {
+        const Substitution r = substitute(s, fn->params()[static_cast<std::size_t>(k->index)], At{ pos });
+        if (r.carried()) t = r.type;
+    } else if ((k->op == DepExpr::Cast || k->op == DepExpr::CastList) && k->kids.size() <= 1 && k->type != nullptr &&
+               (k->kids.empty() || decltypeScalar(s, fn, k->kids[0], pos) != nullptr)) {
+        const Substitution r = substitute(s, k->type, At{ pos });
+        if (r.carried()) t = r.type;
+    }
+    if (t != nullptr && t->isReference()) t = t->referent();
+    if (t != nullptr) t = t->unqualified();
+    return t == nullptr || p_.dependentType(t) || !t->isArithmetic() ? nullptr : t;
+}
+
 // R6: `decltype(a op b)` and `decltype(op a)`, each operand a function parameter or a literal of arithmetic type under `s`: the
 // built-in operator's prvalue type - the usual arithmetic conversions, a shift's promoted left, a comparison's or `!`'s bool.
 const char *Templates::decltypeOperator(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out) {
     std::vector<const Type *> ops;
     for (const DepExpr *k : e->kids) {
-        const Type *t = nullptr;
-        if (k->op == DepExpr::Literal) t = k->type;
-        else if (k->op == DepExpr::FunctionParam && k->index >= 0 && static_cast<std::size_t>(k->index) < fn->params().size()) {
-            const Substitution r = substitute(s, fn->params()[static_cast<std::size_t>(k->index)], At{ pos });
-            if (r.carried()) t = r.type;
-        }
-        if (t != nullptr && t->isReference()) t = t->referent();
-        if (t != nullptr) t = t->unqualified();
-        if (t == nullptr || p_.dependentType(t) || !t->isArithmetic()) return "a 'decltype' of an operator over an operand not of arithmetic type";
+        const Type *t = decltypeScalar(s, fn, k, pos);
+        if (t == nullptr) return "a 'decltype' of an operator over an operand not of arithmetic type";
         ops.push_back(t);
     }
     static const char *const arithmetic[] = { "pl", "mi", "ml", "dv", "rm", "an", "or", "eo" };
