@@ -12711,7 +12711,7 @@ void Templates::instantiateViableTemplates(const std::vector<TemplateDecl> &over
             {
                 // The kernel's ids made at the use inside the replay's trial: a class that cannot be made is a failure, its read put back.
                 Parser::Trial trial(&p_);
-                if (substitute_ && (shape == "types alone" || shape == "a default" || shape == "a 'decltype'")) failed = sfinaeSubstituted(decl, binding, values, packs, pos, &formed);
+                if (substitute_ && (shape == "types alone" || shape == "a default" || shape == "a 'decltype'" || (shape == "a value over the parameters" && !folded.empty()))) failed = sfinaeSubstituted(decl, binding, values, packs, pos, &formed);
                 if (!failed.empty() && !checkBodies_) { count(SfinaeFailed); continue; }
                 declare = formed != nullptr && !checkBodies_;
                 if (!declare) {
