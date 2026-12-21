@@ -6283,6 +6283,7 @@ static const Type *returnLeaf(const Type *r) {
 const char *Templates::decltypeUnder(const Substituted &s, const Type *fn, const Type *leaf, std::size_t pos, const Type **out) {
     const DepExpr *e = leaf->dependentExpr();
     *out = nullptr;
+    if (e->op == DepExpr::Operator) return decltypeOperator(s, fn, e, pos, out);
     if (e->op != DepExpr::Call || e->kids.size() != 1 || (e->kids[0]->op != DepExpr::Member && e->kids[0]->op != DepExpr::Arrow))
         return "a 'decltype' of no member call without arguments";
     const DepExpr *object = e->kids[0]->kids[0];
@@ -6307,6 +6308,37 @@ const char *Templates::decltypeUnder(const Substituted &s, const Type *fn, const
         return "a 'decltype' of a member call the read would rank";
     *out = f.returns;
     return nullptr;
+}
+
+// R6: `decltype(a op b)` and `decltype(op a)`, each operand a function parameter or a literal of arithmetic type under `s`: the
+// built-in operator's prvalue type - the usual arithmetic conversions, a shift's promoted left, a comparison's or `!`'s bool.
+const char *Templates::decltypeOperator(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out) {
+    std::vector<const Type *> ops;
+    for (const DepExpr *k : e->kids) {
+        const Type *t = nullptr;
+        if (k->op == DepExpr::Literal) t = k->type;
+        else if (k->op == DepExpr::FunctionParam && k->index >= 0 && static_cast<std::size_t>(k->index) < fn->params().size()) {
+            const Substitution r = substitute(s, fn->params()[static_cast<std::size_t>(k->index)], At{ pos });
+            if (r.carried()) t = r.type;
+        }
+        if (t != nullptr && t->isReference()) t = t->referent();
+        if (t != nullptr) t = t->unqualified();
+        if (t == nullptr || p_.dependentType(t) || !t->isArithmetic()) return "a 'decltype' of an operator over an operand not of arithmetic type";
+        ops.push_back(t);
+    }
+    static const char *const arithmetic[] = { "pl", "mi", "ml", "dv", "rm", "an", "or", "eo" };
+    static const char *const boolean[] = { "lt", "gt", "le", "ge", "eq", "ne", "aa", "oo" };
+    const Type *b = p_.types_.get(Kind::Bool);
+    if (ops.size() == 2) {
+        for (const char *c : boolean) if (e->code == c) return *out = b, nullptr;
+        for (const char *c : arithmetic) if (e->code == c) return *out = p_.usualArithmetic(ops[0], ops[1]), nullptr;
+        if ((e->code == "ls" || e->code == "rs") && ops[0]->isInteger() && ops[1]->isInteger()) return *out = p_.promote(ops[0]), nullptr;
+    }
+    if (ops.size() == 1) {
+        if (e->code == "nt") return *out = b, nullptr;
+        if (e->code == "ng" || e->code == "ps" || (e->code == "co" && ops[0]->isInteger())) return *out = p_.promote(ops[0]), nullptr;
+    }
+    return "a 'decltype' of an operator the built-in rule does not type here";
 }
 
 std::string Templates::sfinaeSubstituted(const TemplateDecl &decl, const std::vector<const Type *> &binding,

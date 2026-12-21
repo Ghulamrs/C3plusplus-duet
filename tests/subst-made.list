@@ -1,4 +1,4 @@
-# Each made body a case's commit made from the read, held by its count: <case> <arch> <at least> <census reason>.
+# Each made body or SFINAE trial a case's commit made from the read, held by its count: <case> <arch> <at least> <census reason>.
 # subst.sh census fails a count below; the counts are -templates=subst's at be80d7f4.
 constexpr-overflow-unevaluated-side x86_64-linux 1 class: made from the read with no replay
 constexpr-overflow-unevaluated-side x86_64-windows 1 class: made from the read with no replay
@@ -490,3 +490,5 @@ template-dependent-less x86_64-linux 2 substituted with no replay
 template-dependent-less x86_64-windows 2 substituted with no replay
 template-sfinae-misc x86_64-linux 8 substituted with no replay
 template-sfinae-misc x86_64-windows 8 substituted with no replay
+trailing-return-template-decltype x86_64-linux 9 substituted: formed, declared from the substituted signature
+trailing-return-template-decltype x86_64-windows 9 substituted: formed, declared from the substituted signature
