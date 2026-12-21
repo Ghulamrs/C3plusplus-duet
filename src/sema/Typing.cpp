@@ -1422,8 +1422,13 @@ std::string Typer::typedApart(TypedId a, TypedId b, std::map<int, int> &serials,
 TypeId Typer::declaredReturnOf(syntax::NodeId fn, const std::string &symbol) const {
     const TypeId declared = declaredReturn(fn);
     const std::map<std::string, Templates::Bound>::const_iterator b = p_.tmpl_.bound_.find(symbol);
-    if (declared.valid() && b != p_.tmpl_.bound_.end() && fn.v == b->second.read.v)
-        return TypeTable::id(p_.tmpl_.substitute(b->second.s, p_.types_.type(declared), Templates::Keyed).type);
+    if (declared.valid() && b != p_.tmpl_.bound_.end() && fn.v == b->second.read.v) {
+        const TypeId under = TypeTable::id(p_.tmpl_.substitute(b->second.s, p_.types_.type(declared), Templates::Keyed).type);
+        if (under.valid() && !p_.dependentType(p_.types_.type(under))) return under;
+        for (const Signature &f : p_.lookup_.functions_)     // R6: the instance's declared one, where the read's names a member over a value
+            if (f.symbol == symbol && f.returns != nullptr && !p_.dependentType(f.returns)) return TypeTable::id(f.returns);
+        return TypeId();
+    }
     return declared;
 }
 

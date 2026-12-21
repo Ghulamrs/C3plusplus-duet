@@ -7168,6 +7168,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
         }
         if (r.kind == 'R') {     // a dependent class returned by value: the sret slot where the instance returns it indirectly, or no step
             const Type *u = substitute(s, r.type, At{ p_.at_ }).type;
+            if (p_.dependentType(u) && madeReturns_ != nullptr) u = madeReturns_->unqualified();     // R6: the instance's own, where the read's names a member of a class over a value
             if (p_.dependentType(u)) return "the return type: a type the binding does not carry";
             if (!u->isStructOrUnion() || !p_.abi_.returnsIndirectly(*u, p_.target_, r.align != 0)) continue;
             r.kind = 'S', r.type = nullptr;
@@ -7639,6 +7640,7 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
         body != readBody_.end() ? p_.declaredReturns_.find(body->second.v) : p_.declaredReturns_.end();
     const Type *as = written != p_.declaredReturns_.end() && written->second != nullptr ? substitute(s, written->second, At{ p_.at_ }).type
                    : f != nullptr ? substitute(s, f->returns(), At{ p_.at_ }).type : nullptr;
+    if ((as == nullptr || p_.dependentType(as)) && madeReturns_ != nullptr) as = madeReturns_;     // R6: the instance's own, as the frame took it
     const Type *returns = as != nullptr && as->isReference() ? p_.types_.pointerTo(as->referent()) : as;
     // A covered class's constructor or destructor is named by its class: the program's, which the read class stands for.
     std::string name = f != nullptr ? f->name() : std::string();
@@ -7814,6 +7816,9 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
     const bool guarded = guards != nullptr && !guards->empty();
     std::vector<FrameEvent> frame = guarded ? guardedFrame(readFrames_[readAt(sp)], guards->size()) : readFrames_[readAt(sp)];
     const std::map<std::string, Bound>::const_iterator b = bound_.find(sp.symbol);
+    struct ReturnsBack { const Type **at, *was; ~ReturnsBack() { *at = was; } } returnsBack = { &madeReturns_, madeReturns_ };
+    for (const Signature &f : p_.lookup_.functions_)
+        if (f.symbol == sp.symbol && f.returns != nullptr && !p_.dependentType(f.returns)) madeReturns_ = f.returns;
     *why = layFrame(frame, std::vector<FrameEvent>(), s, startAlign, &raised, &laid, b != bound_.end() ? &b->second : nullptr);
     if (!why->empty()) return *why = "the frame: " + *why, false;
     // m8r5e11: [except.spec]/9's wrap, as wrapUp lays it where the body has no pads - its pointer slot, then the frame laid again
