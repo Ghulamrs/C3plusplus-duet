@@ -837,7 +837,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
             continue;     // R6: a template template one, the template bound by name (Substituted::templates)
         if (sp.params[q].isPack || sp.params[q].isTemplate) return *why = "replayed: a pack or template parameter, bound by name", false;
         const Type *pt = sp.params[q].type != nullptr ? Parser::paramTypeIn(sp.params[q], sp.binding) : nullptr;
-        if (pt != nullptr && (pt->unqualified() != p_.types_.get(Kind::Int) || q >= b.values.size()))
+        if (pt != nullptr && (!foldsAsValue(pt) || p_.dependentType(sp.params[q].type) || q >= b.values.size() || b.values[q] < INT_MIN || b.values[q] > INT_MAX))
             return *why = "replayed: a non-type parameter of a type other than int, bound by name", false;
     }
     for (std::size_t q = 0; q < b.types.size(); q++) {
@@ -881,6 +881,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
         made.s.from.push_back(p_.types_.templateParam(static_cast<int>(q)));
         made.s.to.push_back(p_.types_.type(b.types[q]));
     }
+    made.s.values = b.values;     // an array bound by a non-type parameter, `const char (&)[N]`, at its value
     std::vector<syntax::NodeId> requests;
     Needing needing = { &made.s, std::vector<std::pair<const Type *, const Type *> >() };
     Needing *const outerNeeding = needing_;
@@ -1043,6 +1044,12 @@ std::string Templates::requestAll(const Specialization outer, std::vector<syntax
         if (again != (*calls)[operators[q].v]) return "a deduced operator another one's specialization answers once made, which the replay ranks after it";
     }
     return std::string();
+}
+
+// A non-type parameter whose name valueShape folds: of an integer type not a parameter's, its value held in int, its
+// arithmetic the typer's.
+bool Templates::foldsAsValue(const Type *t) const {
+    return t != nullptr && t->unqualified()->isInteger() && !t->unqualified()->isEnumeration();
 }
 
 // Slice 2f (M8rev L2): a value-dependent name in the read is worth what the replay folds it to - a non-type parameter of type
@@ -12147,7 +12154,8 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     }
     bool valued = false;     // R6: over an int non-type parameter alone, folded as the function door folds it (valueShape)
     for (std::size_t q = 0; valueDependent && q < cls.params.size(); q++) {
-        if (cls.params[q].type != nullptr && (q >= cls.values.size() || Parser::paramTypeIn(cls.params[q], cls.binding)->unqualified() != p_.types_.get(Kind::Int)))
+        if (cls.params[q].type != nullptr && (q >= cls.values.size() || !foldsAsValue(Parser::paramTypeIn(cls.params[q], cls.binding)) || p_.dependentType(cls.params[q].type) ||
+                                              cls.values[q] < INT_MIN || cls.values[q] > INT_MAX))
             return "replayed: a non-type parameter's value, which the read held as its stand-in";
         valued = valued || cls.params[q].type != nullptr;
     }
