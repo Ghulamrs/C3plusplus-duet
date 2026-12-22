@@ -566,3 +566,6 @@ template-subst-memtvalue x86_64-linux 2 member template: substituted with no rep
 template-subst-memtvalue x86_64-windows 2 member template: substituted with no replay
 template-subst-memtvalue tms6747 2 member template: substituted with no replay
 trailing-return-template-decltype tms6747 18 substituted: formed, declared from the substituted signature
+template-subst-sfinaedecltype x86_64-linux 4 substituted: a failed substitution
+template-subst-sfinaedecltype x86_64-windows 4 substituted: a failed substitution
+template-subst-sfinaedecltype tms6747 4 substituted: a failed substitution

@@ -6333,6 +6333,8 @@ static const Type *returnLeaf(const Type *r) {
     return r;
 }
 
+static const char DecltypeNoMember[] = "a 'decltype' of a member call its object's class has no member of that name for";
+
 // `decltype(t.f())` or `decltype(T().f())`: the object a function parameter or a value-initialised `T` under `s`, its class complete,
 // and `f` its one member function of that name, public, of no parameters or ref-qualifier, callable on the object's cv.
 const char *Templates::decltypeUnder(const Substituted &s, const Type *fn, const Type *leaf, std::size_t pos, const Type **out) {
@@ -6364,6 +6366,9 @@ const char *Templates::decltypeExpr(const Substituted &s, const Type *fn, const 
     if (o != cls && o != p_.types_.withConst(cls)) return "a 'decltype' over a volatile object";
     const std::string key = cls->tag() + "::" + e->kids[0]->name;
     const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(key);
+    if (set == nullptr && memberTemplates_.count(key) == 0 && cls->bases().empty() && cls->findMember(e->kids[0]->name) == nullptr &&
+        cls->findStaticMember(e->kids[0]->name) == nullptr)
+        return DecltypeNoMember;     // [temp.deduct]/8: no member of that name in a complete class with no base
     if (set == nullptr || set->size() != 1 || memberTemplates_.count(key) != 0) return "a 'decltype' of a member call not one function";
     const Signature &f = p_.lookup_.functions_[(*set)[0]];
     if (!f.params.empty() || f.variadic || f.refThis != RefQual::None || f.deleted || f.access != Access::Public || f.returns == nullptr ||
@@ -6482,6 +6487,7 @@ std::string Templates::sfinaeSubstituted(const TemplateDecl &decl, const std::ve
             const Type *typed = nullptr;     // 4f: a return `decltype` typed under the binding is the map's, as an id made at first need
             const char *const untyped = dt != nullptr && dt->dependentExpr() != nullptr ? decltypeUnder(s, decl.pattern, dt, pos, &typed) : nullptr;
             if (typed != nullptr) s.needed.push_back(std::make_pair(dt, typed));
+            if (untyped == DecltypeNoMember) failed = "a member call of a class with no member of that name";
             Substitution r = untyped != nullptr ? Substitution{ nullptr, untyped, dt } : substitute(s, decl.pattern, Declared);
             if (!r.carried() && (std::string(r.why) == "a member type whose class the binding does not carry" ||
                                  (std::string(r.why) == "a type over the parameters the binding does not carry" && madeAtUse(r.at))))
