@@ -587,6 +587,7 @@ public:
     std::size_t functionOf(const std::string &read) const;     // the unit's function of the read's symbol under the binding, or its count
     std::vector<std::string> readChosen(syntax::NodeId id) const;     // the functions the read chose at a non-dependent operator, arrow or conversion
     std::map<std::size_t, syntax::NodeId> readBody_;            // a function template's read body, by its `afterParams`
+    std::map<std::size_t, const Type *> aliasRead_;             // an alias template's type-id as its read declares it, by its `aliasAt`
     std::map<std::size_t, const Type *> outOfLineClass_;     // R6: the class an out-of-line member's read re-read, by its start
     std::map<std::size_t, std::size_t> outOfLineOverload_;     // R6: an out-of-line constructor's place among its class's, by its start
     std::map<std::string, const Type *> localsMade_;     // a read's local class, by instance symbol and its read tag

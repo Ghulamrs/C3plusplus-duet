@@ -6908,7 +6908,8 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                 Parser::StorageClass sc;
                 Parser::Qualifiers quals;
                 const Type *base = p_.specifiers(&sc, &quals);
-                p_.declarator(base, true);
+                const Type *read = p_.declarator(base, true).type;
+                if (substitute_ && outermost && read != nullptr) aliasRead_[decl.aliasAt] = read;
             } else {
                 // The class over its own parameters, under a tag of this read alone; `C<T>` finds it while the read lasts.
                 const Packs packs = arity_ != nullptr ? *arity_ : Packs(params.size());
@@ -10330,6 +10331,23 @@ const Type *Templates::instantiateClass(const TemplateDecl &decl, std::size_t po
             ~Unbind() { p->tmpl_.unbindTemplateParameters(*u); }
         } unbind{ &p_, &undo };
         const DoorAt alias(this, "alias");
+        const std::map<std::size_t, const Type *>::const_iterator read = aliasRead_.find(decl.aliasAt);
+        bool overValues = false;     // a pattern's `Ints<N>`: a value no binding holds
+        for (const TemplateArg &a : args) overValues = overValues || a.isPack || a.isTemplate || a.isParam || a.dependentValue || a.expr != nullptr;
+        const bool dependent = p_.dependentArgs(args);
+        Substituted s;     // its read type-id under the arguments, an id in it made where the replay's read names it
+        if (substitute_ && !checkBodies_ && !decl.isMember && read != aliasRead_.end() && !overValues && (!dependent || p_.patternOnly_) &&
+            trialSubstituted(decl, binding, values, packs, &s, true) == nullptr) {
+            const TrialLeaf leaf(this, &s, pos, &p_.target_, &p_.lookup_);     // `Arr<T, 3>`: a value in it folded as a trial's
+            s.leaf = &leaf;
+            struct Written { bool *w; ~Written() { *w = false; } } written{ &recordWritten_ };
+            recordWritten_ = true;     // `Arr<T, 3>`: the value written in the id kept, as a typedef's record keeps it
+            const Substitution r = dependent ? substitute(s, read->second, Declared) : substitute(s, read->second, At{ pos });
+            if (r.carried() && r.type != nullptr && p_.dependentType(r.type) == dependent) {
+                replayCensus_["alias: substituted with no replay"]++;
+                return r.type;
+            }
+        }
         bindTemplateParameters(decl.params, binding, values, packs, &undo);
         count(AliasId);
         p_.at_ = decl.aliasAt;

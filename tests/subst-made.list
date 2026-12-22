@@ -651,3 +651,9 @@ forwarding-constructor tms6747 3 member template: substituted with no replay
 set-union-back-inserter x86_64-linux 42 member: substituted with no replay
 set-union-back-inserter x86_64-windows 42 member: substituted with no replay
 set-union-back-inserter tms6747 42 member: substituted with no replay
+alias-template x86_64-linux 15 alias: substituted with no replay
+alias-template x86_64-windows 15 alias: substituted with no replay
+alias-template tms6747 15 alias: substituted with no replay
+template-template-alias x86_64-linux 2 alias: substituted with no replay
+template-template-alias x86_64-windows 2 alias: substituted with no replay
+template-template-alias tms6747 2 alias: substituted with no replay
