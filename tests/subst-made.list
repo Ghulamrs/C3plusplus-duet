@@ -517,9 +517,9 @@ template-subst-classid tms6747 9 member: substituted with no replay
 template-subst-byvaldtor x86_64-linux 6 member: substituted with no replay
 template-subst-byvaldtor x86_64-windows 6 member: substituted with no replay
 template-subst-byvaldtor tms6747 6 member: substituted with no replay
-template-sfinae-leading-decltype x86_64-linux 22 substituted: formed, declared from the substituted signature
-template-sfinae-leading-decltype x86_64-windows 22 substituted: formed, declared from the substituted signature
-template-sfinae-leading-decltype tms6747 22 substituted: formed, declared from the substituted signature
+template-sfinae-leading-decltype x86_64-linux 23 substituted: formed, declared from the substituted signature
+template-sfinae-leading-decltype x86_64-windows 23 substituted: formed, declared from the substituted signature
+template-sfinae-leading-decltype tms6747 23 substituted: formed, declared from the substituted signature
 template-subst-depref-member x86_64-linux 13 member: substituted with no replay
 template-subst-depref-member x86_64-windows 13 member: substituted with no replay
 template-subst-depref-member tms6747 13 member: substituted with no replay
@@ -581,9 +581,9 @@ default-template-argument-sfinae tms6747 1 substituted with no replay
 template-sfinae-unresolved x86_64-linux 4 substituted with no replay
 template-sfinae-unresolved x86_64-windows 4 substituted with no replay
 template-sfinae-unresolved tms6747 4 substituted with no replay
-template-sfinae-unresolved x86_64-linux 3 substituted: formed, declared from the substituted signature
-template-sfinae-unresolved x86_64-windows 3 substituted: formed, declared from the substituted signature
-template-sfinae-unresolved tms6747 3 substituted: formed, declared from the substituted signature
+template-sfinae-unresolved x86_64-linux 5 substituted: formed, declared from the substituted signature
+template-sfinae-unresolved x86_64-windows 5 substituted: formed, declared from the substituted signature
+template-sfinae-unresolved tms6747 5 substituted: formed, declared from the substituted signature
 template-id-qualified-and-deduced x86_64-linux 2 substituted: formed, declared from the substituted signature
 template-id-qualified-and-deduced x86_64-windows 2 substituted: formed, declared from the substituted signature
 template-id-qualified-and-deduced tms6747 2 substituted: formed, declared from the substituted signature

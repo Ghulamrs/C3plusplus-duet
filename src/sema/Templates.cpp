@@ -6425,9 +6425,22 @@ const char *Templates::valueOf(const Substituted &s, const Type *fn, const DepEx
     const bool leaf = e->op == DepExpr::Literal || e->op == DepExpr::TemplateParam || e->op == DepExpr::SizeofType ||
                       e->op == DepExpr::SizeofExpr || e->op == DepExpr::Cast || e->op == DepExpr::CastList ||
                       (e->op == DepExpr::StaticCast && e->type != nullptr && !e->type->isReference());
-    if (leaf) {
-        out->type = decltypeScalar(s, fn, e, pos);
-        return out->type != nullptr ? nullptr : "a 'decltype' over a value not of arithmetic type";
+    if (leaf && decltypeScalar(s, fn, e, pos) != nullptr) return out->type = decltypeScalar(s, fn, e, pos), nullptr;
+    if (e->op == DepExpr::Cast && e->kids.size() == 1 && e->type != nullptr) {     // `(T *)0`: a C-style cast to a pointer of an integer or a pointer
+        const Substitution r = substitute(s, e->type, At{ pos });
+        Valued k;
+        if (r.carried() && r.type != nullptr && !p_.dependentType(r.type) && r.type->unqualified()->isPointer() && valueOf(s, fn, e->kids[0], pos, &k) == nullptr &&
+            (k.type->unqualified()->isInteger() || k.type->unqualified()->isPointer()))
+            return out->type = r.type->unqualified(), nullptr;
+    }
+    if (leaf) return "a 'decltype' over a value not of arithmetic type";
+    if (e->op == DepExpr::QualifiedParamName && e->type != nullptr) {     // `T::value`: a public static data member, an lvalue
+        const Substitution r = substitute(s, e->type, At{ pos });
+        const Type *c = r.carried() && r.type != nullptr ? r.type->unqualified() : nullptr;
+        const Type::StaticMember *m = c != nullptr && c->isStructOrUnion() && c->isComplete() && !p_.dependentType(c) ? c->findStaticMember(e->name) : nullptr;
+        if (m == nullptr || m->type == nullptr || m->access != Access::Public || p_.dependentType(m->type) || m->type->isReference())
+            return "a 'decltype' over a qualified name no public static data member";
+        return out->type = m->type, out->category = Valued::Lvalue, nullptr;
     }
     if (e->op == DepExpr::Member || e->op == DepExpr::Arrow) return memberValue(s, fn, e, pos, out, declared);
     if (e->op == DepExpr::Call) return callValue(s, fn, e, pos, out);
