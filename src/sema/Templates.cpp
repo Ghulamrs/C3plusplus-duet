@@ -1263,7 +1263,7 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
         if (q == p_.lookup_.functions_.size() || !f.owner.empty()) return "a dependent-name call the definition's lookup found a member (or no recorded function) for";
         const char *why = f.variadic || f.deleted || p_.overload_.leastArguments(f) != f.params.size() ? "a dependent-name call of a function with a default, variadic arguments or deleted" : !(f.returns->isVoid() || f.returns->isScalar()) ? "a dependent-name call of a function returning a class or a reference" : nullptr;
         for (std::size_t k = 0; why == nullptr && k < f.params.size(); k++)     // R6: an lvalue reference too, bound as it is below
-            why = f.params[k]->isScalar() || (f.params[k]->isReference() && !f.params[k]->isRValueReference()) ? nullptr : "a dependent-name call of a function over a class or a reference";
+            why = f.params[k]->isScalar() || (f.params[k]->isReference() && (!f.params[k]->isRValueReference() || f.params[k]->referent()->unqualified()->isScalar())) ? nullptr : "a dependent-name call of a function over a class or a reference";
         if (why != nullptr) return why;
         set.push_back(q);
     }
@@ -1307,7 +1307,7 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
         std::vector<Rank> rank;
         for (std::size_t q = 0; q < given.size() && (rank.empty() || rank.back() != Rank::None); q++) {
             RankedArgument a;
-            a.type = given[q]->id();
+            a.type = (argTypes[q]->isReference() ? argTypes[q]->referent() : given[q])->id();     // an lvalue ranked with its cv ([over.ics.ref])
             a.lvalue = argTypes[q]->isReference();
             rank.push_back(p_.overload_.rankArgument(a, f.params[q]));
         }
@@ -1319,15 +1319,25 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
     const Signature &f = p_.lookup_.functions_[*chosen];
     for (std::size_t q = 0; q < given.size() && q < f.params.size(); q++) {     // a reference binds the argument's own lvalue, no temporary
         if (!f.params[q]->isReference()) continue;
+        const syntax::NodeId arg = st.child(call, static_cast<std::uint32_t>(q + 1));
+        const std::map<std::uint32_t, std::size_t>::const_iterator made = calls.find(arg.v);
+        const Type *back = nullptr;
+        if (st.node(arg).kind == syntax::Kind::Call && made != calls.end()) back = p_.lookup_.functions_[made->second].returns;
+        else if (st.node(arg).kind == syntax::Kind::Call && !chosenReturn(arg, &calls, &back).empty()) back = nullptr;
+        // `sink(std::forward<T>(x))`: a call returning the reference the parameter takes, bound to what it returns
+        const bool passed = back != nullptr && back->isReference() && back->isRValueReference() == f.params[q]->isRValueReference() &&
+                            back->referent()->unqualified() == f.params[q]->referent()->unqualified() &&
+                            (!back->referent()->isConst() || f.params[q]->referent()->isConst());
         bool viaCall = false;     // `getx(*it)`: an operator's result, which the replay holds in a slot of its own
-        for (std::vector<syntax::NodeId> work(1, st.child(call, static_cast<std::uint32_t>(q + 1))); !work.empty() && !viaCall; ) {
+        for (std::vector<syntax::NodeId> work(1, arg); !work.empty() && !viaCall; ) {
             const syntax::NodeId id = work.back();
             work.pop_back();
-            viaCall = calls.count(id.v) != 0 || st.node(id).kind == syntax::Kind::Call;
-            for (std::uint32_t k = 0; k < st.node(id).count; k++) work.push_back(st.child(id, k));
+            const bool own = passed && id.v == arg.v;
+            viaCall = !own && (calls.count(id.v) != 0 || st.node(id).kind == syntax::Kind::Call);
+            for (std::uint32_t k = own ? 1 : 0; k < st.node(id).count; k++) work.push_back(st.child(id, k));
         }
-        if (viaCall || !argTypes[q]->isReference() || argTypes[q]->referent()->unqualified() != f.params[q]->referent()->unqualified() ||
-            (argTypes[q]->referent()->isConst() && !f.params[q]->referent()->isConst()))
+        if (viaCall || (!passed && (!argTypes[q]->isReference() || argTypes[q]->referent()->unqualified() != f.params[q]->referent()->unqualified() ||
+                                    (argTypes[q]->referent()->isConst() && !f.params[q]->referent()->isConst()))))
             return "a dependent-name call of a function over a class or a reference";
     }
     for (std::size_t q = 0; searched && q < given.size() && q < f.params.size(); q++) {     // `h(&t)` to a base at an offset: the replay's slot
