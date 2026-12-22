@@ -606,3 +606,6 @@ template-member tms6747 5 member template: substituted with no replay
 template-nontype-overload x86_64-linux 4 substituted with no replay
 template-nontype-overload x86_64-windows 4 substituted with no replay
 template-nontype-overload tms6747 4 substituted with no replay
+scoped-enum-dependent-call-template x86_64-linux 2 member template: substituted with no replay
+scoped-enum-dependent-call-template x86_64-windows 2 member template: substituted with no replay
+scoped-enum-dependent-call-template tms6747 2 member template: substituted with no replay

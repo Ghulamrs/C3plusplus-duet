@@ -4836,7 +4836,7 @@ std::string Templates::dependentMemberCall(syntax::NodeId call, const Substitute
                                            std::size_t *chosen, const Type **full) {
     const syntax::Tree &st = p_.syntaxTree_;
     const std::string name = st.text(st.child(call, 0));
-    const Type *into = madeIn(s.from, s.to);
+    const Type *into = madeIn(s.from, s.to) != nullptr ? madeIn(s.from, s.to) : bodyOwner_;     // R6: or an ordinary class's member template's
     if (into == nullptr || !into->isStructOrUnion() || bodyThis_ < 0 || name.find_first_of(":<~ ") != std::string::npos)
         return "a dependent-name call of a member outside a bound class's member function, or by an operator or template name";
     const Type *owner = p_.lookup_.findMemberOwner(into, name);
