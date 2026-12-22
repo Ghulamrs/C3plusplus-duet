@@ -3176,7 +3176,11 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
     const std::map<std::uint32_t, std::size_t>::const_iterator byValue = calls != nullptr && st.node(o).kind == syntax::Kind::Call ? calls->find(o.v) : std::map<std::uint32_t, std::size_t>::const_iterator();
     const bool prvalueCall = calls != nullptr && st.node(o).kind == syntax::Kind::Call && byValue != calls->end() &&
                              !p_.lookup_.functions_[byValue->second].returns->isReference();     // `static_cast<intmax_t>(d.count())`
-    if (v->unqualified() == to->unqualified() && !((st.node(o).kind == syntax::Kind::Binary || prvalueCall) && !v->isPointer()))
+    // R6: to an unqualified type no operator promotes, the prvalue is the value the replay's operand reads
+    const bool promoted = v->isEnumeration() || v->unqualified()->kind() == Kind::Float ||
+                          (v->isInteger() && v->size(p_.target_) < p_.types_.get(Kind::Int)->size(p_.target_));
+    if (v->unqualified() == to->unqualified() && !((st.node(o).kind == syntax::Kind::Binary || prvalueCall) && !v->isPointer()) &&
+        (promoted || to != to->unqualified() || t.find("const") != std::string::npos || t.find("volatile") != std::string::npos))
         return "a cast to its operand's own type, which the replay records as its operand";
     return std::string();
 }

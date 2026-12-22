@@ -572,3 +572,6 @@ template-subst-sfinaedecltype tms6747 4 substituted: a failed substitution
 template-subst-early x86_64-linux 3 member: substituted with no replay
 template-subst-early x86_64-windows 3 member: substituted with no replay
 template-subst-early tms6747 3 member: substituted with no replay
+template-subst-cast x86_64-linux 12 substituted with no replay
+template-subst-cast x86_64-windows 12 substituted with no replay
+template-subst-cast tms6747 12 substituted with no replay
