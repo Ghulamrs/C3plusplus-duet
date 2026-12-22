@@ -13070,12 +13070,15 @@ void Templates::instantiateViableTemplates(const std::vector<TemplateDecl> &over
         // 4e: a signature of types the kernel shows cannot be formed drops the candidate with no re-read; the check replays it beside.
         const Type *formed = nullptr;     // and one that forms is declared from its substituted signature, with no re-read
         std::string failed;
+        bool decided = false;     // a class made at the use that cannot be made: the substitution's failure, no trial read
         try {
             bool declare = false;
             {
                 // The kernel's ids made at the use inside the replay's trial: a class that cannot be made is a failure, its read put back.
                 Parser::Trial trial(&p_);
+                decided = true;
                 if (substitute_ && (shape == "types alone" || shape == "a default" || shape == "a 'decltype'" || (shape == "a value over the parameters" && !folded.empty()))) failed = sfinaeSubstituted(decl, binding, values, packs, pos, &formed);
+                decided = false;
                 if (!failed.empty() && !checkBodies_) { count(SfinaeFailed); continue; }
                 declare = formed != nullptr && !checkBodies_;
                 if (!declare) {
@@ -13093,7 +13096,7 @@ void Templates::instantiateViableTemplates(const std::vector<TemplateDecl> &over
                 if (made != nullptr) made->push_back(symbol);
             }
         } catch (const SubstitutionFailure &f) {
-            fellBack();
+            if (!decided) fellBack();
             if (checkBodies_ && !folded.empty()) valueHeld(folded, false);
             if (!failed.empty()) sfinaeReport_[f.why == failed ? "held: the replay's failure" : "held: both failed, in other words: " + f.why]++;
             if (formed != nullptr) sfinaeReport_["held: differ: substituted a formed signature, the replay failed: " + f.why]++;
