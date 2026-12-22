@@ -12842,6 +12842,10 @@ std::string Templates::madeMemberTemplate(const TemplateDecl &mt, const Owed &w,
     Specialization owner;
     owner.key = mt.ownerTag, owner.isClass = true;
     if (cls < specializations_.size()) owner = specializations_[cls];
+    owner.values.resize(owner.params.size(), 0), owner.binding.resize(owner.params.size(), nullptr);     // R6: its own parameters past the
+    for (std::size_t i = 0; i < mt.params.size() && !mt.params[i].isPack; i++)                               // class's, as valueShape folds them
+        owner.params.push_back(mt.params[i]), owner.binding.push_back(i < w.binding.size() ? w.binding[i] : nullptr),
+        owner.values.push_back(i < w.values.size() ? w.values[i] : 0);
     Substituted s = c != coveredClass_.end() ? c->second : Substituted();
     if (s.values.size() > mt.classParams.size()) return "replayed: class values past its parameters";
     s.values.resize(mt.classParams.size() + w.values.size(), 0);
