@@ -390,6 +390,7 @@ Templates::Substitution Templates::substituteIn(const Substituted &s, const Type
         if (d.carried() && d.type->isStructOrUnion() && !p_.dependentType(d.type) && readIds_.count(d.type) == 0 && !overParameters(d.type->tag()))
             return d;
     }
+    if (const Type *mine = nestedUnder(s, t)) { r.type = mine; return r; }
     const int bound = t->isArray() ? t->boundParam() : -1;
     if (t->isPointer() || (t->isArray() && bound < 0)) {
         r = substituteIn(s, t->pointee(), below, maker, pos);
@@ -435,6 +436,14 @@ Templates::Substitution Templates::substituteIn(const Substituted &s, const Type
     if (r.carried()) r.why = params.why, r.at = params.at;
     r.type = p_.types_.functionType(r.type, params.types, t->isVariadicFn());
     return r;
+}
+
+// [temp.dep.type]: a class nested in the read's, its name in the class `s` puts in that one's place; else null.
+const Type *Templates::nestedUnder(const Substituted &s, const Type *t) const {
+    const Type *in = t->isStructOrUnion() && Parser::underRead(t->tag()) ? t->enclosing() : nullptr;
+    if (in == nullptr) return nullptr;
+    const Type *to = substitute(s, in).type;
+    return to == nullptr || to == in || !to->isStructOrUnion() ? nullptr : p_.lookup_.findTypedef(to->tag() + "::" + t->localName());
 }
 
 // The id step: `X<$T0>` under `s`, the specialization the program declared by its key; where none is and `maker` is given, made
@@ -10168,7 +10177,7 @@ std::string Templates::localClassesMade(syntax::NodeId body, std::size_t which, 
         closures->push_back(PendingBody{ made->tag(), lam->second.start, made->localName(), made->tag() + "::operator()", (*call)[0] });
     };
     for (const Type *r : found) {
-        if (readLocalMade(*s, r)) continue;     // a closure's own, in its call operator: made with the body around it
+        if (readLocalMade(*s, r) || nestedUnder(*s, r) != nullptr) continue;     // a closure's own, made with the body around it; a nested class
         const std::map<std::string, Parser::ClosureRead>::const_iterator lam = p_.closureRead_.find(r->tag());
         const bool closure = lam != p_.closureRead_.end();
         if (!r->isComplete() || r->polymorphic() || !r->bases().empty() || !r->staticMembers().empty() || r->enclosing() != nullptr)
@@ -12261,6 +12270,14 @@ bool Templates::classDeclares(const Type *c, const std::string &written) const {
     return false;
 }
 
+// A body of a class nested in the covered one: its own class last in `s`, as a member's is.
+void Templates::ownNested(const std::string &tag, Substituted *s) const {
+    const Type *read = s->from.empty() ? nullptr : s->from.back(), *made = s->to.empty() ? nullptr : s->to.back();
+    if (read == nullptr || made == nullptr || !read->isStructOrUnion() || tag.compare(0, made->tag().size() + 2, made->tag() + "::") != 0) return;
+    const Type *in = p_.types_.structType(Kind::Struct, read->tag() + tag.substr(made->tag().size())), *own = nestedUnder(*s, in);
+    if (own != nullptr) s->from.push_back(in), s->to.push_back(own);
+}
+
 // Made while a held class is: entered in the log, and seated by its key with what its own making logged before it.
 // Step 2's census: a held member body of a covered class, the function path's shape test under the class's binding; `this` and
 // the class's own members wait for the made class, so a body reaching them replays by name.
@@ -12268,6 +12285,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     Substituted s = given;
     struct ShiftBack { std::size_t *at, was; ~ShiftBack() { *at = was; } } shiftBack = { &memberShift_, memberShift_ };
     memberShift_ = s.readShift;
+    ownNested(body.tag, &s);
     struct ClosureBack { const Type **at, *was; ~ClosureBack() { *at = was; } } closureBack = { &shapedClosure_, shapedClosure_ };
     shapedClosure_ = nullptr;
     struct ReturnsBack {     // R6: a member shaped inside another body's shaping (a constructor template its request makes) leaves it its own
@@ -12286,13 +12304,13 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     // time. Any constant the read folded - a case label, a sizeof, an enumerator, an array's bound, `Tag<N>::v` - may hold the read's
     // value, so that body replays.
     std::vector<std::string> apart;
-    const Type *const readOwner = s.from.empty() ? nullptr : s.from.back()->unqualified();
-    const Type *const madeOwner = s.to.empty() || s.to.back() == nullptr ? nullptr : s.to.back()->unqualified();
-    for (std::size_t m = 0; readOwner != nullptr && readOwner->isStructOrUnion() && madeOwner != nullptr && madeOwner->isStructOrUnion() &&
-                            m < readOwner->staticMembers().size(); m++) {
-        const Type::StaticMember &mine = readOwner->staticMembers()[m];
-        const Type::StaticMember *theirs = madeOwner->findStaticMember(mine.name);
-        if (mine.folded && (theirs == nullptr || !theirs->folded || theirs->value != mine.value)) apart.push_back(mine.name);
+    for (const Type *readOwner = s.from.empty() ? nullptr : s.from.back()->unqualified(); readOwner != nullptr; readOwner = readOwner->enclosing()) {
+        const Type *const madeOwner = substitute(s, readOwner).type;
+        if (!readOwner->isStructOrUnion() || madeOwner == nullptr || !madeOwner->isStructOrUnion()) break;
+        for (const Type::StaticMember &mine : readOwner->staticMembers()) {
+            const Type::StaticMember *theirs = madeOwner->findStaticMember(mine.name);
+            if (mine.folded && (theirs == nullptr || !theirs->folded || theirs->value != mine.value)) apart.push_back(mine.name);
+        }
     }
     const auto names = [&](const std::string &text) {
         for (const std::string &a : apart)
