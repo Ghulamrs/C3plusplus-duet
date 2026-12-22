@@ -544,9 +544,9 @@ alias-template tms6747 1 member: substituted with no replay
 template-subst-valuetrial x86_64-linux 6 substituted: formed, declared from the substituted signature
 template-subst-valuetrial x86_64-windows 6 substituted: formed, declared from the substituted signature
 template-subst-valuetrial tms6747 6 substituted: formed, declared from the substituted signature
-template-sfinae-expression x86_64-linux 18 substituted: formed, declared from the substituted signature
-template-sfinae-expression x86_64-windows 18 substituted: formed, declared from the substituted signature
-template-sfinae-expression tms6747 18 substituted: formed, declared from the substituted signature
+template-sfinae-expression x86_64-linux 30 substituted: formed, declared from the substituted signature
+template-sfinae-expression x86_64-windows 30 substituted: formed, declared from the substituted signature
+template-sfinae-expression tms6747 30 substituted: formed, declared from the substituted signature
 template-sfinae-misc x86_64-linux 26 substituted: formed, declared from the substituted signature
 template-sfinae-misc x86_64-windows 26 substituted: formed, declared from the substituted signature
 template-sfinae-misc tms6747 26 substituted: formed, declared from the substituted signature

@@ -657,7 +657,7 @@ static bool foldBound(const std::vector<Token> &k, std::size_t *t, std::size_t e
 static bool foldArg(const DepExpr *e, const std::vector<long long> &values, long long *out, const Templates::FoldLeaf *wide = nullptr) {
     long long a = 0, b = 0;
     if (e->op == DepExpr::Literal)
-        return !e->floating && e->type != nullptr && (e->type->kind() == Kind::Int || (wide != nullptr && e->type->kind() == Kind::Bool)) &&
+        return !e->floating && e->type != nullptr && (e->type->kind() == Kind::Int || (wide != nullptr && e->type->isInteger())) &&
                (*out = e->value) >= 0;
     if (wide != nullptr && (e->op == DepExpr::SizeofType || e->op == DepExpr::QualifiedParamName)) return wide->leaf(e, out);
     if (e->op == DepExpr::TemplateParam)
@@ -673,6 +673,10 @@ static bool foldArg(const DepExpr *e, const std::vector<long long> &values, long
     for (std::size_t i = 0; i < sizeof tests / sizeof tests[0]; i++)
         if (e->code == tests[i]) return (wide != nullptr || (a >= 0 && b >= 0)) && integerArith(compare[i], a, b, false, out) == ArithFault::None;
     if (wide != nullptr && (e->code == "aa" || e->code == "oo")) return (*out = e->code == "aa" ? a && b : a || b), true;
+    if (wide != nullptr && (e->code == "an" || e->code == "or" || e->code == "eo"))     // R6: over values at or above 0, as either signedness
+        return a >= 0 && b >= 0 && ((*out = e->code == "an" ? a & b : e->code == "or" ? a | b : a ^ b), true);
+    if (wide != nullptr && (e->code == "ls" || e->code == "rs"))
+        return a >= 0 && b >= 0 && b < 31 && ((*out = e->code == "ls" ? a << b : a >> b), true) && *out <= INT_MAX;
     *out = e->code == "pl" ? a + b : e->code == "mi" ? a - b : e->code == "ml" ? a * b : e->code == "dv" ? a / b : a % b;
     return (e->code == "pl" || e->code == "mi" || e->code == "ml" || e->code == "dv" || e->code == "rm") && *out >= INT_MIN && *out <= INT_MAX;
 }
@@ -6110,8 +6114,10 @@ public:
         const Templates::Substitution r = t_->substitute(*s_, e->type, Templates::At{ pos_ });
         const Type *u = r.carried() && r.type != nullptr ? r.type->unqualified() : nullptr;
         if (u != nullptr && u->isReference()) u = u->referent()->unqualified();
+        const Type *el = u;     // R6: an array's size, its element scalar or a complete class and its bound known
+        while (size && el != nullptr && el->isArray() && el->size(*target_) > 0) el = el->pointee()->unqualified();
         if (u == nullptr) why = size ? "a size of a type the binding does not carry" : "a static member of a class the binding does not carry";
-        else if (size && !u->isScalar() && !(u->isStructOrUnion() && u->isComplete())) why = "a size of a type neither scalar nor a complete class";
+        else if (size && !el->isScalar() && !(el->isStructOrUnion() && el->isComplete())) why = "a size of a type neither scalar nor a complete class";
         else if (!size && !u->isStructOrUnion()) why = "a static member of a type no class";
         if (u == nullptr || why != nullptr) return false;
         const Type::StaticMember *m = size ? nullptr : u->findStaticMember(e->name);
