@@ -636,3 +636,9 @@ qualified-functional-cast tms6747 1 member: substituted with no replay
 forwarding-reference x86_64-linux 27 substituted with no replay
 forwarding-reference x86_64-windows 27 substituted with no replay
 forwarding-reference tms6747 27 substituted with no replay
+template-subst-pack-beside-values x86_64-linux 16 class: made from the read with no replay
+template-subst-pack-beside-values x86_64-windows 16 class: made from the read with no replay
+template-subst-pack-beside-values tms6747 16 class: made from the read with no replay
+template-subst-pack-beside-values x86_64-linux 6 member: substituted with no replay
+template-subst-pack-beside-values x86_64-windows 6 member: substituted with no replay
+template-subst-pack-beside-values tms6747 6 member: substituted with no replay

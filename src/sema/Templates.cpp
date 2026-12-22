@@ -303,8 +303,11 @@ std::string Templates::specializationKey(const std::string &name,
             key += "{";
             for (std::size_t k = 0; k < args[i].pack.size(); k++) {
                 if (k > 0) key += ",";
-                // A pattern's `Ns...` is keyed as the expansion, apart from a pack of the one type `T`.
-                if (args[i].expandsParam >= 0) key += "$T" + std::to_string(args[i].expandsParam) + "...";
+                // A pattern's `Ns...` is keyed as the expansion, apart from a pack of the one type `T`; a member beside it as itself.
+                const Type *m = args[i].pack[k];
+                if (args[i].expandsParam >= 0 && m->kind() == Kind::TemplateParam && m->length() == args[i].expandsParam)
+                    key += "$T" + std::to_string(args[i].expandsParam) + "...";
+                else if (k < args[i].packExprs.size() && args[i].packExprs[k] != nullptr) key += "$X" + args[i].packExprs[k]->key;
                 else if (args[i].packIsValue && args[i].pack[k]->kind() == Kind::TemplateParam)
                     key += "$P" + std::to_string(args[i].pack[k]->length());
                 else if (args[i].packIsValue) key += std::to_string(args[i].packValues[k]);
