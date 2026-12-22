@@ -575,3 +575,6 @@ template-subst-early tms6747 3 member: substituted with no replay
 template-subst-cast x86_64-linux 12 substituted with no replay
 template-subst-cast x86_64-windows 12 substituted with no replay
 template-subst-cast tms6747 12 substituted with no replay
+default-template-argument-sfinae x86_64-linux 1 substituted with no replay
+default-template-argument-sfinae x86_64-windows 1 substituted with no replay
+default-template-argument-sfinae tms6747 1 substituted with no replay

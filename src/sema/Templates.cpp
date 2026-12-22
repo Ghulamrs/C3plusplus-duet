@@ -849,7 +849,8 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
         // object of it is built, copied or destroyed - reached by reference or pointer alone (boundObject, in substShape).
         const Type &bt = *p_.types_.type(b.types[q])->unqualified();
         const Type *to = bt.isReference() && !bt.isRValueReference() ? bt.referent()->unqualified() : nullptr;   // `T &&` from an lvalue
-        const std::string plain = bt.isScalar() || (to != nullptr && to->isScalar()) || scalarArray(to != nullptr ? to : &bt) ? std::string() : boundClass(to != nullptr && to->kind() == Kind::Struct ? *to : bt);
+        const std::string plain = bt.isScalar() || bt.isVoid() || (to != nullptr && to->isScalar()) || scalarArray(to != nullptr ? to : &bt)
+                                  ? std::string() : boundClass(to != nullptr && to->kind() == Kind::Struct ? *to : bt);     // R6: `class = void` too
         if (!plain.empty()) return *why = "replayed: a type parameter bound to " + plain, false;
     }
     for (std::size_t q = 0; at != sp.start && q < sp.params.size(); q++)
