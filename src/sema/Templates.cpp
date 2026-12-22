@@ -12142,7 +12142,8 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
         }
         valueDependent = valueDependent || (n.marks & syntax::ValueDependent) != 0;
         const Type *held = r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Member && r->second.type != nullptr ? r->second.type->unqualified() : nullptr;
-        unboundArray = unboundArray || (held != nullptr && held->isArray() && held->length() < 0);     // `T slot[N + 1]`: the read's bound unknown
+        const Type *ours = held != nullptr && held->isArray() && held->length() < 0 ? memberUnder(s, r->second.owner, p_.syntaxTree_.text(id)) : nullptr;
+        unboundArray = unboundArray || (held != nullptr && held->isArray() && held->length() < 0 && (ours == nullptr || !ours->isArray() || ours->length() < 0));
     }
     bool valued = false;     // R6: over an int non-type parameter alone, folded as the function door folds it (valueShape)
     for (std::size_t q = 0; valueDependent && q < cls.params.size(); q++) {
@@ -12370,6 +12371,14 @@ int Templates::offsetUnder(const Substituted &s, const Type *owner, const std::s
     const std::string name = spelled.substr(spelled.compare(0, 2, "->") == 0 ? 2 : spelled.compare(0, 1, ".") == 0 ? 1 : 0);
     if (to == nullptr || to == owner->unqualified() || !to->isStructOrUnion() || to->findMember(name) == nullptr) return offset;
     return to->findMember(name)->offset;
+}
+
+const Type *Templates::memberUnder(const Substituted &s, const Type *owner, const std::string &spelled) const {
+    if (owner == nullptr && !s.from.empty() && s.from.back()->isStructOrUnion()) owner = s.from.back();
+    const Type *to = owner != nullptr ? substitute(s, owner->unqualified()).type->unqualified() : nullptr;
+    const std::string name = spelled.substr(spelled.compare(0, 2, "->") == 0 ? 2 : spelled.compare(0, 1, ".") == 0 ? 1 : 0);
+    if (to == nullptr || to == owner->unqualified() || !to->isStructOrUnion() || to->findMember(name) == nullptr) return nullptr;
+    return to->findMember(name)->type;
 }
 
 void Templates::noteMade(const std::string &key, std::size_t from, std::size_t fnFrom) {
