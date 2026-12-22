@@ -1265,8 +1265,8 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
         const Signature &f = p_.lookup_.functions_[q < p_.lookup_.functions_.size() ? q : 0];
         if (q == p_.lookup_.functions_.size() || !f.owner.empty()) return "a dependent-name call the definition's lookup found a member (or no recorded function) for";
         const char *why = f.variadic || f.deleted || p_.overload_.leastArguments(f) != f.params.size() ? "a dependent-name call of a function with a default, variadic arguments or deleted" : !(f.returns->isVoid() || f.returns->isScalar()) ? "a dependent-name call of a function returning a class or a reference" : nullptr;
-        for (std::size_t k = 0; why == nullptr && k < f.params.size(); k++)     // R6: an lvalue reference too, bound as it is below
-            why = f.params[k]->isScalar() || (f.params[k]->isReference() && (!f.params[k]->isRValueReference() || f.params[k]->referent()->unqualified()->isScalar())) ? nullptr : "a dependent-name call of a function over a class or a reference";
+        for (std::size_t k = 0; why == nullptr && k < f.params.size(); k++)     // R6: a reference, bound below as it is
+            why = f.params[k]->isScalar() || f.params[k]->isReference() ? nullptr : "a dependent-name call of a function over a class or a reference";
         if (why != nullptr) return why;
         set.push_back(q);
     }
@@ -1275,7 +1275,8 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
     std::vector<std::vector<Rank> > ranks;
     std::vector<const Type *> given;
     std::vector<const Type *> argTypes;     // each typed as a call's argument; a pointer to a fundamental type has no namespace either
-    const std::string typed = callArgTypes(call, s, &calls, &argTypes);
+    std::vector<std::size_t> moved;     // a class's xvalue, ranked as its rvalue and bound below only to the reference it returns
+    const std::string typed = callArgTypes(call, s, &calls, &argTypes, 1, false, &moved);
     if (!typed.empty()) return "a dependent-name call over an argument the instantiation does not type here: " + typed;
     bool searched = false;
     for (const Type *a : argTypes) {
