@@ -777,6 +777,16 @@ std::pair<const Type *, bool> Templates::castUnder(const Substituted &s, const s
     return std::make_pair(w->referent(), w->isRValueReference());
 }
 
+// A reference cast of one operand under `s` ([expr.static.cast]/3, [dcl.ref]/6): its referent and whether it is an xvalue; else null.
+std::pair<const Type *, bool> Templates::refCastUnder(syntax::NodeId id, const Substituted &s) const {
+    const std::unordered_map<std::uint32_t, std::pair<const Type *, bool> >::const_iterator ref = p_.refCastTypes_.find(id.v);
+    if (p_.syntaxTree_.node(id).kind != syntax::Kind::Cast || p_.syntaxTree_.node(id).count != 1 || ref == p_.refCastTypes_.end() ||
+        ref->second.first == nullptr)
+        return std::make_pair(static_cast<const Type *>(nullptr), false);
+    const std::pair<const Type *, bool> c = castUnder(s, ref->second);
+    return c.first == nullptr || p_.dependentType(c.first) ? std::make_pair(static_cast<const Type *>(nullptr), false) : c;
+}
+
 // A node's cast as the typed tree records it (Typer::record) and holds it (recordDiffers): the parser's, under `binding` -
 // Keyed, so a shallow id is the class need() made (valueCast, boundDelete), not the read's cleared one.
 std::pair<TypeId, bool> Templates::castRecord(std::uint32_t id, const std::string &binding) const {
@@ -1554,6 +1564,8 @@ std::string Templates::callArgTypes(syntax::NodeId call, const Substituted &s, c
                 const Substitution to = c != p_.castTypes_.end() && c->second != nullptr && !c->second->isReference() ? need(s, c->second) : Substitution{ nullptr, "", nullptr };
                 if (to.carried() && to.type != nullptr && !to.type->isReference() && to.type->unqualified()->isScalar()) lvalue = 0;
             }
+            const std::pair<const Type *, bool> ref = refCastUnder(a, s);     // `static_cast<T &&>(x)`: an lvalue, or a scalar's xvalue as T
+            if (lvalue < 0 && ref.first != nullptr && (!ref.second || ref.first->unqualified()->isScalar())) lvalue = ref.second ? 0 : 1;
             if (lvalue < 0) {
                 restore();
                 return std::string("a call a function template may answer over an argument whose value category the read does not decide here: a ") +

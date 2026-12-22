@@ -340,6 +340,7 @@ public:
     bool argTypeUnder(const Substituted &s, const Type **t, Templates *maker, std::size_t pos) const;     // Made: false if not carried
     const Type *carriedId(const Substituted &s, const Type *e, const Substituted *early) const;
     const Type *valueUnder(const Substituted &s, const Type *t) const;      // an expression's: a reference reads as its referent
+    std::pair<const Type *, bool> refCastUnder(syntax::NodeId id, const Substituted &s) const;
     std::pair<const Type *, bool> castUnder(const Substituted &s, const std::pair<const Type *, bool> &read) const;
     std::pair<TypeId, bool> castRecord(std::uint32_t id, const std::string &binding) const;     // a node's cast, under `binding`
     const Type *valueInitScalar(syntax::NodeId id, const Type *to) const;     // R5-b: `T()`'s scalar type, whose zero it is, or null
