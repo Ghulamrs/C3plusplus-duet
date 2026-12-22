@@ -6343,7 +6343,10 @@ const char *Templates::decltypeExpr(const Substituted &s, const Type *fn, const 
     *out = nullptr;
     if (e->op == DepExpr::Operator) return decltypeOperator(s, fn, e, pos, out);
     if (e->op == DepExpr::Call && !e->kids.empty() && e->kids[0]->op == DepExpr::UnresolvedName) return decltypeCall(s, fn, e, pos, out);
-    if ((e->op == DepExpr::Cast || e->op == DepExpr::CastList) && decltypeScalar(s, fn, e, pos) != nullptr)     // R6: `T()`, `T(x)`
+    const bool prvalue = e->op == DepExpr::Literal || e->op == DepExpr::TemplateParam || e->op == DepExpr::SizeofType ||
+                         e->op == DepExpr::SizeofExpr || e->op == DepExpr::Cast || e->op == DepExpr::CastList ||
+                         (e->op == DepExpr::StaticCast && e->type != nullptr && !e->type->isReference());
+    if (prvalue && decltypeScalar(s, fn, e, pos) != nullptr)     // R6: `T()`, `T(x)`, `N`, `sizeof(T)`: a prvalue of arithmetic type
         return *out = decltypeScalar(s, fn, e, pos), nullptr;
     if (e->op != DepExpr::Call || e->kids.size() != 1 || (e->kids[0]->op != DepExpr::Member && e->kids[0]->op != DepExpr::Arrow))
         return "a 'decltype' of no member call without arguments";
@@ -6379,7 +6382,8 @@ const Type *Templates::decltypeScalar(const Substituted &s, const Type *fn, cons
     else if (k->op == DepExpr::FunctionParam && k->index >= 0 && static_cast<std::size_t>(k->index) < fn->params().size()) {
         const Substitution r = substitute(s, fn->params()[static_cast<std::size_t>(k->index)], At{ pos });
         if (r.carried()) t = r.type;
-    } else if ((k->op == DepExpr::Cast || k->op == DepExpr::CastList) && k->kids.size() <= 1 && k->type != nullptr &&
+    } else if ((k->op == DepExpr::Cast || k->op == DepExpr::CastList || (k->op == DepExpr::StaticCast && k->kids.size() == 1)) &&
+               k->kids.size() <= 1 && k->type != nullptr &&
                (k->kids.empty() || decltypeScalar(s, fn, k->kids[0], pos) != nullptr)) {
         const Substitution r = substitute(s, k->type, At{ pos });
         if (r.carried()) t = r.type;
