@@ -466,6 +466,7 @@ public:
     std::vector<std::uint32_t> *castsHeld_ = nullptr;     // R5-h step 30: `(T *)f(n)` held until f is chosen (R5-e: `T(f(n))` too)
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *arrowsHeld_ = nullptr;     // the function door's Bound::arrows
     std::map<std::uint32_t, std::pair<long long, const Type *> > *enumeratorsHeld_ = nullptr;     // and its Bound::enumerators
+    std::vector<std::uint32_t> *casesHeld_ = nullptr;     // R6: a function body's `case` over a parameter, folded once valueShape ran
     std::map<std::uint32_t, const Type *> *plainsHeld_ = nullptr;     // and its Bound::plains
     Copies *copiesHeld_ = nullptr;     // and its Bound::copies
     bool plainTemporaryClass(const Type *cls) const;     // `C()` its zeroed bytes, the parser's plain temporary
