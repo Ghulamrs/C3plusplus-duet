@@ -12248,6 +12248,10 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     memberShift_ = s.readShift;
     struct ClosureBack { const Type **at, *was; ~ClosureBack() { *at = was; } } closureBack = { &shapedClosure_, shapedClosure_ };
     shapedClosure_ = nullptr;
+    struct ReturnsBack {     // R6: a member shaped inside another body's shaping (a constructor template its request makes) leaves it its own
+        Templates *t; const Type *read, *body; int self;
+        ~ReturnsBack() { t->readReturns_ = read, t->bodyReturns_ = body, t->bodyThis_ = self; }
+    } returnsBack = { this, readReturns_, bodyReturns_, bodyThis_ };
     for (const std::pair<const Type *, const Type *> &n : s.needed)
         if (n.second->tag() == body.tag && p_.closureRead_.count(n.first->tag()) != 0) shapedClosure_ = n.first;
     const std::map<std::size_t, syntax::NodeId>::const_iterator read = readBody_.find(readOf(body));
@@ -12753,8 +12757,9 @@ const Signature *Templates::declareFormedMember(const TemplateDecl &mt, const Ow
     if (const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(key))
         for (std::size_t k = 0; k < set->size(); k++) {
             const Signature &d = p_.lookup_.functions_[(*set)[k]];
-            if (!d.fromTemplate) continue;
-            if (owe || d.defined || d.params != formed->params() || d.returns != formed->returns()) return nullptr;
+            const bool other = d.params != formed->params() || d.returns != formed->returns();
+            if (!d.fromTemplate || (other && !owe)) continue;     // R6: another template's specialization, an overload beside it
+            if (owe || d.defined || other) return nullptr;
             memberTemplateMade_[made] = (*set)[k];     // a call before the definition declared it (definedOutOfLine's owed)
             return &d;
         }
