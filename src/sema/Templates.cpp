@@ -6636,7 +6636,7 @@ std::string Templates::sfinaeSubstituted(const TemplateDecl &decl, const std::ve
 void Templates::valueTrial(const TemplateDecl &decl, const std::vector<const Type *> &binding, const std::vector<long long> &values,
                            const Packs &packs, std::size_t pos, std::vector<std::string> *keys) {
     Substituted s;
-    const char *why = trialSubstituted(decl, binding, values, packs, &s);
+    const char *why = trialSubstituted(decl, binding, values, packs, &s, !decl.layered);
     std::vector<const Type *> ids;
     if (why == nullptr) patternHolds(decl.pattern, 0, &ids);
     const TrialLeaf leaf(this, &s, pos, &p_.target_, &p_.lookup_);
@@ -13101,7 +13101,8 @@ void Templates::instantiateViableMemberTemplate(const TemplateDecl &mt,
                 classBound = classBound && mt.classPacks[k][m] != nullptr && !p_.dependentType(mt.classPacks[k][m]);
             classBound = classBound && (pack ? c == nullptr : c != nullptr && !p_.dependentType(c));
         }
-        if (substitute_ && classBound && (shape == "types alone" || shape == "a default")) failed = sfinaeSubstituted(mt, binding, values, packs, pos, &formed);
+        if (substitute_ && classBound && (shape == "types alone" || shape == "a default" || (shape == "a value over the parameters" && !folded.empty())))
+            failed = sfinaeSubstituted(mt, binding, values, packs, pos, &formed);
         if (!failed.empty() && !checkBodies_) {
             count(SfinaeFailed);
             p_.candidateUses_ = wasUses;
@@ -13109,12 +13110,13 @@ void Templates::instantiateViableMemberTemplate(const TemplateDecl &mt,
             return;
         }
         // R5 step 3: a formed one is declared from that signature, its body owed until chosen; under the check the replay runs.
-        const Signature *made = formed != nullptr && !checkBodies_ && !p_.patternUses_ && mt.patternPlain && mt.defined
+        const bool owe = shape != "a value over the parameters";     // R6: a value trial's body made at the trial, as its replay stood
+        const Signature *made = formed != nullptr && owe && !checkBodies_ && !p_.patternUses_ && mt.patternPlain && mt.defined
                                 ? declareFormedMember(mt, Owed{ binding, values, args, pos }, formed) : nullptr;
         if (made == nullptr) {
-            countWhy(SfinaeTrial, "a member template, " + shape);
-            counted = true;
             made = instantiateMemberTemplate(mt, binding, values, args, pos);
+            if (made == nullptr || bound_.count(made->symbol) == 0) countWhy(SfinaeTrial, "a member template, " + shape);     // else made, no replay
+            counted = true;
             if (!failed.empty()) sfinaeReport_["held: differ: a member template's substituted failure, the replay formed it"]++;
             if (formed != nullptr && made != nullptr)
                 sfinaeReport_[p_.types_.functionType(made->returns, made->params, made->variadic)->describe() == formed->describe()
