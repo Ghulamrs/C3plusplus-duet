@@ -2667,6 +2667,15 @@ const Type *Templates::boundObjectType(syntax::NodeId id, const Substituted &s, 
     if (fr != nullptr && fr->isPointer() && fr->pointee()->unqualified()->isComplete()) return fr->pointee();     // step 12: of a class
     const Type *element = deref && st.node(named).kind == syntax::Kind::Member ? memberElement(named, s) : nullptr;
     if (element != nullptr) return element->isScalar() ? nullptr : element;     // a scalar element is no class's object
+    if (deref && st.node(named).kind == syntax::Kind::Member && st.node(named).count == 1 && st.text(named).compare(0, 1, ".") == 0) {
+        const syntax::NodeId o = st.child(named, 0);     // R6: `w.v[1]`, w a name of a class the read named over the parameters
+        const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator ro = p_.resolutions_.find(o.v);
+        const Type *c = st.node(o).kind == syntax::Kind::Name && ro != p_.resolutions_.end() && ro->second.type != nullptr && overRead(ro->second.type)
+                        ? need(s, ro->second.type).type : nullptr;
+        if (c != nullptr && c->isReference()) c = c->referent();
+        const Member *m = c != nullptr && c->unqualified()->isStructOrUnion() && c->unqualified()->isComplete() ? c->unqualified()->findMember(st.text(named).substr(1)) : nullptr;
+        if (m != nullptr && m->type != nullptr && m->type->isArray() && m->type->pointee()->isScalar()) return nullptr;     // of scalars: no class's object
+    }
     if (deref && classBound) {     // `m[i][j]`, `*p[i]`: an element of an element
         const Type *e = pointedThrough(named, s);
         if (e != nullptr && e->isPointer() && e->pointee()->unqualified()->isStructOrUnion()) return e->pointee();

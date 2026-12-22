@@ -603,3 +603,6 @@ template-param-hides-enclosing x86_64-windows 4 member template: substituted wit
 template-member x86_64-windows 5 member template: substituted with no replay
 template-param-hides-enclosing tms6747 4 member template: substituted with no replay
 template-member tms6747 5 member template: substituted with no replay
+template-nontype-overload x86_64-linux 4 substituted with no replay
+template-nontype-overload x86_64-windows 4 substituted with no replay
+template-nontype-overload tms6747 4 substituted with no replay
