@@ -657,3 +657,15 @@ alias-template tms6747 15 alias: substituted with no replay
 template-template-alias x86_64-linux 2 alias: substituted with no replay
 template-template-alias x86_64-windows 2 alias: substituted with no replay
 template-template-alias tms6747 2 alias: substituted with no replay
+template-subst-enumbody x86_64-linux 4 member: substituted with no replay
+template-subst-enumbody x86_64-windows 4 member: substituted with no replay
+template-subst-enumbody tms6747 4 member: substituted with no replay
+template-subst-enumid x86_64-linux 1 member: substituted with no replay
+template-subst-enumid x86_64-windows 1 member: substituted with no replay
+template-subst-enumid tms6747 1 member: substituted with no replay
+template-subst-enumtype x86_64-linux 16 member: substituted with no replay
+template-subst-enumtype x86_64-windows 16 member: substituted with no replay
+template-subst-enumtype tms6747 16 member: substituted with no replay
+template-subst-memberenum x86_64-linux 4 member: substituted with no replay
+template-subst-memberenum x86_64-windows 4 member: substituted with no replay
+template-subst-memberenum tms6747 4 member: substituted with no replay

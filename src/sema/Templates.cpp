@@ -1099,12 +1099,13 @@ bool Templates::foldsAsValue(const Type *t) const {
 
 // Slice 2f (M8rev L2): a value-dependent name in the read is worth what the replay folds it to - a non-type parameter of type
 // int its argument, a const int local made from one its initialiser under them; any other mark replays by name.
-std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values) const {
+std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values,
+                                  const Type *own) const {
     const syntax::Tree &st = p_.syntaxTree_;
     std::map<std::string, int> params;
     for (std::size_t q = 0; q < sp.params.size() && q < sp.values.size(); q++)
         if (sp.params[q].type != nullptr) params[sp.params[q].name] = static_cast<int>(sp.values[q]);
-    if (params.empty()) return std::string();
+    if (params.empty() && own == nullptr) return std::string();
     std::map<std::string, int> consts;        // a const local's initialiser, by its node
     std::map<std::string, int> declared;
     std::vector<syntax::NodeId> marked;
@@ -1124,6 +1125,13 @@ std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp,
         declared[l->second.name]++;
         if (l->second.valueDependent && n.count == 1 && t != nullptr && t->unqualified() == p_.types_.get(Kind::Int))
             consts[l->second.name] = static_cast<int>(st.child(id, 0).v);
+    }
+    for (std::size_t k = 0; own != nullptr && k < marked.size(); k++) {     // R6: the made class's enumerator, by the name the read's resolved
+        const std::string name = st.text(marked[k]);
+        const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(marked[k].v);
+        const EnumConst *e = r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Enumerator && st.node(marked[k]).kind == syntax::Kind::Name &&
+                             params.count(name) == 0 && declared.count(name) == 0 ? p_.lookup_.enumInClass(own, name) : nullptr;
+        if (e != nullptr && !e->valueDependent && e->value >= INT_MIN && e->value <= INT_MAX) params[name] = static_cast<int>(e->value);
     }
     for (std::size_t k = 0; k < marked.size(); k++) {
         const std::string name = st.text(marked[k]);
@@ -12390,14 +12398,12 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
         const Type *ours = held != nullptr && held->isArray() && held->length() < 0 ? memberUnder(s, r->second.owner, p_.syntaxTree_.text(id)) : nullptr;
         unboundArray = unboundArray || (held != nullptr && held->isArray() && held->length() < 0 && (ours == nullptr || !ours->isArray() || ours->length() < 0));
     }
-    bool valued = false;     // R6: over an int non-type parameter alone, folded as the function door folds it (valueShape)
-    for (std::size_t q = 0; valueDependent && q < cls.params.size(); q++) {
+    // R6: over an int non-type parameter, or the made class's enumerator, folded as the function door folds it (valueShape)
+    for (std::size_t q = 0; valueDependent && q < cls.params.size(); q++)
         if (cls.params[q].type != nullptr && (q >= cls.values.size() || !foldsAsValue(Parser::paramTypeIn(cls.params[q], cls.binding)) || p_.dependentType(cls.params[q].type) ||
                                               cls.values[q] < INT_MIN || cls.values[q] > INT_MAX))
             return "replayed: a non-type parameter's value, which the read held as its stand-in";
-        valued = valued || cls.params[q].type != nullptr;
-    }
-    if (valueDependent && (!valued || unboundArray)) return "replayed: a non-type parameter's value, which the read held as its stand-in";
+    if (valueDependent && unboundArray) return "replayed: a non-type parameter's value, which the read held as its stand-in";
     std::vector<PendingBody> closures;
     const std::string locals = localClassesMade(read->second, body.which, readFrames_[readOf(body)], &s, &closures);
     if (!locals.empty()) return "replayed: " + locals;
@@ -12422,7 +12428,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     needing_ = outerNeeding;
     made->read = read->second;
     made->s = s;
-    const std::string value = valueDependent ? valueShape(read->second, cls, &made->values) : std::string();
+    const std::string value = valueDependent ? valueShape(read->second, cls, &made->values, s.to.empty() ? nullptr : s.to.back()) : std::string();
     if (!value.empty()) return "replayed: " + value;
     std::vector<syntax::NodeId> requests;
     readReturns_ = p_.lookup_.functions_[body.which].returns;
