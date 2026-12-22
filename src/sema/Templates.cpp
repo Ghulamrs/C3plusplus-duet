@@ -2403,8 +2403,14 @@ std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, cons
         for (std::size_t q = 0; copies && q < argTypes.size(); q++)
             if (argTypes[q]->isReference() && argTypes[q]->referent()->unqualified()->isStructOrUnion())
                 copies = argumentSlotRead(p_.syntaxTree_.child(var, static_cast<std::uint32_t>(q)));
-        const bool empty = argTypes.empty() && p_.lookup_.overloadsOf(Parser::constructorKey(cls->tag())) == nullptr && cls->members().empty() &&
-                           cls->bases().empty() && !cls->polymorphic() && !cls->hasDestructor();     // `C c;` of a comparator with no member: nothing built
+        bool empty = argTypes.empty() && p_.lookup_.overloadsOf(Parser::constructorKey(cls->tag())) == nullptr && cls->bases().empty() &&
+                     !cls->polymorphic() && !cls->hasDestructor() && !p_.hasMemberInitialiser(cls->tag()) &&
+                     p_.varForms_.count(var.v) == 0 && p_.varParens_.count(var.v) == 0;     // `C c;` or `Two<T, T> r;`: nothing built
+        for (const Member &m : cls->members()) {     // R6: of scalars alone, default-initialised ([dcl.init]/7.3)
+            const Type *t = m.type;
+            while (t != nullptr && t->isArray()) t = t->pointee();
+            empty = empty && t != nullptr && t->isScalar();
+        }
         if (!empty && (f = constCopy(cls, argTypes)) == nullptr &&     // `T keep(v)` of a const lvalue: its copy constructor, no template's trial
             !(why = constructorFor(cls, argTypes, "a class local over the parameters", &f, Ranking::over(&zeros).withLosersBuilt().withTemplatesMade(made).withCopies(copies))).empty())
             return why;
