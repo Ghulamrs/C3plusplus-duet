@@ -12662,7 +12662,8 @@ const Type *Templates::formedMember(const TemplateDecl &mt, const std::vector<co
     }
     Substituted s;
     if (trialSubstituted(mt, binding, values, pack < mt.params.size() ? packs : Packs(mt.params.size()), &s, true) != nullptr) return nullptr;
-    const Substitution r = substitute(s, mt.pattern, Declared);
+    Substitution r = substitute(s, mt.pattern, Declared);
+    if (!r.carried()) r = need(s, mt.pattern);     // `const V<K> &`: the class made where the replay's declaration names it
     return r.carried() && formedWhy(mt, r.type) == nullptr ? r.type : nullptr;
 }
 

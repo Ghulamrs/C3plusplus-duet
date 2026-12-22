@@ -562,3 +562,6 @@ nontype-parameter-typed-int tms6747 6 substituted with no replay
 template-subst-valueparam x86_64-linux 8 member: substituted with no replay
 template-subst-valueparam x86_64-windows 8 member: substituted with no replay
 template-subst-valueparam tms6747 8 member: substituted with no replay
+template-subst-memtvalue x86_64-linux 2 member template: substituted with no replay
+template-subst-memtvalue x86_64-windows 2 member template: substituted with no replay
+template-subst-memtvalue tms6747 2 member template: substituted with no replay
