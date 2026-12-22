@@ -936,9 +936,9 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     if (!ranged.empty()) return *why = "replayed: " + ranged, false;
     const std::string value = valueShape(read->second, sp, &made.values);
     if (!value.empty()) return *why = "replayed: " + value, false;
-    // A trailing decltype's operand the read keeps no syntax for leaves the function other parts than the replay's.
+    // A trailing decltype's operand the read keeps no syntax for leaves the function other parts than the replay's: checked beside it.
     const std::unordered_map<std::uint32_t, const Type *>::const_iterator ret = p_.declaredReturns_.find(read->second.v);
-    if (trailing && ret != p_.declaredReturns_.end() && ret->second != nullptr && unnotedOperand(ret->second->unqualified()->dependentExpr()))
+    if (checkBodies_ && trailing && ret != p_.declaredReturns_.end() && ret->second != nullptr && unnotedOperand(ret->second->unqualified()->dependentExpr()))
         return *why = "replayed: a trailing 'decltype' over a sizeof, cast or qualified name, which the read notes in other parts", false;
     const Specialization outer = sp;     // `sp` may move
     plainsHeld_ = &made.plains;     // a requested call's arguments: a plain class's temporary among them

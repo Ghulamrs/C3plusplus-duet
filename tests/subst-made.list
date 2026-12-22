@@ -578,3 +578,6 @@ template-subst-cast tms6747 12 substituted with no replay
 default-template-argument-sfinae x86_64-linux 1 substituted with no replay
 default-template-argument-sfinae x86_64-windows 1 substituted with no replay
 default-template-argument-sfinae tms6747 1 substituted with no replay
+template-sfinae-unresolved x86_64-linux 4 substituted with no replay
+template-sfinae-unresolved x86_64-windows 4 substituted with no replay
+template-sfinae-unresolved tms6747 4 substituted with no replay
