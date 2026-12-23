@@ -790,6 +790,7 @@ Kept Parser::dependentRangeFor(const Declared &d, const Qualifiers &quals, const
     declare(d.name, d.type, d.pos, quals.alignAs);
     const syntax::NodeId loopVar = noteParts(syntax::Kind::Var, d.type->describe() + " " + d.name, d.pos, syntaxTree_.size(), d.pos);
     declaredTypes_[loopVar.v] = d.type;
+    rangeVars_[loopVar.v] = node.v;
     noteDeclaredLocal(loopVar, d.name);
     std::vector<Kept> body;
     loopDepth_++;
@@ -874,8 +875,10 @@ Kept Parser::rangeForStatement() {
     const syntax::NodeId rs = range->syntax();     // `r.v`, `p->v` over a dependent object: a named object's member, an lvalue
     const bool namedMember = rs.valid() && syntaxTree_.node(rs).kind == syntax::Kind::Member && syntaxTree_.node(rs).count > 0 &&
                              (syntaxTree_.text(rs) == "->" || syntaxTree_.node(syntaxTree_.child(rs, 0)).kind == syntax::Kind::Name);
-    if (patternBody_ && !braced && dependentType(rt) && !rt->isArray() && (isGlvalue(*range) || namedMember) && !tmpl_.mentionsDeduced(d.type))
-        return dependentRangeFor(d, quals, rt, range->syntax(), rpos);
+    const bool held = patternBody_ && !braced && dependentType(rt) && !rt->isArray() && (isGlvalue(*range) || namedMember);
+    // `for (auto e : x)` over such a range: e's type the element's, which the binding gives (Templates::autoVarType).
+    if (held && d.type->unqualified()->kind() == Kind::Deduced) d.type = tmpl_.substituteDeduced(d.type, dependentResult());
+    if (held && !tmpl_.mentionsDeduced(d.type)) return dependentRangeFor(d, quals, rt, range->syntax(), rpos);
     // `auto &&` deduces `T &` from the lvalue `*__b`; a `T &&` written out cannot bind one.
     if (d.type->kind() == Kind::RValueRef && !tmpl_.mentionsDeduced(d.type))
         src_.fail(d.pos, "'" + d.name + "' is '" + d.type->describe() + "', and each element "

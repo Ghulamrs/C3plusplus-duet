@@ -1021,6 +1021,7 @@ private:
     // iterator's `!=`, `*` and `++` (M3b.2).
     struct RangeCalls { std::uint32_t begin = 0, end = 0, ne = 0, deref = 0, inc = 0; };
     std::unordered_map<std::uint32_t, RangeCalls> rangeCalls_;
+    std::unordered_map<std::uint32_t, std::uint32_t> rangeVars_;     // a read's range over a dependent object: its variable's node, the range's
     RangeCalls pendingRangeCalls_;
     LambdaFacts pendingLambda_;
     // A class temporary's shape, `*(ctor(&$tmp, ...), &$tmp)`, read for its class; None where the Expr is not one.

@@ -2956,6 +2956,18 @@ const Type *Templates::autoLocalType(syntax::NodeId name, const Substituted &s, 
 const Type *Templates::autoVarType(syntax::NodeId var, const Substituted &s, bool classBound) {
     const syntax::Tree &st = p_.syntaxTree_;
     const auto dt = p_.declaredTypes_.find(var.v);
+    const auto ranged = p_.rangeVars_.find(var.v);
+    if (ranged != p_.rangeVars_.end() && dt != p_.declaredTypes_.end() && dt->second->unqualified()->dependentExpr() != nullptr) {
+        // `for (auto e : x)`: the element of x's range under the binding, a scalar by value
+        const syntax::NodeId range(ranged->second);
+        const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(range.v);
+        const Type *under = r != p_.resolutions_.end() && r->second.type != nullptr ? substitute(s, r->second.type).type : nullptr;
+        if (under != nullptr && under->isReference()) under = under->referent();
+        RangeMade m;
+        const Type *e = under != nullptr && under->isArray() ? under->pointee() : rangeEnds(range, s, &m).empty() ? m.iter->pointee() : nullptr;
+        if (e == nullptr || !e->isScalar() || e->isMemberPointer()) return nullptr;
+        return dt->second->isConst() ? p_.types_.withConst(e->unqualified()) : e->unqualified();
+    }
     if (st.node(var).kind != syntax::Kind::Var || st.node(var).count != 1 || dt == p_.declaredTypes_.end() || p_.declaredLocals_.count(var.v) == 0 ||
         !p_.dependentType(dt->second) || dt->second->isReference())
         return nullptr;
@@ -4775,6 +4787,7 @@ std::string Templates::rangesMade(syntax::NodeId body, const Substituted &s, Bou
         if (!why.empty()) return why;
         const std::unordered_map<std::uint32_t, const Type *>::const_iterator v = p_.declaredTypes_.find(st.child(id, 1).v);
         const Type *vt = v != p_.declaredTypes_.end() ? substitute(s, v->second).type : nullptr;
+        if (vt != nullptr && p_.dependentType(vt) && p_.rangeVars_.count(st.child(id, 1).v) != 0) vt = autoVarType(st.child(id, 1), s, false);
         const Type *elem = m.iter->pointee();
         const bool bound = vt != nullptr && vt->isReference() && vt->referent()->unqualified() == elem->unqualified() &&
                            (vt->referent()->isConst() || !elem->isConst());
