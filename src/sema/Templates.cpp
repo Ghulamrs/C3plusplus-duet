@@ -909,6 +909,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
         made.s.to.push_back(p_.types_.type(b.types[q]));
     }
     made.s.values = b.values;     // an array bound by a non-type parameter, `const char (&)[N]`, at its value
+    localEnumsMade(read->second, sp.symbol, &made.s);
     std::vector<syntax::NodeId> requests;
     Needing needing = { &made.s, std::vector<std::pair<const Type *, const Type *> >() };
     Needing *const outerNeeding = needing_;
@@ -1015,7 +1016,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
             std::find(returnedOperators.begin(), returnedOperators.end(), r.v) == returnedOperators.end())
             return *why = "replayed: a deduced operator's class result other than the function's returned value, which its user binds", false;
     }
-    made.s.needed = needing.made;     // what the door made the body is typed and checked by, as the map answers it
+    made.s.needed.insert(made.s.needed.end(), needing.made.begin(), needing.made.end());     // what the door made the body is typed and checked by, as the map answers it
     bound_[outer.symbol] = made;
     return *why = "covered: typed under the binding, the replay's frame kept", false;
 }
@@ -10362,6 +10363,45 @@ const Type *Templates::readClassBody(const TemplateDecl &decl, const std::string
     return made;
 }
 
+// [basic.scope.block]: each enumeration the read of a body declares in it made anew for the instance `owner`, as its replay's
+// declaration does (Parser::enumSpecifier) - under the tag no other block has taken, its enumerators' values the read's.
+void Templates::localEnumsMade(syntax::NodeId body, const std::string &owner, Substituted *s) {
+    std::vector<const Type *> found;
+    for (std::vector<syntax::NodeId> work(1, body); !work.empty(); ) {
+        const syntax::NodeId id = work.back();
+        work.pop_back();
+        for (std::uint32_t c = p_.syntaxTree_.node(id).count; c-- > 0; ) work.push_back(p_.syntaxTree_.child(id, c));
+        const std::unordered_map<std::uint32_t, const Type *>::const_iterator d = p_.declaredTypes_.find(id.v), k = p_.castTypes_.find(id.v);
+        const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
+        const Type *t = d != p_.declaredTypes_.end() ? d->second : k != p_.castTypes_.end() ? k->second : r != p_.resolutions_.end() ? r->second.type : nullptr;
+        while (t != nullptr && (t->unqualified() != t || t->isPointer() || t->isArray() || t->isReference()))
+            t = t->unqualified() != t ? t->unqualified() : t->isReference() ? t->referent() : t->pointee();
+        if (t != nullptr && t->isEnumeration() && p_.readEnumWritten_.count(t->enumTag()) != 0 && std::find(found.begin(), found.end(), t) == found.end())
+            found.push_back(t);
+    }
+    for (const Type *read : found) {
+        const std::string &written = p_.readEnumWritten_.at(read->enumTag()), block = p_.localEnumOwner_.at(read->enumTag());
+        const std::string key = owner + block.substr(block.rfind('#'));
+        const bool hides = p_.lookup_.findGlobalTypedef(p_.tagKey("enum", written)) != nullptr;
+        std::string named = written;
+        for (int n = 2; hides || p_.localEnumOwner_.count(named) != 0; n++) {
+            const std::map<std::string, std::string>::const_iterator had = p_.localEnumOwner_.find(named);
+            if (had != p_.localEnumOwner_.end() ? had->second == key : named != written) break;
+            named = written + "$" + std::to_string(n);
+        }
+        Type *made = p_.types_.enumType(named, read->kind());
+        if (!made->enumDefined()) {
+            p_.localEnumOwner_[named] = key;
+            if (named != written) made->setDisplayTag(written);
+            if (read->isScopedEnumeration()) made->setScoped();
+            for (const std::pair<std::string, long long> &e : read->enumerators()) made->addEnumerator(e.first, e.second);
+            made->setEnumDefined();
+            p_.premadeEnums_.insert(named);
+        }
+        s->needed.push_back(std::make_pair(read, made));
+    }
+}
+
 // [class.local]: each local class the read body declares a variable of, made for the instance `which` as the replay names it.
 std::string Templates::localClassesMade(syntax::NodeId body, std::size_t which, const std::vector<FrameEvent> &steps, Substituted *s,
                                         std::vector<PendingBody> *closures) {
@@ -12611,6 +12651,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
                                               cls.values[q] < INT_MIN || cls.values[q] > INT_MAX))
             return "replayed: a non-type parameter's value, which the read held as its stand-in";
     if (valueDependent && unboundArray) return "replayed: a non-type parameter's value, which the read held as its stand-in";
+    if (!data) localEnumsMade(read->second, p_.lookup_.functions_[body.which].symbol, &s);
     std::vector<PendingBody> closures;
     const std::string locals = localClassesMade(read->second, body.which, readFrames_[readOf(body)], &s, &closures);
     if (!locals.empty()) return "replayed: " + locals;

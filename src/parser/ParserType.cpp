@@ -2040,6 +2040,7 @@ const Type *Parser::enumSpecifier() {
             named = written + "$" + std::to_string(n);
         }
         if (localEnum && defining) localEnumOwner_[named] = blockKey;
+        if (readLocal && defining) readEnumWritten_[named] = prefix + tag;
         self = types_.enumType(named, underlying != nullptr ? underlying->kind() : Kind::Int);
         if (named != written) {
             renamed = named;
@@ -2077,6 +2078,7 @@ const Type *Parser::enumSpecifier() {
         }
         return valueType != nullptr ? valueType : types_.intType();
     }
+    if (self != nullptr && premadeEnums_.erase(self->enumTag()) != 0) self->setEnumUndefined();
     if (self != nullptr && self->enumDefined())
         src_.fail(pos, "'" + tag + "' is defined twice");
     if (self != nullptr) self->setEnumDefined();
@@ -2125,6 +2127,7 @@ const Type *Parser::enumSpecifier() {
                                     scoped ? underlying : valueType });
         put(within_ + name, true);
         lookup_.enums_.back().valueDependent = dependent;
+        if (dependent) readEnumWritten_.erase(renamed);     // its values another in each instance
         if (localEnum) lookup_.enums_.back().owner = blockKey;
         made.push_back(lookup_.enums_.size() - 1);
         // C++11's `E::a` for an unscoped E too, [dcl.enum]/11.

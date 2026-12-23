@@ -319,6 +319,7 @@ public:
     bool readLocalMade(const Substituted &s, const Type *t) const;
     bool listedExactly(const Type *cls, const std::vector<const Type *> &argTypes) const;
     bool readAggregate(syntax::NodeId call, const Type *cls, const Type *made);
+    void localEnumsMade(syntax::NodeId body, const std::string &owner, Substituted *s);
     std::string localClassesMade(syntax::NodeId body, std::size_t which, const std::vector<FrameEvent> &steps, Substituted *s,
                                  std::vector<PendingBody> *closures);
     bool patternArgs(const Substituted &s, std::vector<TemplateArg> *args, std::size_t pos) const;     // a member template's own, renumbered

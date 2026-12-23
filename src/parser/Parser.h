@@ -1943,6 +1943,8 @@ private:
     std::map<const Type *, std::pair<std::size_t, std::size_t> > localForward_;     // `struct S;` in a block: where, and the block's id
     std::map<std::string, std::vector<std::size_t> > localClassesNamed_;     // owner and name -> where each is written
     std::map<std::string, std::string> localEnumOwner_;   // a local enumeration's type tag -> its function and block, `f#3`
+    std::set<std::string> premadeEnums_;     // made for a made body, which the replay may still define
+    std::map<std::string, std::string> readEnumWritten_;  // a read's own -> its tag as an instance writes it
     // An operator this compiler can *name* but cannot yet reach from an expression is
     // refused where it is declared. The arity decides which - `operator-` is two
     // functions and only one is missing - so it is asked once the parameters are known.

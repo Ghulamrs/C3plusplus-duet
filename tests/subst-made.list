@@ -738,3 +738,9 @@ template-unused-static-init tms6747 1 member: substituted with no replay
 dynamic-init-scalar x86_64-linux 2 member: substituted with no replay
 dynamic-init-scalar x86_64-windows 2 member: substituted with no replay
 dynamic-init-scalar tms6747 2 member: substituted with no replay
+template-local-enum-read x86_64-linux 3 substituted with no replay
+template-local-enum-read x86_64-windows 3 substituted with no replay
+template-local-enum-read tms6747 3 substituted with no replay
+template-local-enum-twice x86_64-linux 5 substituted with no replay
+template-local-enum-twice x86_64-windows 5 substituted with no replay
+template-local-enum-twice tms6747 5 substituted with no replay

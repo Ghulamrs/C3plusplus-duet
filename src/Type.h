@@ -369,6 +369,7 @@ public:
     void setScoped() { scoped_ = true; }
     bool enumDefined() const { return cls().enumDefined_; }
     void setEnumDefined() { enumDefined_ = true; }
+    void setEnumUndefined() { enumDefined_ = false, enumerators_.clear(); }
 
     // **The namespace the template was declared in**, kept beside the bare name rather than folded
     // into it: `templateName_` is also the key `templates_` is looked up by, and that map is keyed
