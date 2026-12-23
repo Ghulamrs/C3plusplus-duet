@@ -443,6 +443,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
         }
         localClassAt_[qualified] = firstAt;
         if (defining && patternBody_ && dataMembersOnly(at_)) plainLocals_.insert(qualified);
+        else if (defining && patternBody_ && plainFunctionsToo(at_, tag)) functionLocals_.insert(qualified);
         local = tag;
         tag = qualified;
     }
@@ -493,6 +494,11 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     if (!tag.empty()) lookup_.declareTypeName(tagKey(classKey, tag), type);
     if (premade) {
         skipBracedBlock();
+        std::vector<PendingBody> owed;     // its member functions the made body around them left
+        const std::map<std::string, std::vector<PendingBody> >::const_iterator bodies = localBodies_.find(tag);
+        for (std::size_t q = 0; bodies != localBodies_.end() && q < bodies->second.size(); q++)
+            if (!lookup_.functions_[bodies->second[q].which].defined) owed.push_back(bodies->second[q]);
+        for (const PendingBody &b : owed) replayInlineBodies(std::vector<PendingBody>(1, b));     // one by one, as the read's (readLocalBodies)
         return type;
     }
 
@@ -1940,7 +1946,8 @@ const Type *Parser::completeClass(Type *type, const std::string &tag, bool speci
         pendingBodies_.insert(pendingBodies_.end(), mine.begin(), mine.end());
     else {
         if (!type->isSpecialization() && !insideSpecialization) tmpl_.readMemberTemplatesOf(tag);     // read before a member body uses one
-        replayInlineBodies(std::move(mine));
+        if (!mine.empty() && functionLocals_.count(tag) != 0 && frameLog_ != nullptr && tmpl_.keepsClosures()) readLocalBodies(tag, mine);
+        else replayInlineBodies(std::move(mine));
     }
     return type;
 }

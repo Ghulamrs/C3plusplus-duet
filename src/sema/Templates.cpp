@@ -3355,6 +3355,8 @@ const Type *Templates::boundObjectClass(syntax::NodeId member, const Substituted
     if (c != nullptr && arrow) c = c->isPointer() ? c->pointee() : nullptr;
     for (std::size_t q = 0; c != nullptr && q < s.to.size(); q++)
         if (c->unqualified() == boundTo(s.to[q])) return c;
+    for (std::size_t q = 0; c != nullptr && q < s.needed.size(); q++)     // a local class of the body's own
+        if (c->unqualified() == s.needed[q].second && Parser::underRead(s.needed[q].first->tag())) return c;
     return nullptr;
 }
 
@@ -8544,9 +8546,10 @@ bool Templates::madeMember(const PendingBody &body) {
     if (why.empty() && !closuresMade(sp.symbol)) why = "a lambda whose call operator the read cannot carry";
     p_.frameAlign_ = startAlign;
     const bool memberTemplate = p_.lookup_.functions_[body.which].fromTemplate;     // madeMemberTemplate's, its door's count
-    const bool lambda = p_.localClassOwner_.count(body.tag) != 0 && body.key == body.tag + "::operator()";     // no member of the door's count
+    const bool local = p_.localClassOwner_.count(body.tag) != 0;     // a lambda's or a local class's: no member of the door's count
+    const bool lambda = local && body.key == body.tag + "::operator()";
     if (why.empty() && madeWithoutReplay(sp, s, startAlign, had != p_.frameAligns_.end() ? had->second : 0, &why, &body, &guards)) {
-        replayCensus_[lambda ? "lambda: substituted with no replay" : memberTemplate ? "member template: substituted with no replay" : "member: substituted with no replay"]++;
+        replayCensus_[lambda ? "lambda: substituted with no replay" : local ? "local class: substituted with no replay" : memberTemplate ? "member template: substituted with no replay" : "member: substituted with no replay"]++;
         for (std::size_t q = pads.size(); q-- > 0;) p_.noteChosen(pads[q]);     // used where the replay's pads use them, the read's too
         if (!cx) return true;
         ConstexprFn fn;     // what the definition's path keeps (ParserTopLevel's constexprBody), its value the fold's
@@ -8558,7 +8561,7 @@ bool Templates::madeMember(const PendingBody &body) {
         return true;
     }
     if (memberTemplate) countWhy(MemberTemplate, "replayed: " + why);
-    else replayCensus_[(lambda ? "lambda: replayed: " : "member: replayed: ") + why]++;
+    else replayCensus_[(lambda ? "lambda: replayed: " : local ? "local class: replayed: " : "member: replayed: ") + why]++;
     return false;
 }
 
@@ -10439,7 +10442,7 @@ std::string Templates::localsMade(syntax::NodeId body, const std::string &owner,
         Substituted s = made->s;
         s.readShift = 0;
         const std::string why = memberShape(cls, c, s, &inner);
-        if (why.compare(0, 8, "covered:") != 0) return "a lambda whose call operator is " + why;
+        if (why.compare(0, 8, "covered:") != 0) return (p_.localBodies_.count(c.tag) != 0 ? "a local class whose member function is " : "a lambda whose call operator is ") + why;
         bound_[p_.lookup_.functions_[c.which].symbol] = inner;
     }
     return std::string();
@@ -10500,6 +10503,9 @@ std::string Templates::localClassesMade(syntax::NodeId body, const std::string &
     const auto owed = [&](const Type *read, const Type *made) {
         const std::map<std::string, Parser::ClosureRead>::const_iterator lam = p_.closureRead_.find(read->tag());
         const std::vector<std::size_t> *call = p_.lookup_.overloadsOf(made->tag() + "::operator()");
+        const std::map<std::string, std::vector<PendingBody> >::const_iterator bodies = p_.localBodies_.find(made->tag());
+        for (std::size_t q = 0; bodies != p_.localBodies_.end() && q < bodies->second.size(); q++)
+            if (!p_.lookup_.functions_[bodies->second[q].which].defined) closures->push_back(bodies->second[q]);
         if (lam == p_.closureRead_.end() || call == nullptr || p_.lookup_.functions_[(*call)[0]].defined) return;
         closures->push_back(PendingBody{ made->tag(), lam->second.start, made->localName(), made->tag() + "::operator()", (*call)[0] });
     };
@@ -10523,7 +10529,11 @@ std::string Templates::localClassesMade(syntax::NodeId body, const std::string &
         if (closure && p_.dependentType(call)) return "a lambda whose call operator's type the binding does not carry";
         if (closure && (r->nonTrivialCopy() || r->hasDestructor())) return "a lambda whose closure has a copy constructor or a destructor of its own";
         if (!closure && r->localName().compare(0, 2, "$_") == 0) return "a lambda with no capture, or one whose call operator the read did not keep";
-        if (!closure && p_.plainLocals_.count(r->tag()) == 0) return "a local class with a member function, a nested type or a braced member of its own";
+        const std::map<std::string, std::vector<std::pair<PendingBody, Signature> > >::const_iterator functions = p_.readLocalFunctions_.find(r->tag());
+        if (!closure && p_.plainLocals_.count(r->tag()) == 0 && functions == p_.readLocalFunctions_.end())
+            return "a local class with a member function, a nested type or a braced member of its own";
+        for (std::size_t q = 0; !closure && functions != p_.readLocalFunctions_.end() && q < functions->second.size(); q++)
+            if (p_.dependentType(signatureUnder(*s, functions->second[q].second))) return "a local class whose member function's type the binding does not carry";
         const std::map<std::string, const Type *>::const_iterator had = localsMade_.find(owner + " " + r->tag());
         if (had != localsMade_.end()) {
             s->needed.push_back(std::make_pair(r, had->second));
@@ -10562,18 +10572,44 @@ std::string Templates::localClassesMade(syntax::NodeId body, const std::string &
         p_.localClassOwner_[qualified] = owner;
         p_.localClassAt_[qualified] = firstAt;
         const std::map<std::string, const Type *>::const_iterator outer = p_.localClassOuter_.find(r->tag());
-        if (outer != p_.localClassOuter_.end()) p_.localClassOuter_[qualified] = outer->second;
+        if (outer != p_.localClassOuter_.end()) p_.localClassOuter_[qualified] = substitute(*s, outer->second).type;
         p_.lookup_.declareTypeName(closure ? qualified : p_.tagKey(r->kind() == Kind::Union ? "union" : "struct", qualified), type);
         ClassLaidOut laid;
         laidFromRead(r, *s, &laid);
         const Type *made = p_.completeClass(type, qualified, false, laid, p_.at_);
         localsMade_[owner + " " + r->tag()] = made;
         s->needed.push_back(std::make_pair(r, made));
-        if (!closure) { p_.premadeLocals_[owner + " " + std::to_string(firstAt)] = type; continue; }
+        if (!closure) {
+            p_.premadeLocals_[owner + " " + std::to_string(firstAt)] = type;
+            if (functions != p_.readLocalFunctions_.end()) localFunctionsMade(functions->second, qualified, *s, closures);
+            continue;
+        }
         closureDeclared(r, type, lam->second.at, lam->second.pos, lam->second.constThis, call, *s);
         owed(r, made);
     }
     return std::string();
+}
+
+const Type *Templates::signatureUnder(const Substituted &s, const Signature &f) {
+    return substitute(s, p_.types_.functionType(f.returns, f.params, f.variadic)).type;
+}
+
+// A made local class's member functions declared as the read's are, under the binding, their bodies to be made in order.
+void Templates::localFunctionsMade(const std::vector<std::pair<PendingBody, Signature> > &read, const std::string &tag, const Substituted &s,
+                                   std::vector<PendingBody> *bodies) {
+    std::vector<PendingBody> made;
+    for (const std::pair<PendingBody, Signature> &r : read) {
+        const Signature &f = r.second;
+        Parser::Declared d;
+        d.name = f.name, d.type = signatureUnder(s, f), d.pos = f.pos;
+        const std::size_t had = p_.lookup_.functions_.size();
+        p_.declareMember(tag, d, f.constThis, f.refThis, f.access, false, false);
+        p_.lookup_.functions_[had].isNoexcept = f.isNoexcept;
+        p_.markInlineBody(had);
+        made.push_back(PendingBody{ tag, r.first.start, r.first.local, tag + "::" + f.name, had });
+    }
+    p_.localBodies_[tag] = made;
+    bodies->insert(bodies->end(), made.begin(), made.end());
 }
 
 // A made closure given what lambdaExpression gives its replay's: the class it was written in, its function's constants,
@@ -12651,6 +12687,8 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     } returnsBack = { this, readReturns_, bodyReturns_, bodyThis_ };
     for (const std::pair<const Type *, const Type *> &n : s.needed)
         if (n.second->tag() == body.tag && p_.closureRead_.count(n.first->tag()) != 0) shapedClosure_ = n.first;
+    for (std::size_t q = 0; q < s.needed.size() && shapedClosure_ == nullptr && p_.localBodies_.count(body.tag) != 0; q++)
+        if (s.needed[q].second->tag() == body.tag) s.from.push_back(s.needed[q].first), s.to.push_back(s.needed[q].second);     // a local class's own, last
     const std::map<std::size_t, syntax::NodeId>::const_iterator read = readBody_.find(readOf(body));
     if (read == readBody_.end()) return "replayed: no body read at the declaration";
     if (body.freeFunction) return "replayed: a friend defined in its class";
@@ -12662,7 +12700,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     // time. Any constant the read folded - a case label, a sizeof, an enumerator, an array's bound, `Tag<N>::v` - may hold the read's
     // value, so that body replays.
     std::vector<std::string> apart;
-    for (const Type *readOwner = s.from.empty() ? nullptr : s.from.back()->unqualified(); readOwner != nullptr; readOwner = readOwner->enclosing()) {
+    for (const Type *readOwner = s.from.empty() ? nullptr : s.from.back()->unqualified(); readOwner != nullptr; readOwner = p_.classAround(readOwner)) {
         const Type *const madeOwner = substitute(s, readOwner).type;
         if (!readOwner->isStructOrUnion() || madeOwner == nullptr || !madeOwner->isStructOrUnion()) break;
         for (const Type::StaticMember &mine : readOwner->staticMembers()) {

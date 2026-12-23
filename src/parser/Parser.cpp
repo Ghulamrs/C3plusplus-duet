@@ -419,6 +419,48 @@ bool Parser::dataMembersOnly(std::size_t at) const {
     return at < tokens_.size();
 }
 
+// The same with member functions defined in it - none a constructor, destructor, operator or template, static, virtual or defaulted.
+bool Parser::plainFunctionsToo(std::size_t at, const std::string &name) const {
+    while (at < tokens_.size() && !tokens_[at].is("{") && !tokens_[at].is(";")) at++;
+    if (at >= tokens_.size() || !tokens_[at].is("{")) return false;
+    static const char *const refused[] = {"=", "typedef", "using", "enum", "struct", "class", "union", "friend", "template", "operator", "~", "static", "virtual"};
+    int depth = 0, parens = 0;
+    for (at++; at < tokens_.size() && !(depth == 0 && tokens_[at].is("}")); at++) {
+        if (tokens_[at].is("(")) parens++;
+        if (tokens_[at].is(")")) parens--;
+        if (tokens_[at].is("{")) {
+            if (depth == 0 && !tokens_[at - 1].is(")") && !tokens_[at - 1].is("const") && !tokens_[at - 1].is("noexcept")) return false;
+            depth++;
+        }
+        if (tokens_[at].is("}")) depth--;
+        if (depth != 0) continue;
+        if (parens == 0 && tokens_[at].kind == TokenKind::Ident && tokens_[at].text == name && tokens_[at + 1].is("(")) return false;
+        for (const char *r : refused)
+            if (tokens_[at].is(r)) return false;
+    }
+    return at < tokens_.size();
+}
+
+// A read's local class: each member body's function, tree and frame steps kept by its first token, as a closure's call operator's.
+void Parser::readLocalBodies(const std::string &tag, const std::vector<PendingBody> &mine) {
+    std::vector<std::pair<PendingBody, Signature> > kept;
+    for (const PendingBody &b : mine) {
+        const std::size_t fnsHad = current_->functions.size(), stepsHad = frameLog_->size(), nodesHad = syntaxTree_.size();
+        replayInlineBodies(std::vector<PendingBody>(1, b));
+        syntax::NodeId body;
+        for (std::size_t i = nodesHad + 1; i <= syntaxTree_.size(); i++) {
+            const syntax::NodeId id(static_cast<std::uint32_t>(i));
+            if (syntaxTree_.node(id).kind == syntax::Kind::Function && !syntaxTree_.node(id).hasParent) body = id;
+        }
+        if (!body.valid() || b.which == PendingBody::npos() || current_->functions.size() != fnsHad + 1 || frameLog_->size() < stepsHad + 2) continue;
+        tmpl_.keepClosure(b.start, current_->functions.back(), body,
+                          std::vector<FrameEvent>(frameLog_->begin() + static_cast<std::ptrdiff_t>(stepsHad) + 1, frameLog_->end() - 1));
+        syntaxTree_.setApart(body);
+        kept.push_back(std::make_pair(b, lookup_.functions_[b.which]));
+    }
+    if (kept.size() == mine.size()) readLocalFunctions_[tag] = kept;
+}
+
 // From the '{' to the '}' that closes it, counting depth.
 void Parser::skipBracedBlock() {
     // A function try block's handlers are its body too, [dcl.fct.def.general]/1.

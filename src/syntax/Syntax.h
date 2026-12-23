@@ -82,6 +82,7 @@ public:
     void markMember(std::size_t from, std::size_t m);
     // A node whose parent died is a root again, for the live node that records the same tokens to adopt (M2.15).
     void release(NodeId id) { nodes_[id.v].hasParent = false; }
+    void setApart(NodeId id) { nodes_[id.v].hasParent = true; }     // no part of the node made round it
     // A subtree a kill took that is the tree's after all: a lambda's replayed body made inside a discarded reading.
     void revive(NodeId id);
     // A subtree read with a template's parameters standing for themselves: kept for the count, and no root of the tree.
