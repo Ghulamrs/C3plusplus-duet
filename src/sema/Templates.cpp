@@ -926,7 +926,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     made.read = read->second;
     for (std::size_t q = 0; q < b.types.size(); q++) {
         if (q < sp.params.size() && sp.params[q].type != nullptr && sp.params[q].isPack && at != sp.start && q < sp.packs.size())
-            made.s.packs.resize(sp.params.size()), made.s.packs[q] = sp.packs[q], made.s.lengthValues = static_cast<int>(q);     // `List<Ns...>`: its values
+            made.s.packs.resize(sp.params.size()), made.s.packs[q] = sp.packs[q], made.s.lengthValues = made.s.lengthValues < 0 ? static_cast<int>(q) : made.s.lengthValues;
         if (q < sp.params.size() && sp.params[q].type != nullptr) continue;
         if (q < sp.params.size() && sp.params[q].isTemplate) { made.s.templates[static_cast<int>(q)] = p_.findTemplate(sp.binding[q]->templateName())->first; continue; }
         if (q < sp.params.size() && sp.params[q].isPack) {
@@ -1161,7 +1161,7 @@ std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp,
     std::map<std::string, int> params;
     std::map<std::string, const std::vector<long long> *> packs;     // a value pack read for its length: each member's value
     for (std::size_t q = 0; q < sp.params.size() && q < sp.values.size(); q++)
-        if (sp.params[q].type != nullptr && sp.params[q].isPack && static_cast<int>(q) == lengths && q < sp.packs.size()) packs[sp.params[q].name] = &sp.packs[q].values;
+        if (sp.params[q].type != nullptr && sp.params[q].isPack && lengths >= 0 && static_cast<int>(q) >= lengths && q < sp.packs.size()) packs[sp.params[q].name] = &sp.packs[q].values;
         else if (sp.params[q].type != nullptr) params[sp.params[q].name] = static_cast<int>(sp.values[q]);
     if (params.empty() && packs.empty() && own == nullptr) return std::string();
     std::map<std::string, int> consts;        // a const local's initialiser, by its node
@@ -7378,19 +7378,21 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
 // A function template over a type pack, read again for the pack's length in `packs`: each member a parameter of its own
 // (packMember), so its expansions are written out as the single pattern read cannot write them. Its census left as it was.
 std::size_t Templates::readArity(const TemplateDecl &decl, const Packs &packs) {
-    std::size_t pack = decl.params.size();
+    std::size_t pack = decl.params.size();     // the first; any other is of its length, as one expanded beside it has to be
     for (std::size_t i = 0; i < decl.params.size(); i++)
         if (decl.params[i].isPack) {
-            if (pack != decl.params.size() || !lengthRead(decl.params[i]) || i >= packs.size()) return 0;
-            pack = i;
+            if (!lengthRead(decl.params[i]) || i >= packs.size() || (pack != decl.params.size() && packs[i].size() != packs[pack].size())) return 0;
+            if (pack == decl.params.size()) pack = i;
         }
     if (pack == decl.params.size()) return 0;
     const std::size_t key = arityKey(decl.afterParams, packs[pack].size());
     if (readBody_.count(key) != 0) return key;
     if (!arityTried_.insert(key).second || p_.patternUses_) return 0;
     Packs members(decl.params.size());
-    for (std::size_t m = 0; m < packs[pack].size(); m++) members[pack].push_back(p_.types_.packMember(static_cast<int>(pack), m));
-    if (decl.params[pack].type != nullptr) members[pack].values.assign(packs[pack].size(), 0);
+    for (std::size_t i = pack; i < decl.params.size(); i++) {
+        for (std::size_t m = 0; decl.params[i].isPack && m < packs[i].size(); m++) members[i].push_back(p_.types_.packMember(static_cast<int>(i), m));
+        if (decl.params[i].isPack && decl.params[i].type != nullptr) members[i].values.assign(packs[i].size(), 0);
+    }
     std::vector<std::vector<syntax::NodeId> > hadRead;
     std::vector<long> hadTally;
     std::vector<std::map<std::string, int> > hadUnread;

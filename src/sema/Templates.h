@@ -271,7 +271,7 @@ public:
                          std::vector<std::pair<const Type *, const Type *> > needed;     // ids its door made at first need: the map's
                          std::vector<const Type *> valueTypes;     // 3R-h: a class value parameter's declared type, by index
                          const FoldLeaf *leaf = nullptr;
-                         int lengthValues = -1;     // a value pack its read wrote out for one length: its parameter (valueShape)
+                         int lengthValues = -1;     // the value packs its read wrote out for one length: from this parameter on (valueShape)
                          std::size_t readShift = 0; };     // R5-o: its member bodies read at a pack length's key (classArity)     // 3R-f: the id step's values folded through it (foldArg's `wide`)
     // R2, slice 4d: a value trial's ids, their value arguments folded under the deduced binding (`keys`: each id's, all folded; else
     // none and why counted); under the check held against the replay's ids after it (`replayed`: it succeeded). Counted in `valueReport_`.
