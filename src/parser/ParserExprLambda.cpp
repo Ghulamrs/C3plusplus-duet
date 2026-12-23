@@ -610,7 +610,7 @@ void Parser::noteClosure(const MadeLambda &made, const std::string &name, int of
             continue;
         }
         if (!l->staticName.empty() || l->isThreadLocal || l->constantOnly || l->isRegister ||
-            !(held->isScalar() || classHeld) || source->unqualified() != held->unqualified()) {
+            !(held->isScalar() || classHeld || held->kind() == Kind::TemplateParam) || source->unqualified() != held->unqualified()) {
             pendingLambda_.simple = false;
             break;
         }

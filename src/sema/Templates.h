@@ -320,7 +320,7 @@ public:
     bool listedExactly(const Type *cls, const std::vector<const Type *> &argTypes) const;
     bool readAggregate(syntax::NodeId call, const Type *cls, const Type *made);
     void localEnumsMade(syntax::NodeId body, const std::string &owner, Substituted *s);
-    std::string localClassesMade(syntax::NodeId body, std::size_t which, const std::vector<FrameEvent> &steps, Substituted *s,
+    std::string localClassesMade(syntax::NodeId body, const std::string &owner, const std::vector<FrameEvent> &steps, Substituted *s,
                                  std::vector<PendingBody> *closures);
     bool patternArgs(const Substituted &s, std::vector<TemplateArg> *args, std::size_t pos) const;     // a member template's own, renumbered
     const DepExpr *exprPattern(const Substituted &s, const DepExpr *e, std::size_t pos) const;     // a value over both layers, or null
@@ -817,6 +817,8 @@ public:
     bool madeWithoutReplay(const Specialization &sp, const Substituted &s, int startAlign, int alignHad, std::string *why, const PendingBody *member = nullptr,
                            const std::vector<std::string> *guards = nullptr);
     std::map<std::size_t, std::pair<std::string, Substituted> > memberMade_;     // by start: a covered member body owed no replay, its symbol
+    std::string localsMade(syntax::NodeId body, const std::string &owner, const Specialization &cls, const std::vector<FrameEvent> &steps, Bound *made);
+    bool closuresMade(const std::string &symbol);
     bool madeMember(const PendingBody &body);           // in replayInlineBodies, in place of its topLevel: false replays it
     const Type *madeReturns_ = nullptr;     // the instance's declared return type while its read frame is laid
     bool ofLocalClass(const std::string &symbol) const;
