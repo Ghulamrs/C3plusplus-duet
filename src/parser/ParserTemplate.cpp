@@ -847,6 +847,9 @@ bool Parser::functionExplicitSpecialization(std::size_t pos) {
                            "so specializing it here is too late - the specialization goes before the first use");
         tmpl_.specializations_.back().start = copy;
         lookup_.functions_.back().used = true;          // a definition the program wrote, emitted as one
+        // Its definition read once where it is written, no parameter standing in it: the body the specialization is made from.
+        plain.name = name, plain.ns = overloads[m.which].ns;
+        if (tmpl_.substitute_ || tmpl_.checkBodies_) tmpl_.readDeclaration(plain);
         at_ = defEnd;
         return true;
     }
