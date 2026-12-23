@@ -926,6 +926,7 @@ private:
     void markReadName(syntax::NodeId id, const Type *t, bool typenameWritten, bool dependentName, bool valueDependent = false);
     bool valueDependentName(const std::string &name) const;
     bool valueDependentRead(syntax::NodeId id) const;
+    const Type *classAround(const Type *cls) const;     // the class it is written in, a local class its function's
     void noteDefinitionLookup(syntax::NodeId callee, const std::string &written, std::size_t at);
     void noteQualifiedLookup(syntax::NodeId callee, const std::string &written);
     ExprPtr note(ExprPtr e, syntax::Kind kind, const std::string &text, std::size_t pos,

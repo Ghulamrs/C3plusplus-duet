@@ -1224,11 +1224,17 @@ void Parser::markReadName(syntax::NodeId id, const Type *t, bool typenameWritten
                                                    (valueDependent ? syntax::ValueDependent : 0)));
 }
 
+const Type *Parser::classAround(const Type *cls) const {
+    const std::map<std::string, const Type *>::const_iterator outer = localClassOuter_.find(cls->unqualified()->tag());
+    return cls->enclosing() != nullptr || outer == localClassOuter_.end() ? cls->enclosing() : outer->second;
+}
+
 // [temp.dep.candidate]: an unqualified dependent-name callee keeps what unqualified lookup finds at the definition - a
 // member, or the functions and the template of the name - and ADL from both contexts is the instantiation's (M8rev M7).
 void Parser::noteDefinitionLookup(syntax::NodeId callee, const std::string &written, std::size_t at) {
     const std::string name = written.substr(0, written.find('<'));
-    const Type *owner = currentClass_ != nullptr ? lookup_.findMemberOwner(currentClass_, name) : nullptr;
+    const Type *owner = nullptr;
+    for (const Type *c = currentClass_; c != nullptr && owner == nullptr; c = classAround(c)) owner = lookup_.findMemberOwner(c, name);
     const std::string key = owner != nullptr ? owner->tag() + "::" + name
                                              : lookup_.qualifyForLookup(name, &sema::Lookup::hasFunctionNamed);
     std::vector<std::string> *kept = owner == nullptr && !isTemplateName(name) && name == written ? &definitionFound_[at] : nullptr;

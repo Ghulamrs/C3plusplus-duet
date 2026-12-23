@@ -4894,6 +4894,24 @@ bool Templates::overScopedCall(syntax::NodeId call) const {
     return false;
 }
 
+// `f(t)` of static functions alone, by a member of `cls` or of a class written in it: ranked, with no `this`.
+bool Templates::dependentStaticCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                                    const Type *cls, std::size_t *chosen) {
+    const std::string name = p_.syntaxTree_.text(p_.syntaxTree_.child(call, 0));
+    const Type *owner = p_.lookup_.findMemberOwner(cls, name);
+    while (owner == nullptr && (cls = p_.classAround(cls)) != nullptr) owner = p_.lookup_.findMemberOwner(cls, name);
+    const std::vector<std::size_t> *set = owner != nullptr ? p_.lookup_.overloadsOf(owner->unqualified()->tag() + "::" + name) : nullptr;
+    std::vector<const Type *> argTypes;
+    if (set == nullptr || !callArgTypes(call, s, &calls, &argTypes, 1, true).empty()) return false;
+    for (std::size_t k : *set) {
+        const Signature &f = p_.lookup_.functions_[k];
+        if (!f.isStaticMember || f.variadic || f.fromTemplate || p_.overload_.leastArguments(f) != f.params.size()) return false;
+    }
+    if (!rankedBest(*set, argTypes, "a static member's call", chosen).empty()) return false;
+    const Signature &f = p_.lookup_.functions_[*chosen];
+    return !f.deleted && (f.access != Access::Private || owner->unqualified() == cls->unqualified()) && (f.returns->isVoid() || f.returns->isScalar()) && bindsAsItIs(f, argTypes);
+}
+
 // R5-c step 12: `f(t)` by a dependent name whose definition's lookup found members: no ADL ([basic.lookup.argdep]/3); the bound
 // class's set (or a zero-offset base's) ranked over the bound argument types, the body's `this` the implied object.
 std::string Templates::dependentMemberCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -4901,9 +4919,10 @@ std::string Templates::dependentMemberCall(syntax::NodeId call, const Substitute
     const syntax::Tree &st = p_.syntaxTree_;
     const std::string name = st.text(st.child(call, 0));
     const Type *into = madeIn(s.from, s.to) != nullptr ? madeIn(s.from, s.to) : bodyOwner_;     // R6: or an ordinary class's member template's
-    if (into == nullptr || !into->isStructOrUnion() || bodyThis_ < 0 || name.find_first_of(":<~ ") != std::string::npos)
+    if (into == nullptr || !into->isStructOrUnion() || name.find_first_of(":<~ ") != std::string::npos)
         return "a dependent-name call of a member outside a bound class's member function, or by an operator or template name";
-    const Type *owner = p_.lookup_.findMemberOwner(into, name);
+    if (*full = nullptr, dependentStaticCall(call, s, calls, into, chosen)) return std::string();
+    const Type *owner = bodyThis_ < 0 ? nullptr : p_.lookup_.findMemberOwner(into, name);
     bool base = owner == into;
     for (std::size_t q = 0; !base && owner != nullptr && q < into->bases().size(); q++) {
         const Type::BaseSpec &b = into->bases()[q];
@@ -5557,7 +5576,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     if (heldUnchosen(id, why)) continue;
                     if (!why.empty()) return why + "; its callee " + calleeShape(id, s);
                     (*calls)[id.v] = (*calls)[callee.v] = chosen;
-                    (*members)[id.v] = (*members)[callee.v] = full;
+                    if (full != nullptr) (*members)[id.v] = (*members)[callee.v] = full;
                     continue;
                 }
                 if (implicit) {
@@ -5983,7 +6002,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const std::string why = dependentMemberCall(call, s, *calls, &chosen, &full);
         if (!why.empty()) return why + "; its callee " + calleeShape(call, s);
         (*calls)[call.v] = (*calls)[callee.v] = chosen;
-        (*members)[call.v] = (*members)[callee.v] = full;
+        if (full != nullptr) (*members)[call.v] = (*members)[callee.v] = full;
     }
     std::sort(results.begin(), results.end());     // `f().g().h()`: the inner call on a result before the outer
     for (std::size_t q = 0; q < results.size(); q++) {

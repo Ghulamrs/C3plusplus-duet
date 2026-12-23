@@ -750,3 +750,6 @@ template-function-locals x86_64-windows 4 lambda: substituted with no replay
 template-function-locals x86_64-windows 7 substituted with no replay
 template-function-locals tms6747 4 lambda: substituted with no replay
 template-function-locals tms6747 7 substituted with no replay
+template-static-by-name x86_64-linux 10 member: substituted with no replay
+template-static-by-name x86_64-windows 10 member: substituted with no replay
+template-static-by-name tms6747 10 member: substituted with no replay
