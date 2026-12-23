@@ -2084,6 +2084,23 @@ bool Templates::readConstructs(const Type *plain, const RankedArgument &a) {
     return found != nullptr && !ambiguous;
 }
 
+// [expr.call]/7: a lone variadic function (`std::printf`), each fixed parameter viable as it is ranked and each argument past them
+// a scalar or an array, promoted as the replay's call promotes it.
+bool Templates::variadicTakes(std::size_t which, const std::vector<const Type *> &argTypes) const {
+    const Signature &f = p_.lookup_.functions_[which];
+    if (f.fromTemplate || !f.owner.empty() || f.deleted || argTypes.size() < f.params.size() || p_.overload_.leastArguments(f) != f.params.size())
+        return false;
+    for (std::size_t q = 0; q < argTypes.size(); q++) {
+        const Type *given = argTypes[q]->isReference() ? argTypes[q]->referent() : argTypes[q];
+        RankedArgument a;
+        a.type = given->id();
+        a.lvalue = argTypes[q]->isReference();
+        if (q < f.params.size() ? p_.overload_.rankArgument(a, f.params[q]) == Rank::None : !(given->unqualified()->isScalar() || given->isArray()))
+            return false;
+    }
+    return true;
+}
+
 // [temp.dep.candidate] for a qualified callee: the ordinary functions its lookup found at the definition, no ADL added, ranked over
 // the bound argument types (rankedBest); one of scalars or of references bound as they are (bindsAsItIs), as requestCall's.
 std::string Templates::qualifiedCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -2099,15 +2116,17 @@ std::string Templates::qualifiedCall(syntax::NodeId call, const Substituted &s, 
     const std::string why = callArgTypes(call, s, &calls, &argTypes);
     if (!why.empty()) return "a qualified call: " + why;
     std::size_t best = 0;
-    const std::string ranked = rankedBest(q.functions, argTypes, "a qualified call", &best);
+    const bool lone = q.functions.size() == 1 && p_.lookup_.functions_[q.functions[0]].variadic && variadicTakes(q.functions[0], argTypes);
+    const std::string ranked = lone ? std::string() : rankedBest(q.functions, argTypes, "a qualified call", &best);
     if (!ranked.empty()) return ranked;
+    if (lone) best = q.functions[0];
     const Signature &f = p_.lookup_.functions_[best];
     const Type *ret = f.returns->isReference() ? f.returns->referent() : f.returns;
     const Type *cls = f.returns->isReference() ? nullptr : ret->unqualified();     // `TypeTable::id(r.type)`: the call's temporary
     const Signature *d = cls != nullptr && cls->isStructOrUnion() ? p_.destructorOf(cls) : nullptr;
     const bool byValue = cls != nullptr && cls->kind() == Kind::Struct && cls->isComplete() && !p_.dependentType(cls) &&
                          (d == nullptr || (d->access == Access::Public && !d->deleted));
-    if (f.deleted || f.variadic || p_.overload_.leastArguments(f) != f.params.size() || !(f.returns->isVoid() || ret->isScalar() || byValue) ||
+    if (f.deleted || (f.variadic && !lone) || p_.overload_.leastArguments(f) != f.params.size() || !(f.returns->isVoid() || ret->isScalar() || byValue) ||
         !bindsAsItIs(f, argTypes))
         return "a qualified call of a function over a class, a default, or a reference that binds no local as it is";
     if (d != nullptr && !d->used) p_.noteUsed(static_cast<std::size_t>(d - &p_.lookup_.functions_[0]));
