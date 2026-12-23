@@ -3314,9 +3314,10 @@ std::string Templates::notConverted(syntax::NodeId id, const Substituted &s) {
     return classCast(v, p_.types_.get(Kind::Bool), o);
 }
 
-// R5-h: a cast to a pointer from a pointer, neither pointee a class or both one class - the same address, which the
+// R5-h: a cast to a pointer from a pointer, but one between two classes apart - the same address, which the
 // lowering's convert makes; and a static_cast from a base to its class, which toBase steps back by the base's offset.
 std::string Templates::pointerCast(const Type *v, const Type *to, bool stat) const {
+    if (v != nullptr && scalarArray(v->unqualified())) v = p_.types_.pointerTo(v->pointee());     // `(T *)buf`: decayed ([conv.array])
     if (v == nullptr || !v->isPointer())
         return "a cast to a pointer from what the typed tree does not type a pointer, which the replay converts";
     const Type *a = v->pointee()->unqualified(), *b = to->pointee()->unqualified();
@@ -3327,7 +3328,7 @@ std::string Templates::pointerCast(const Type *v, const Type *to, bool stat) con
         return std::string();
     }
     if (viaVirtual) return "a static_cast down from a virtual base, which the replay refuses";
-    if ((a->isStructOrUnion() || b->isStructOrUnion()) && a != b && !a->isVoid() && !b->isVoid())
+    if (a->isStructOrUnion() && b->isStructOrUnion() && a != b)
         return "a cast between pointers to classes apart, which the replay steps to a base or back";
     if (v->unqualified() == to->unqualified())
         return "a cast to its operand's own type, which the replay records as its operand";

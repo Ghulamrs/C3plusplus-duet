@@ -843,3 +843,9 @@ template-signature-caller-local x86_64-windows 3 class: made from the read with 
 template-signature-caller-local x86_64-windows 3 member: substituted with no replay
 template-signature-caller-local tms6747 3 class: made from the read with no replay
 template-signature-caller-local tms6747 3 member: substituted with no replay
+template-cast-array-storage x86_64-linux 7 member: substituted with no replay
+template-cast-array-storage x86_64-windows 7 member: substituted with no replay
+template-cast-array-storage tms6747 7 member: substituted with no replay
+template-subst-alignas-type-parameter x86_64-linux 6 member: substituted with no replay
+template-subst-alignas-type-parameter x86_64-windows 6 member: substituted with no replay
+template-subst-alignas-type-parameter tms6747 6 member: substituted with no replay
