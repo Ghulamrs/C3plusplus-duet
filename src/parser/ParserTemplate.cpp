@@ -1534,8 +1534,10 @@ void Parser::bindPatternMember(std::size_t from, std::size_t end, std::size_t m,
                 p.name = t.text;
                 if (pb.isValue) p.type = pb.valueType;
                 bound.push_back(p);
-                types.push_back(pb.isValue ? pb.valueType : pb.types[m]);
-                values.push_back(pb.isValue ? pb.values[m] : 0);
+                // A value pack read for one length: its m-th member a parameter of its own, as a pattern's is.
+                const bool stands = pb.isValue && TypeTable::isPackMember(pb.types[m]);
+                types.push_back(pb.isValue && !stands ? pb.valueType : pb.types[m]);
+                values.push_back(pb.isValue && !stands ? pb.values[m] : 0);
             }
         }
         tokens_.push_back(t);
@@ -1599,6 +1601,12 @@ bool Parser::expandPackValues(TemplateArg &a) {
     const std::size_t end = packPatternEnd(true, &members);
     if (end == 0) return false;
     const std::size_t from = at_;
+    // A read for one length holds each member as a parameter: a constant over one is no value yet, and the read declines.
+    for (std::size_t i = from; patternBody_ && i + 1 < end; i++) {
+        const std::map<std::string, PackBinding>::const_iterator pk = tokens_[i].kind == TokenKind::Ident ? packs_.find(tokens_[i].text) : packs_.end();
+        if (pk != packs_.end() && pk->second.isValue && !pk->second.types.empty() && TypeTable::isPackMember(pk->second.types[0]))
+            throw SubstitutionFailure("a pattern over a value pack's members in a template argument list");
+    }
     for (std::size_t m = 0; m < members; m++) {
         std::vector<Shadow> undo;
         struct Unbind {

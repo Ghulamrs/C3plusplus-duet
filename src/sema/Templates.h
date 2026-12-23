@@ -631,6 +631,7 @@ public:
     syntax::NodeId arityRead(syntax::NodeId read, syntax::NodeId replay);
     int classArityDiffers(syntax::NodeId read, syntax::NodeId replay) const;
     std::size_t readAt(const Specialization &sp) const;
+    bool lengthRead(const TemplateParam &p) const;
     const Packs *arity_ = nullptr;
     std::size_t readShift_ = 0;
     std::set<std::size_t> arityTried_;
