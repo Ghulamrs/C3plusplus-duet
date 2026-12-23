@@ -1,0 +1,1 @@
+x86_64-linux  clang emits only the C2 variant of a constructor defined inside its class, where cxx1 emits C1 and C2 - the difference implicit-move.nonames records: `Point::Point(int, int)` and `Unit::Unit()`, and nothing else.

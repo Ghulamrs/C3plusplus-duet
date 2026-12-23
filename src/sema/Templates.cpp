@@ -6490,7 +6490,16 @@ static const Type *returnLeaf(const Type *r) {
     return r;
 }
 
+// [temp.deduct]/8: what of a `decltype` is ill-formed under the binding, so the candidate drops with no re-read.
 static const char DecltypeNoMember[] = "a 'decltype' of a member call its object's class has no member of that name for";
+static const char DecltypeNoClass[] = "a 'decltype' of a member of an object of no class";
+static const char DecltypeConstObject[] = "a 'decltype' of a const object's call of a member not const";
+static const char DecltypeOfPointer[] = "a 'decltype' of an operator no pointer has";
+static const char DecltypeUnbuilt[] = "a 'decltype' of a type its operands do not build";
+static const char NoneViable[] = "a 'decltype' of a call with no viable function";
+static bool decltypeFails(const char *why) {
+    return why == DecltypeNoMember || why == DecltypeNoClass || why == DecltypeConstObject || why == DecltypeOfPointer || why == DecltypeUnbuilt;
+}
 
 // A return's `decltype(e)` under `s` ([dcl.type.simple]/4): an id-expression's or a member access's declared type, else e's type
 // by its value category - `T&` for an lvalue, `T&&` for an xvalue, `T` for a prvalue.
@@ -6537,6 +6546,7 @@ const char *Templates::valueOf(const Substituted &s, const Type *fn, const DepEx
     const bool leaf = e->op == DepExpr::Literal || e->op == DepExpr::TemplateParam || e->op == DepExpr::SizeofType ||
                       e->op == DepExpr::SizeofExpr || e->op == DepExpr::Cast || e->op == DepExpr::CastList ||
                       (e->op == DepExpr::StaticCast && e->type != nullptr && !e->type->isReference());
+    out->null = e->op == DepExpr::Literal && !e->floating && e->value == 0 && e->type != nullptr && e->type->isInteger();     // [conv.ptr]/1
     if (leaf && decltypeScalar(s, fn, e, pos) != nullptr) return out->type = decltypeScalar(s, fn, e, pos), nullptr;
     if (e->op == DepExpr::Cast && e->kids.size() == 1 && e->type != nullptr) {     // `(T *)0`: a C-style cast to a pointer of an integer or a pointer
         const Substitution r = substitute(s, e->type, At{ pos });
@@ -6545,6 +6555,7 @@ const char *Templates::valueOf(const Substituted &s, const Type *fn, const DepEx
             (k.type->unqualified()->isInteger() || k.type->unqualified()->isPointer()))
             return out->type = r.type->unqualified(), nullptr;
     }
+    if (e->type != nullptr && (e->op == DepExpr::Cast || e->op == DepExpr::CastList)) return constructedValue(s, fn, e, pos, out);
     if (leaf) return "a 'decltype' over a value not of arithmetic type";
     if (e->op == DepExpr::QualifiedParamName && e->type != nullptr) {     // `T::value`: a public static data member, an lvalue
         const Substitution r = substitute(s, e->type, At{ pos });
@@ -6560,6 +6571,54 @@ const char *Templates::valueOf(const Substituted &s, const Type *fn, const DepEx
     return operatorValue(s, fn, e, pos, out);
 }
 
+// `T(a, b)`: a prvalue of the class T where a public constructor, no template, takes the operands.
+const char *Templates::constructedValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out) {
+    const Substitution r = substitute(s, e->type, At{ pos });
+    const Type *cls = r.carried() && r.type != nullptr ? r.type->unqualified() : nullptr;
+    if (cls != nullptr && cls->isScalar() && e->kids.size() > 1) return DecltypeUnbuilt;     // [expr.type.conv]/1
+    if (cls == nullptr || !cls->isStructOrUnion() || !cls->isComplete() || p_.dependentType(cls)) return "a 'decltype' over a value not of arithmetic type";
+    const std::string key = Parser::constructorKey(cls->tag());
+    const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(key);
+    if (set == nullptr || memberTemplates_.count(key) != 0) return "a 'decltype' over a class with no constructor to rank, or a template";
+    std::vector<Valued> given(e->kids.size());
+    bool numbers = true;
+    for (std::size_t k = 0; k < given.size(); k++) {
+        if (const char *why = valueOf(s, fn, e->kids[k], pos, &given[k])) return why;
+        numbers = numbers && given[k].type->isArithmetic();
+    }
+    std::size_t best = 0;
+    if (const char *why = rankedOver(*set, given, &best)) return why == NoneViable && numbers ? DecltypeUnbuilt : why;
+    if (p_.lookup_.functions_[best].access != Access::Public) return "a 'decltype' over a constructor not public";
+    return out->type = cls, nullptr;
+}
+
+// Of `set`, the function the operands rank best, no variadic, deleted or template one or one with defaults beside it.
+const char *Templates::rankedOver(const std::vector<std::size_t> &set, const std::vector<Valued> &given, std::size_t *chosen) {
+    std::vector<const Type *> types;
+    for (const Valued &v : given) types.push_back(v.type);
+    std::vector<std::size_t> viable;
+    std::vector<std::vector<Rank> > ranks;
+    for (std::size_t q = 0; q < set.size(); q++) {
+        const Signature &f = p_.lookup_.functions_[set[q]];
+        if (f.fromTemplate || f.variadic || (!f.implicit && p_.overload_.leastArguments(f) != f.params.size())) return "a 'decltype' of a call of a function the read would rank";
+        if (f.params.size() != given.size()) continue;
+        std::vector<Rank> rank;
+        for (std::size_t k = 0; k < given.size() && (rank.empty() || rank.back() != Rank::None); k++) {
+            RankedArgument a;
+            a.type = types[k]->id();
+            a.lvalue = given[k].category == Valued::Lvalue;
+            a.nullConstant = given[k].null;
+            a.constructs = AskedConstructs(this, types[k], a, true, nullptr);
+            rank.push_back(p_.overload_.rankArgument(a, f.params[k]));
+        }
+        if (rank.empty() || rank.back() != Rank::None) viable.push_back(set[q]), ranks.push_back(rank);
+    }
+    const int best = viable.empty() ? -1 : p_.overload_.bestViable(viable, ranks, types, false);
+    if (best < 0) return viable.empty() ? NoneViable : "a 'decltype' of a call with no best function";
+    *chosen = viable[static_cast<std::size_t>(best)];
+    return p_.lookup_.functions_[*chosen].deleted ? "a 'decltype' of a call of a deleted function" : nullptr;
+}
+
 // `o.m` and `p->m`: a public non-static data member, no bit-field, of a complete class with no base the binding carries.
 const char *Templates::memberValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out, const Type **declared) {
     Valued o;
@@ -6567,10 +6626,11 @@ const char *Templates::memberValue(const Substituted &s, const Type *fn, const D
     const Type *obj = o.type;
     if (e->op == DepExpr::Arrow) {
         const Type *q = obj->unqualified();
-        if (!q->isPointer()) return "a 'decltype' of '->' over no pointer";
+        if (!q->isPointer()) return q->isScalar() ? DecltypeNoClass : "a 'decltype' of '->' over no pointer";
         obj = q->pointee(), o.category = Valued::Lvalue;
     }
     const Type *cls = obj->unqualified();
+    if (cls->isScalar()) return DecltypeNoClass;
     if (!cls->isStructOrUnion() || !cls->isComplete() || p_.dependentType(cls) || !cls->bases().empty())
         return "a 'decltype' over an object no complete class";
     if (obj != cls && obj != p_.types_.withConst(cls)) return "a 'decltype' over a volatile object";
@@ -6604,7 +6664,9 @@ const char *Templates::callValue(const Substituted &s, const Type *fn, const Dep
         Valued v;
         if (const char *why = valueOf(s, fn, callee->kids[0], pos, &v)) return why;
         o = v.type;
-        if (callee->op == DepExpr::Arrow) o = o->unqualified()->isPointer() ? o->unqualified()->pointee() : nullptr;
+        if (callee->op == DepExpr::Arrow && o->unqualified()->isPointer()) o = o->unqualified()->pointee();
+        else if (callee->op == DepExpr::Arrow && !o->unqualified()->isScalar()) o = nullptr;
+        if (o != nullptr && o->unqualified()->isScalar()) return DecltypeNoClass;
     }
     const Type *cls = o != nullptr ? o->unqualified() : nullptr;
     if (cls == nullptr || !cls->isStructOrUnion() || !cls->isComplete() || p_.dependentType(cls)) return "a 'decltype' over an object no complete class";
@@ -6616,8 +6678,9 @@ const char *Templates::callValue(const Substituted &s, const Type *fn, const Dep
         return DecltypeNoMember;     // [temp.deduct]/8: no member of that name in a complete class with no base
     if (set == nullptr || set->size() != 1 || memberTemplates_.count(key) != 0) return "a 'decltype' of a member call not one function";
     const Signature &f = p_.lookup_.functions_[(*set)[0]];
+    if (o->isConst() && !f.constThis && !f.isStaticMember) return DecltypeConstObject;     // [over.match.funcs]/4
     if (!f.params.empty() || f.variadic || f.refThis != RefQual::None || f.deleted || f.access != Access::Public || f.returns == nullptr ||
-        (o->isConst() && !f.constThis && !f.isStaticMember) || (scoped && !f.isStaticMember) || p_.dependentType(f.returns) ||
+        (scoped && !f.isStaticMember) || p_.dependentType(f.returns) ||
         (f.returns->unqualified() != f.returns && !f.returns->isStructOrUnion()))
         return "a 'decltype' of a member call the read would rank";
     if (f.returns->isReference())
@@ -6659,6 +6722,9 @@ const char *Templates::operatorValue(const Substituted &s, const Type *fn, const
             return out->type = x == y ? x : p_.usualArithmetic(x, y), nullptr;
         return "a 'decltype' of a conditional the built-in rule does not type here";
     }
+    bool pointer = false, scalar = true;
+    for (const Valued &v : ops) pointer = pointer || v.type->unqualified()->isPointer(), scalar = scalar && v.type->unqualified()->isScalar();
+    if (pointer && scalar) return pointerOperator(c, ops, out);
     for (const Valued &v : ops)
         if (!v.type->isArithmetic()) return "a 'decltype' of an operator over an operand not of arithmetic type";
     std::vector<const Type *> t;
@@ -6675,6 +6741,24 @@ const char *Templates::operatorValue(const Substituted &s, const Type *fn, const
         if (c == "ng" || c == "ps" || (c == "co" && t[0]->isInteger())) return out->type = p_.promote(t[0]), nullptr;
     }
     return "a 'decltype' of an operator the built-in rule does not type here";
+}
+
+// The same over scalars one of which is a pointer: [expr.add], [expr.rel], [expr.eq], `!`, `&&` and `||`; any other is ill-formed.
+const char *Templates::pointerOperator(const std::string &c, const std::vector<Valued> &ops, Valued *out) {
+    const Type *const a = ops[0].type->unqualified(), *const b = ops.back().type->unqualified();
+    const bool two = ops.size() == 2, both = two && a->isPointer() && b->isPointer();
+    const char *const untyped = "a 'decltype' of an operator over a pointer the built-in rule does not type here";
+    if (c == "nt" || c == "aa" || c == "oo") return out->type = p_.types_.get(Kind::Bool), nullptr;
+    if (!two) return c == "ps" ? (out->type = a, nullptr) : c == "ng" || c == "co" ? DecltypeOfPointer : untyped;
+    const bool alike = both && a->pointee()->unqualified() == b->pointee()->unqualified();
+    if (c == "lt" || c == "gt" || c == "le" || c == "ge" || c == "eq" || c == "ne") return alike ? (out->type = p_.types_.get(Kind::Bool), nullptr) : untyped;
+    if (c != "pl" && c != "mi") return c == "ml" || c == "dv" || c == "rm" || c == "an" || c == "or" || c == "eo" || c == "ls" || c == "rs" ? DecltypeOfPointer : untyped;
+    if (c == "pl" ? both : !a->isPointer()) return DecltypeOfPointer;
+    const Type *const to = (a->isPointer() ? a : b)->pointee()->unqualified(), *const n = a->isPointer() ? b : a;
+    if (!to->isScalar() && !(to->isStructOrUnion() && to->isComplete())) return untyped;
+    if (both) return alike ? (out->type = p_.ptrdiffType(), nullptr) : untyped;
+    if (!n->isInteger()) return n->isFloating() ? DecltypeOfPointer : untyped;
+    return out->type = a->isPointer() ? a : b, nullptr;
 }
 
 // R6: an operand of arithmetic type under `s` - a literal, a function parameter, or `T()` or `T(x)` of an arithmetic T over
@@ -6698,6 +6782,9 @@ const Type *Templates::decltypeScalar(const Substituted &s, const Type *fn, cons
         if (u != nullptr && !p_.dependentType(u) && (u->isScalar() || (u->isStructOrUnion() && u->isComplete()))) t = p_.types_.get(p_.target_.sizeType());
     } else if (k->op == DepExpr::SizeofExpr && k->kids.size() == 1 && decltypeScalar(s, fn, k->kids[0], pos) != nullptr) {
         t = p_.types_.get(p_.target_.sizeType());
+    } else if (k->op == DepExpr::Operator) {     // `T(-1)`
+        Valued v;
+        if (operatorValue(s, fn, k, pos, &v) == nullptr) t = v.type;
     } else if (k->op == DepExpr::Call) {     // `t.size()`: the member call decltypeUnder types
         const Type *r = nullptr;
         if (decltypeExpr(s, fn, k, pos, &r) == nullptr) t = r;
@@ -6707,37 +6794,20 @@ const Type *Templates::decltypeScalar(const Substituted &s, const Type *fn, cons
     return t == nullptr || p_.dependentType(t) || !t->isArithmetic() ? nullptr : t;
 }
 
-// R6: `decltype(f(a, ...))`, f a name of functions no template, each argument of arithmetic type under `s` (decltypeScalar): the
-// return of the one the arguments rank best, as the replay's call chooses it; else the re-read's.
+// R6: `decltype(f(a, ...))`, f a name of functions no template: the return of the one the arguments, typed under `s`, rank best,
+// as the replay's call chooses it; else the re-read's.
 const char *Templates::decltypeCall(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out) {
     const std::string &name = e->kids[0]->name;
     const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(name);
     if (set == nullptr || fnTemplates_.count(name) != 0 || memberTemplates_.count(name) != 0) return "a 'decltype' of a call of no plain function";
-    std::vector<const Type *> given;
-    for (std::size_t k = 1; k < e->kids.size(); k++) {
-        const Type *t = decltypeScalar(s, fn, e->kids[k], pos);
-        if (t == nullptr) return "a 'decltype' of a call over an argument not of arithmetic type";
-        given.push_back(t);
-    }
-    std::vector<std::size_t> viable;
-    std::vector<std::vector<Rank> > ranks;
-    for (std::size_t q = 0; q < set->size(); q++) {
-        const Signature &f = p_.lookup_.functions_[(*set)[q]];
-        if (!f.owner.empty() || f.fromTemplate || f.variadic || f.deleted || f.params.size() != given.size() ||
-            p_.overload_.leastArguments(f) != f.params.size())
-            return "a 'decltype' of a call of a function the read would rank";
-        std::vector<Rank> rank;
-        for (std::size_t k = 0; k < given.size() && (rank.empty() || rank.back() != Rank::None); k++) {
-            RankedArgument a;
-            a.type = given[k]->id();
-            a.lvalue = false;
-            rank.push_back(p_.overload_.rankArgument(a, f.params[k]));
-        }
-        if (rank.empty() || rank.back() != Rank::None) viable.push_back((*set)[q]), ranks.push_back(rank);
-    }
-    const int best = viable.empty() ? -1 : p_.overload_.bestViable(viable, ranks, given, false);
-    if (best < 0) return "a 'decltype' of a call with no best function";
-    const Type *r = p_.lookup_.functions_[viable[static_cast<std::size_t>(best)]].returns;
+    std::vector<Valued> given(e->kids.size() - 1);
+    for (std::size_t k = 0; k < given.size(); k++)
+        if (const char *why = valueOf(s, fn, e->kids[k + 1], pos, &given[k])) return why;
+    for (std::size_t q = 0; q < set->size(); q++)
+        if (!p_.lookup_.functions_[(*set)[q]].owner.empty()) return "a 'decltype' of a call of a function the read would rank";
+    std::size_t best = 0;
+    if (const char *why = rankedOver(*set, given, &best)) return why;
+    const Type *r = p_.lookup_.functions_[best].returns;
     if (r == nullptr || p_.dependentType(r)) return "a 'decltype' of a call of a function the read would rank";
     *out = r->isReference() ? r : r->isStructOrUnion() ? r : r->unqualified();     // [dcl.type.simple]/4: a prvalue's cv dropped but a class's
     return nullptr;
@@ -6761,7 +6831,7 @@ std::string Templates::sfinaeSubstituted(const TemplateDecl &decl, const std::ve
             const Type *typed = nullptr;     // 4f: a return `decltype` typed under the binding is the map's, as an id made at first need
             const char *const untyped = dt != nullptr && dt->dependentExpr() != nullptr ? decltypeUnder(s, decl.pattern, dt, pos, &typed) : nullptr;
             if (typed != nullptr) s.needed.push_back(std::make_pair(dt, typed));
-            if (untyped == DecltypeNoMember) failed = "a member call of a class with no member of that name";
+            if (decltypeFails(untyped)) failed = untyped;
             struct Written { bool *w, was; ~Written() { *w = was; } } written{ &recordWritten_, recordWritten_ };
             recordWritten_ = true;     // `enable_if<2 + 2 == 4, int>`: the value written in the id kept
             Substitution r = untyped != nullptr ? Substitution{ nullptr, untyped, dt } : substitute(s, decl.pattern, Declared);

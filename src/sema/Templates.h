@@ -291,11 +291,14 @@ public:
     // 4f: a return `decltype` of a member call the binding types (its one public member function's return), or why not.
     const Type *decltypeScalar(const Substituted &s, const Type *fn, const DepExpr *k, std::size_t pos);
     const char *decltypeCall(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out);
-    struct Valued { enum Category { Prvalue, Lvalue, Xvalue }; const Type *type = nullptr; Category category = Prvalue; };
+    struct Valued { enum Category { Prvalue, Lvalue, Xvalue }; const Type *type = nullptr; Category category = Prvalue; bool null = false; };     // null: a literal 0
     const char *valueOf(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out, const Type **declared = nullptr);
     const char *memberValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out, const Type **declared);
     const char *callValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out);
     const char *operatorValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out);
+    const char *constructedValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out);
+    const char *rankedOver(const std::vector<std::size_t> &set, const std::vector<Valued> &given, std::size_t *chosen);
+    const char *pointerOperator(const std::string &c, const std::vector<Valued> &ops, Valued *out);
     const char *decltypeUnder(const Substituted &s, const Type *fn, const Type *leaf, std::size_t pos, const Type **out);
     const char *decltypeExpr(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out, bool id = false);
     std::string formedHeld(const TemplateDecl &decl, const Type *formed, const Signature &read) const;     // -check=templates' line

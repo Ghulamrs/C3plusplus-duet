@@ -499,12 +499,12 @@ template-out-of-line-constructor tms6747 11 member: substituted with no replay
 template-subst-namedenum x86_64-linux 1 member: substituted with no replay
 template-subst-namedenum x86_64-windows 1 member: substituted with no replay
 template-subst-namedenum tms6747 1 member: substituted with no replay
-trailing-return-template-decltype x86_64-linux 25 substituted with no replay
-trailing-return-template-decltype x86_64-windows 25 substituted with no replay
-trailing-return-template-decltype tms6747 25 substituted with no replay
-template-sfinae-leading-decltype x86_64-linux 23 substituted with no replay
-template-sfinae-leading-decltype x86_64-windows 23 substituted with no replay
-template-sfinae-leading-decltype tms6747 23 substituted with no replay
+trailing-return-template-decltype x86_64-linux 32 substituted with no replay
+trailing-return-template-decltype x86_64-windows 32 substituted with no replay
+trailing-return-template-decltype tms6747 32 substituted with no replay
+template-sfinae-leading-decltype x86_64-linux 24 substituted with no replay
+template-sfinae-leading-decltype x86_64-windows 24 substituted with no replay
+template-sfinae-leading-decltype tms6747 24 substituted with no replay
 template-nontype-overload x86_64-linux 4 substituted: formed, declared from the substituted signature
 template-nontype-overload x86_64-windows 4 substituted: formed, declared from the substituted signature
 template-nontype-overload tms6747 4 substituted: formed, declared from the substituted signature
@@ -870,3 +870,12 @@ template-sfinae-value-operands tms6747 4 substituted with no replay
 template-sfinae-expression x86_64-linux 37 substituted with no replay
 template-sfinae-expression x86_64-windows 37 substituted with no replay
 template-sfinae-expression tms6747 37 substituted with no replay
+template-decltype-operands x86_64-linux 15 substituted with no replay
+template-decltype-operands x86_64-windows 15 substituted with no replay
+template-decltype-operands tms6747 15 substituted with no replay
+template-sfinae-fallback x86_64-linux 4 substituted with no replay
+template-sfinae-fallback x86_64-windows 4 substituted with no replay
+template-sfinae-fallback tms6747 4 substituted with no replay
+template-subst-sfinaedecltype x86_64-linux 5 substituted with no replay
+template-subst-sfinaedecltype x86_64-windows 5 substituted with no replay
+template-subst-sfinaedecltype tms6747 5 substituted with no replay
