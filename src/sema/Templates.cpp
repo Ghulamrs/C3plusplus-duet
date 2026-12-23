@@ -11460,7 +11460,8 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         const Type *bare = t;
         while (bare->isArray() || bare->unqualified() != bare) bare = bare->isArray() ? bare->pointee() : bare->unqualified();
         const bool standIn = bare->isSpecialization() && ttRefName(bare->templateName(), &tt) && s->templates.count(tt) != 0;
-        if (p_.dependentType(t) && !standIn) return "replayed: a data member of a type the binding does not carry";
+        const bool shallow = bare->isSpecialization() && bare->isStructOrUnion() && overParameters(bare->tag());     // `Holder<$T0>`, another read's id
+        if (p_.dependentType(t) && !standIn && !shallow) return "replayed: a data member of a type the binding does not carry";
         while (e->isArray()) e = e->pointee();
         if (!m.type->isReference() && e->isReference()) return "replayed: a data member the binding makes a reference";
         const Type *u = e->unqualified();

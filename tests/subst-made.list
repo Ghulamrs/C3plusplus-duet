@@ -825,3 +825,21 @@ template-subst-class tms6747 5 substituted with no replay
 template-nondependent-argument x86_64-linux 5 substituted: formed, declared from the substituted signature
 template-nondependent-argument x86_64-windows 5 substituted: formed, declared from the substituted signature
 template-nondependent-argument tms6747 5 substituted: formed, declared from the substituted signature
+regex-ecmascript x86_64-linux 59 class: made from the read with no replay
+regex-ecmascript x86_64-linux 93 member: substituted with no replay
+regex-ecmascript x86_64-windows 59 class: made from the read with no replay
+regex-ecmascript x86_64-windows 93 member: substituted with no replay
+regex-ecmascript tms6747 59 class: made from the read with no replay
+regex-ecmascript tms6747 93 member: substituted with no replay
+template-class x86_64-linux 4 class: made from the read with no replay
+template-class x86_64-linux 11 member: substituted with no replay
+template-class x86_64-windows 4 class: made from the read with no replay
+template-class x86_64-windows 11 member: substituted with no replay
+template-class tms6747 4 class: made from the read with no replay
+template-class tms6747 11 member: substituted with no replay
+template-signature-caller-local x86_64-linux 3 class: made from the read with no replay
+template-signature-caller-local x86_64-linux 3 member: substituted with no replay
+template-signature-caller-local x86_64-windows 3 class: made from the read with no replay
+template-signature-caller-local x86_64-windows 3 member: substituted with no replay
+template-signature-caller-local tms6747 3 class: made from the read with no replay
+template-signature-caller-local tms6747 3 member: substituted with no replay
