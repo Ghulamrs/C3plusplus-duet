@@ -158,7 +158,7 @@ void Templates::bindTemplateParameters(const std::vector<TemplateParam> &params,
             EnumConst read{ p.name, values[i] };
             read.valueDependent = true;
             const Type *pt = Parser::paramTypeIn(p, binding);     // its declared type, as a value's below ([temp.param]/5), or the parameter it is of
-            if (pt != nullptr && (pt->isInteger() || pt->kind() == Kind::TemplateParam)) read.type = pt->unqualified();
+            if (pt != nullptr && (pt->isInteger() || pt->kind() == Kind::TemplateParam || (TypeTable::isPackMember(binding[i]) && pt->isEnumeration()))) read.type = pt->unqualified();
             p_.lookup_.enums_.push_back(read);
             p_.boundValueParams_[p.name]++;
             undo->push_back(ev);
@@ -872,6 +872,9 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
         if (decl == nullptr || readArity(*decl, sp.packs) != at) return *why = "replayed: a pack or template parameter, bound by name", false;
     }
     for (std::size_t q = 0; q < sp.params.size(); q++) {
+        const Type *et = sp.params[q].isPack && sp.params[q].type != nullptr ? Parser::paramTypeIn(sp.params[q], sp.binding) : nullptr;
+        if (et != nullptr && at != sp.start && (p_.dependentType(et) || !(et->isInteger() || et->isEnumeration())))
+            return *why = "replayed: a non-type parameter of a type other than int, bound by name", false;
         for (std::size_t m = 0; sp.params[q].isPack && at != sp.start && m < sp.packs[q].values.size(); m++)
             if (sp.packs[q].values[m] < INT_MIN || sp.packs[q].values[m] > INT_MAX)
                 return *why = "replayed: a non-type parameter of a type other than int, bound by name", false;
@@ -7601,7 +7604,7 @@ std::size_t Templates::readAt(const Specialization &sp) const {
 
 // A pack a read for one length writes out: of types, or of values of a fixed integer type (valueShape folds each member's).
 bool Templates::lengthRead(const TemplateParam &p) {
-    return !p.isTemplate && (p.type == nullptr || (p.typeOf < 0 && p.type->unqualified()->isInteger() && !p.type->unqualified()->isEnumeration()));
+    return !p.isTemplate && (p.type == nullptr || p.typeOf >= 0 || p.type->unqualified()->isInteger() || p.type->unqualified()->isEnumeration());
 }
 
 // The member templates registered under `tag` and defined in its class.
