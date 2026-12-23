@@ -156,8 +156,8 @@ void Templates::bindTemplateParameters(const std::vector<TemplateParam> &params,
             p_.lookup_.enumIndex_[p.name] = p_.lookup_.enums_.size();
             EnumConst read{ p.name, values[i] };
             read.valueDependent = true;
-            const Type *pt = Parser::paramTypeIn(p, binding);     // its declared type, as a value's below ([temp.param]/5)
-            if (pt != nullptr && pt->isInteger()) read.type = pt->unqualified();
+            const Type *pt = Parser::paramTypeIn(p, binding);     // its declared type, as a value's below ([temp.param]/5), or the parameter it is of
+            if (pt != nullptr && (pt->isInteger() || pt->kind() == Kind::TemplateParam)) read.type = pt->unqualified();
             p_.lookup_.enums_.push_back(read);
             p_.boundValueParams_[p.name]++;
             undo->push_back(ev);
@@ -863,7 +863,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
             continue;     // R6: a template template one, the template bound by name (Substituted::templates)
         if (sp.params[q].isPack || sp.params[q].isTemplate) return *why = "replayed: a pack or template parameter, bound by name", false;
         const Type *pt = sp.params[q].type != nullptr ? Parser::paramTypeIn(sp.params[q], sp.binding) : nullptr;
-        if (pt != nullptr && (!foldsAsValue(pt) || p_.dependentType(sp.params[q].type) || q >= b.values.size() || b.values[q] < INT_MIN || b.values[q] > INT_MAX))
+        if (pt != nullptr && (!foldsAsValue(pt) || q >= b.values.size() || b.values[q] < INT_MIN || b.values[q] > INT_MAX))
             return *why = "replayed: a non-type parameter of a type other than int, bound by name", false;
     }
     for (std::size_t q = 0; q < b.types.size(); q++) {
@@ -1093,7 +1093,7 @@ std::string Templates::requestAll(const Specialization outer, std::vector<syntax
     return std::string();
 }
 
-// A non-type parameter whose name valueShape folds: of an integer type not a parameter's, its value held in int, its
+// A non-type parameter whose name valueShape folds: of an integer type, one bound to a parameter included, its value held in int, its
 // arithmetic the typer's.
 bool Templates::foldsAsValue(const Type *t) const {
     return t != nullptr && t->unqualified()->isInteger() && !t->unqualified()->isEnumeration();
@@ -12856,7 +12856,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     }
     // R6: over an int non-type parameter, or the made class's enumerator, folded as the function door folds it (valueShape)
     for (std::size_t q = 0; valueDependent && q < cls.params.size(); q++)
-        if (cls.params[q].type != nullptr && (q >= cls.values.size() || !foldsAsValue(Parser::paramTypeIn(cls.params[q], cls.binding)) || p_.dependentType(cls.params[q].type) ||
+        if (cls.params[q].type != nullptr && (q >= cls.values.size() || !foldsAsValue(Parser::paramTypeIn(cls.params[q], cls.binding)) ||
                                               cls.values[q] < INT_MIN || cls.values[q] > INT_MAX))
             return "replayed: a non-type parameter's value, which the read held as its stand-in";
     if (valueDependent && unboundArray) return "replayed: a non-type parameter's value, which the read held as its stand-in";
