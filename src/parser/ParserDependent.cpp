@@ -19,7 +19,12 @@ bool Parser::dependentAhead(bool angle) const {
             return false;
         else if (t.kind == TokenKind::Ident) {
             if (k > 0 && (peekAt(k - 1).is(".") || peekAt(k - 1).is("->"))) continue;
-            if (nonTypePatternParams_.count(t.text) != 0 || packs_.count(t.text) != 0) return true;
+            // `sizeof...(Ts)` in a read for one length of the pack is that length, a constant.
+            const std::map<std::string, PackBinding>::const_iterator pack = packs_.find(t.text);
+            bool counted = pack != packs_.end() && patternBody_ && k >= 3 && peekAt(k - 1).is("(") && peekAt(k - 2).is("...") && peekAt(k - 3).is("sizeof");
+            for (std::size_t m = 0; counted && m < pack->second.types.size(); m++)
+                counted = TypeTable::isPackMember(pack->second.types[m]) || !dependentType(pack->second.types[m]);
+            if (nonTypePatternParams_.count(t.text) != 0 || (pack != packs_.end() && !counted)) return true;
             if (boundTypeParams_.count(t.text) != 0) {
                 const Type *bound = lookup_.findTypedef(t.text);
                 if (bound != nullptr && dependentType(bound)) return true;
