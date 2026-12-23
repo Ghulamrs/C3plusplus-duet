@@ -6835,15 +6835,15 @@ std::string Templates::sfinaeSubstituted(const TemplateDecl &decl, const std::ve
             struct Written { bool *w, was; ~Written() { *w = was; } } written{ &recordWritten_, recordWritten_ };
             recordWritten_ = true;     // `enable_if<2 + 2 == 4, int>`: the value written in the id kept
             Substitution r = untyped != nullptr ? Substitution{ nullptr, untyped, dt } : substitute(s, decl.pattern, Declared);
-            if (!r.carried() && (std::string(r.why) == "a member type whose class the binding does not carry" ||
-                                 (std::string(r.why) == "a type over the parameters the binding does not carry" && madeAtUse(r.at))))
-                r = substitute(s, decl.pattern, At{ pos });
+            const bool atUse = !r.carried() && (std::string(r.why) == "a member type whose class the binding does not carry" ||
+                                                (std::string(r.why) == "a type over the parameters the binding does not carry" && madeAtUse(r.at)));
+            if (atUse) r = substitute(s, decl.pattern, At{ pos });
             why = r.carried() ? formedWhy(decl, r.type) : r.why;
             at = r.at;
             if (why == nullptr) *formed = r.type;
             const Type *cls = nullptr;
             if (!r.carried() && r.at != nullptr && r.at->kind() == Kind::DependentMember) {
-                const Substitution q = substitute(s, r.at->pointee(), Declared);
+                const Substitution q = atUse ? substitute(s, r.at->pointee(), At{ pos }) : substitute(s, r.at->pointee(), Declared);
                 if (q.carried() && q.type != nullptr && !p_.dependentType(q.type)) cls = q.type->unqualified();
             }
             // [temp.deduct]/8: a complete class the binding carries that lacks the member type named (said as the replay says
@@ -6853,6 +6853,8 @@ std::string Templates::sfinaeSubstituted(const TemplateDecl &decl, const std::ve
                 failed = "'" + cls->tag() + "' has no member type called '" + r.at->tag() + "'";
             else if (cls != nullptr && !cls->isStructOrUnion() && !cls->isTemplateName())
                 failed = "a qualifier that is no class has no member type called '" + r.at->tag() + "'";
+            else if (cls != nullptr && !cls->isComplete() && held_.count(cls) != 0)     // `std::move(g)` in a body read, made below it and read again
+                want(cls), failed = "'" + cls->tag() + "' held by the read has no members yet";
         } catch (const SubstitutionFailure &) {     // [temp.deduct]/8: a class made at the use that cannot be made; the trial puts back
             sfinaeReport_["substituted: a class made at the use failed"]++;     // what its read left, and a refusal is re-raised there
             throw;

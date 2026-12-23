@@ -879,3 +879,21 @@ template-sfinae-fallback tms6747 4 substituted with no replay
 template-subst-sfinaedecltype x86_64-linux 5 substituted with no replay
 template-subst-sfinaedecltype x86_64-windows 5 substituted with no replay
 template-subst-sfinaedecltype tms6747 5 substituted with no replay
+template-read-held-member-type x86_64-linux 3 member: substituted with no replay
+template-read-held-member-type x86_64-linux 1 substituted with no replay
+template-read-held-member-type x86_64-windows 3 member: substituted with no replay
+template-read-held-member-type x86_64-windows 1 substituted with no replay
+template-read-held-member-type tms6747 3 member: substituted with no replay
+template-read-held-member-type tms6747 1 substituted with no replay
+template-subst-move-read x86_64-linux 3 member: substituted with no replay
+template-subst-move-read x86_64-linux 4 substituted with no replay
+template-subst-move-read x86_64-windows 3 member: substituted with no replay
+template-subst-move-read x86_64-windows 4 substituted with no replay
+template-subst-move-read tms6747 3 member: substituted with no replay
+template-subst-move-read tms6747 4 substituted with no replay
+template-subst-xvalue-arg x86_64-linux 4 member: substituted with no replay
+template-subst-xvalue-arg x86_64-linux 1 substituted with no replay
+template-subst-xvalue-arg x86_64-windows 4 member: substituted with no replay
+template-subst-xvalue-arg x86_64-windows 1 substituted with no replay
+template-subst-xvalue-arg tms6747 4 member: substituted with no replay
+template-subst-xvalue-arg tms6747 1 substituted with no replay
