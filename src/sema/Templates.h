@@ -519,7 +519,9 @@ public:
     std::string valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values, int lengths,
                            const Type *own = nullptr) const;
     bool foldUnder(syntax::NodeId id, const std::map<std::string, int> &params, const std::map<std::string, int> &consts,
-                   int depth, long long *out) const;
+                   int depth, long long *out, const Substituted *sized = nullptr) const;
+    std::string boundsUnder(syntax::NodeId body, const Specialization &sp, Substituted *s) const;     // a local's bound as written, folded
+    static std::string writtenBound(int k) { return "[" + std::to_string(k) + "]"; }     // its key in Substituted::bounds, no member's name
     std::string dependentCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                               std::size_t *chosen);                                // why it waits, or empty
     bool variadicTakes(std::size_t which, const std::vector<const Type *> &argTypes) const;

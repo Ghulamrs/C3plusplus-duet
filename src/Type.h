@@ -208,6 +208,14 @@ public:
     int boundParam() const {
         return kind_ == Kind::Array && length_ <= -2 ? static_cast<int>(-2 - length_) : -1;
     }
+    // A function read's local `int a[N + 1]`: the bound is its expression as written, by its place in Parser::localBounds_.
+    static const int boundWritten = 1 << 20;
+    int boundExpr() const { return boundParam() >= boundWritten ? boundParam() - boundWritten : -1; }
+    bool overWrittenBound() const {
+        for (const Type *t = unqualified(); t->isArray(); t = t->pointee()->unqualified())
+            if (t->boundExpr() >= 0) return true;
+        return false;
+    }
 
     // The expression a `Kind::DependentExpr` is `decltype` of, and whether it is spelled `Dt`.
     const DepExpr *dependentExpr() const { return kind_ == Kind::DependentExpr ? expr_ : nullptr; }

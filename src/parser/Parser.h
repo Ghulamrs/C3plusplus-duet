@@ -2028,6 +2028,7 @@ private:
     std::set<std::size_t> packCounted_;     // R3 3R-k: the name of each `sizeof...(name)` read, by token index
     std::set<std::uint32_t> packSized_;     // a read's `sizeof...(name)` nodes that counted the members of a read for the pack's length
     bool pendingPackSized_ = false;
+    std::vector<std::uint32_t> localBounds_;     // a read's local array bounds over the parameters, each its expression's node (Type::boundExpr)
     std::set<std::uint32_t> alignofs_;      // a read's dependent `alignof(T)` nodes: sizeofTypes_ holds T, the value its alignment
     bool pendingAlignof_ = false;
     std::set<std::size_t> packExpanded_;     // 3R-k: a pack's name read as expanded, `X<Ts...>`, `(Ts &&... ts)`, `f(Ns...)`

@@ -2465,6 +2465,7 @@ bool Parser::dependentType(const Type *t) const {
             t = t->returns();
             continue;
         }
+        if (t->isArray() && t->boundExpr() >= 0) return true;     // a bound over the parameters as written ([temp.dep.type]/8)
         if (t->isPointer() || t->isReference() || t->isArray()) { t = t->pointee(); continue; }
         // A read's function parameter pack, `Args &&... args`: read in its pattern as its pattern's type.
         if (patternBody_ && t->kind() == Kind::PackExpansion) { t = t->pointee(); continue; }

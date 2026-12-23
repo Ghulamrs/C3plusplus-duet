@@ -3139,7 +3139,10 @@ ExprPtr Parser::postfix() {
         n = notePostfix(std::move(n), step);
         step = beginPostfix(n);
         std::size_t pos = peek().pos;
-        if (dependentOperand(n->type()) && dependentPostfix(n->type(), step)) { n = zeroOf(dependentResult()); continue; }
+        // `q[i]` of a local whose bound alone waits for the arguments is its element, as written.
+        const Type *of = n->type() != nullptr ? n->type()->unqualified() : nullptr;
+        const bool element = peek().is("[") && of != nullptr && of->isArray() && of->boundExpr() >= 0 && !dependentType(of->pointee());
+        if (!element && dependentOperand(n->type()) && dependentPostfix(n->type(), step)) { n = zeroOf(dependentResult()); continue; }
         // A callee of dependent type: its arguments read, and a result of dependent type.
         if (peek().is("(") && dependentOperand(n->type(), false) && !n->type()->isFunction()) {
             at_++;
@@ -3237,6 +3240,7 @@ ExprPtr Parser::postfix() {
                                    std::move(args));
                 continue;
             }
+            if (element) n = decay(std::move(n));     // no dependent operand: a pointer to its element
             ExprPtr sum = arithmetic(BinOp::Add, std::move(n), std::move(index), pos);
             if (!sum->type()->isPointer())
                 src_.fail(pos, "subscript needs an array or a pointer");

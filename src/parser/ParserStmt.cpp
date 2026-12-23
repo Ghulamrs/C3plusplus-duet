@@ -579,7 +579,7 @@ Kept Parser::declarationBody() {
                 d.type = types_.arrayOf(d.type->pointee(),
                                         inferredLength(in, d.type->pointee(), d.pos));
             }
-        } else if (d.type->isArray() && d.type->length() < 0) {
+        } else if (d.type->isArray() && d.type->length() < 0 && !d.type->overWrittenBound()) {
             src_.fail(d.pos, "'" + d.name + "' has no length and no initialiser "
                              "to take one from");
         }

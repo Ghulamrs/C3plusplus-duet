@@ -2757,6 +2757,23 @@ const Type *Parser::arraySuffix(const Type *base, std::size_t pos) {
     while (!(peek().is("[") && peekAt(1).is("[")) && consume("[")) {
         if (consume("]")) { dims.push_back(-1); skipAttributes(); continue; }
         std::size_t dpos = peek().pos;
+        // A function read's scalar local `int a[N + 1];`: its only bound kept as written, the length substitution's.
+        bool local = patternBody_ && !readLayout_ && dims.empty() && tokens_[at_ - 2].kind == TokenKind::Ident && base->unqualified()->isScalar() &&
+                     !dependentType(base) && dependentAhead(false);
+        for (std::size_t b = at_ - 2; local && b > 0; b--) {     // a declaration's own name: in no `(`, no typedef, no static
+            const Token &x = tokens_[b];
+            if (x.is(";") || x.is("{") || x.is("}")) break;
+            local = !(x.is("typedef") || x.is("static") || x.is("extern") || x.is("(") || x.is(")") || x.is("="));
+        }
+        if (local) {
+            const syntax::NodeId node = syn(decay(conditional()));
+            expect("]");
+            if (!(peek().is(";") || peek().is(","))) throw SubstitutionFailure("an array whose bound depends on a template parameter");
+            localBounds_.push_back(node.v);
+            dims.push_back(Type::parameterBound(Type::boundWritten + static_cast<int>(localBounds_.size() - 1)));
+            skipAttributes();
+            continue;
+        }
         // **`T (&)[N]` while a signature is read for deduction**: a bare name that
         // is a pattern non-type parameter is a reference to it, as in `V<N>`, and
         // what deduceOne binds from the argument's length.
