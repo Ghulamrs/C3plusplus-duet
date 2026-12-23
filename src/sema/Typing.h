@@ -172,6 +172,18 @@ private:
     std::vector<std::string> labels_;        // beside literals_: a string literal's label, else empty
 };
 
+// **A constexpr member made from its read** (R6): its body typed under the binding, which Constexpr's MadeRun runs.
+struct ConstexprMade {
+    struct Built { TypedId entry; int offset; TypeId type; std::string ctor; TypeId signature; };     // `ctor`: a class's, "$bytes" its copy
+    TypedTree tree;
+    TypeId cls, returns;                    // its class, for a name of a member; what it returns
+    bool hasThis = false;
+    std::vector<syntax::NodeId> params;     // each parameter's `var`, in order
+    TypedId value;                          // the one return's operand; none for a constructor
+    std::vector<Built> members;             // a constructor's, in the order the class declares them
+    std::map<std::uint32_t, TypeId> temporaries;     // the constructor's type of each `T(...)`, by its typed node
+};
+
 // **The census of what the typed tree covers** (M2.15): every function the backends emit, split into those whose body the
 // grammar read - each with a syntax root, found by symbol - and those the compiler wrote, counted by kind.
 struct Census {

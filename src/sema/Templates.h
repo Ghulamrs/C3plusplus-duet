@@ -207,7 +207,6 @@ public:
     std::string defaultFailure_;     // 4c: the kernel's answer that the default does not substitute, in the replay's words
     mutable std::map<std::string, long> defaultReport_;
     void countAhead(const std::string &tag, bool constructor, bool made);     // constexpr-ahead, by whether its class was made; made: a member body
-    std::string constexprMade(const PendingBody &body, const std::string &symbol, long long *out) const;     // R5: empty = made, `out` its constant
     void aheadShaped(const Specialization &sp, const PendingBody &body);     // R5: a constexpr-ahead body typed as the batch types it
     std::string trialShape(const TemplateDecl &decl, bool defaulted) const;
     std::set<std::size_t> memberTemplateRead_;                         // a member template's body the read read, by `afterParams`
@@ -840,6 +839,7 @@ public:
     bool heldBody(const std::string &symbol) const;     // a class specialization's member body still held for its batch
     struct BuiltBy { std::string symbol; const Type *signature; bool zeroed; bool defaulted; };     // zeroed: `: m()` by an implicit constructor
     typedef std::vector<std::pair<std::string, BuiltBy> > Built;     // by memberBuilt_ keys
+    std::string constexprMade(const PendingBody &body, const std::string &symbol, const Built &built, ConstexprMade *out) const;     // R6: empty = made
     std::string membersBuilt(const PendingBody &body, const std::string &symbol, Built *out, std::vector<std::string> *guards,
                              const Substituted &s, std::vector<std::string> *pads = nullptr);     // what the read builds members by
     std::string basesBuilt(const std::string &tag, const Type *cls, const Type *read, const std::string &symbol, Built *out,

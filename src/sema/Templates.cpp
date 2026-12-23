@@ -8547,10 +8547,11 @@ bool Templates::madeMember(const PendingBody &body) {
     std::vector<std::string> guards, pads;     // pads: every base's and class member's destructor the replay's pads call
     bool cx = p_.constant_.constexprCtorSymbols_.count(sp.symbol) != 0;     // slice 3y: a constexpr member replays by name
     for (std::size_t t = body.start; t < p_.tokens_.size() && !p_.tokens_[t].is("(") && !cx; t++) cx = p_.tokens_[t].is("constexpr");
-    long long folded = 0;     // R5 (m8r5k8): a constexpr member's constant, folded on the typed tree under the binding
-    why = cx ? constexprMade(body, sp.symbol, &folded) : std::string();
-    if (why.empty()) why = wrapInherited(body) ? "a noexcept body wrapped by the calls of the bodies before it" : foldsHeld(sp.symbol);
+    ConstexprMade *const made = cx ? new ConstexprMade() : nullptr;
+    const std::shared_ptr<const ConstexprMade> constant(made);
+    why = wrapInherited(body) ? "a noexcept body wrapped by the calls of the bodies before it" : foldsHeld(sp.symbol);
     if (why.empty()) why = membersBuilt(body, sp.symbol, &built, &guards, s, &pads);
+    if (why.empty() && cx) why = constexprMade(body, sp.symbol, built, made);
     for (std::size_t q = 0; why.empty() && q < built.size(); q++) {
         p_.noteChosen(built[q].second.symbol);
         p_.keepMemberBuilt(built[q].first, Parser::MemberBuilt{ built[q].second.symbol, built[q].second.signature, built[q].second.defaulted, built[q].second.zeroed });
@@ -8564,12 +8565,18 @@ bool Templates::madeMember(const PendingBody &body) {
         replayCensus_[lambda ? "lambda: substituted with no replay" : local ? "local class: substituted with no replay" : memberTemplate ? "member template: substituted with no replay" : "member: substituted with no replay"]++;
         for (std::size_t q = pads.size(); q-- > 0;) p_.noteChosen(pads[q]);     // used where the replay's pads use them, the read's too
         if (!cx) return true;
-        ConstexprFn fn;     // what the definition's path keeps (ParserTopLevel's constexprBody), its value the fold's
-        fn.made = true;
-        fn.madeValue = folded;
-        fn.pos = p_.current_->functions.back().pos();
-        for (const Param &q : p_.current_->functions.back().params()) fn.slots.push_back(q.offset);
-        p_.constant_.constexprFns_[sp.symbol] = fn;
+        const Function &defined = p_.current_->functions.back();     // kept as the definition's path keeps it (ParserTopLevel)
+        std::vector<int> slots;
+        for (const Param &q : defined.params()) slots.push_back(q.offset);
+        if (p_.constant_.constexprCtorSymbols_.count(sp.symbol) != 0) {
+            ConstexprCtor ctor;
+            ctor.thisSlot = slots[0], ctor.slots.assign(slots.begin() + 1, slots.end()), ctor.made = constant;
+            p_.constant_.keepConstructor(sp.symbol, ctor);
+        } else {
+            ConstexprFn fn;
+            fn.made = constant, fn.slots = slots, fn.pos = defined.pos();
+            p_.constant_.constexprFns_[sp.symbol] = fn;
+        }
         return true;
     }
     if (memberTemplate) countWhy(MemberTemplate, "replayed: " + why);
@@ -8630,37 +8637,69 @@ bool Templates::madeConstant(const Bound &b, syntax::NodeId id, int depth, bool 
     return *out >= (*sized ? 0 : INT_MIN) && *out <= INT_MAX;
 }
 
-// R5 (m8r5k8): a constexpr member function whose one `return` the typed tree folds under the binding (constantOf), made from
-// its read; what folds to no constant, a constructor's steps, and a value no integer return holds replay, by name.
-std::string Templates::constexprMade(const PendingBody &body, const std::string &symbol, long long *out) const {
+// R6: a constexpr member's body as its read types it under the binding, kept in `out` for the evaluator (Constexpr's MadeRun): a
+// function's one return, a constructor's members as `built` builds them. Empty where it runs whole; else why the body replays.
+std::string Templates::constexprMade(const PendingBody &body, const std::string &symbol, const Built &built, ConstexprMade *out) const {
     const std::string no = "a constexpr member, whose constant the definition's path keeps: ";
-    if (p_.constant_.constexprCtorSymbols_.count(symbol) != 0) return no + "a constructor's steps";
-    const Type *r = body.which < p_.lookup_.functions_.size() ? p_.lookup_.functions_[body.which].returns : nullptr;
-    if (r == nullptr || p_.dependentType(r) || !r->unqualified()->isInteger()) return no + "a return type other than an integer";
-    const syntax::Tree &st = p_.syntaxTree_;
-    const std::map<std::size_t, syntax::NodeId>::const_iterator fn = readBody_.find(readOf(body));
     const std::map<std::string, Bound>::const_iterator b = bound_.find(symbol);
-    if (fn == readBody_.end() || b == bound_.end()) return no + "no bound read";
-    std::uint32_t n = st.node(fn->second).count;
-    while (n > 0 && st.node(st.child(fn->second, n - 1)).kind != syntax::Kind::Block) n--;
-    const syntax::NodeId block = n > 0 ? st.child(fn->second, n - 1) : syntax::NodeId();
-    if (!block.valid() || st.node(block).count != 1 || st.node(st.child(block, 0)).kind != syntax::Kind::Return ||
-        st.node(st.child(block, 0)).count != 1) return no + "a body other than one return of a value";
-    bool sized = false;
-    long long v = 0;
-    if (!madeConstant(b->second, st.child(st.child(block, 0), 0), 0, &sized, &v)) return no + "a return the typed tree folds to no constant";
-    const Type *t = r->unqualified();
-    const int size = t->size(p_.target_);
-    if (size >= 8 && !t->isBool() && !t->isSigned(p_.target_) && v < 0) return no + "an unsigned value past long long's";
-    if (t->isBool() || size >= 8) {
-        *out = t->isBool() ? (v != 0 ? 1 : 0) : v;
-        return std::string();
+    const Type *const cls = p_.lookup_.findTypedef(body.tag);
+    if (b == bound_.end() || cls == nullptr) return no + "no bound read";
+    const Signature &f = p_.lookup_.functions_[body.which];
+    const syntax::Tree &st = p_.syntaxTree_;
+    for (std::vector<syntax::NodeId> work(1, b->second.read); !work.empty(); ) {
+        const syntax::NodeId id = work.back();
+        work.pop_back();
+        if (st.node(id).kind == syntax::Kind::StringLit) return no + "a string";     // typed, it takes its label too soon
+        for (std::uint32_t c = 0; c < st.node(id).count; c++) work.push_back(st.child(id, c));
     }
-    const unsigned long long mask = (1ULL << (size * 8)) - 1;
-    unsigned long long u = static_cast<unsigned long long>(v) & mask;
-    if (t->isSigned(p_.target_) && (u >> (size * 8 - 1)) != 0) u |= ~mask;
-    *out = static_cast<long long>(u);
-    return std::string();
+    Typer typer(p_);
+    const TypedId fn = typer.typedUnder(b->second.read, symbol);
+    out->tree = typer.tree();
+    const TypedTree &t = out->tree;
+    const bool ctor = p_.constant_.constexprCtorSymbols_.count(symbol) != 0;
+    out->cls = TypeTable::id(cls), out->returns = TypeTable::id(f.returns);
+    out->hasThis = !f.isStaticMember;
+    std::map<std::string, TypedId> named;
+    TypedId block;
+    for (std::uint32_t q = 0; q < t.node(fn).count; q++) {
+        const TypedId part = t.child(fn, q);
+        const syntax::NodeId s = t.node(part).syntax;
+        const syntax::Kind k = st.node(s).kind;
+        if (k == syntax::Kind::Var) out->params.push_back(s);
+        else if (k == syntax::Kind::MemInit) named[st.text(s)] = part;
+        else if (k == syntax::Kind::Block) block = part;
+        else return no + "a part that is no parameter, member or block";
+    }
+    if (out->params.size() != f.params.size() || !block.valid()) return no + "a parameter with no name";
+    if (!ctor) {
+        const TypedId ret = t.node(block).count == 1 ? t.child(block, 0) : TypedId();
+        if (!ret.valid() || st.node(t.node(ret).syntax).kind != syntax::Kind::Return || t.node(ret).count != 1) return no + "a body other than one return of a value";
+        out->value = t.child(ret, 0);
+    } else if (t.node(block).count != 0 || !cls->bases().empty() || cls->hasVptr() || cls->kind() == Kind::Union || named.size() != cls->members().size()) {
+        return no + "a constructor's statement, base or member with no entry";
+    }
+    for (std::size_t q = 0; ctor && q < cls->members().size(); q++) {
+        const Member &m = cls->members()[q];
+        const std::map<std::string, TypedId>::const_iterator e = named.find(m.name);
+        if (e == named.end() || m.isBitField() || m.anonUnion != nullptr) return no + "a constructor's statement, base or member with no entry";
+        ConstexprMade::Built made = { e->second, m.offset, TypeTable::id(m.type), std::string(), TypeId() };
+        for (std::size_t k = 0; k < built.size(); k++) {
+            if (built[k].first.compare(0, symbol.size() + m.name.size() + 2, symbol + "|" + m.name + "|") != 0) continue;
+            if (built[k].second.zeroed || built[k].second.defaulted) return no + "a member built by an implicit or defaulted constructor";
+            made.ctor = built[k].second.symbol, made.signature = TypeTable::id(built[k].second.signature);
+        }
+        if (m.type->unqualified()->isStructOrUnion() && made.ctor.empty()) return no + "a class member no constructor builds";
+        out->members.push_back(made);
+    }
+    typer.loweringUnder(symbol);
+    for (std::uint32_t q = 1; q <= t.size(); q++) {
+        std::string made;
+        bool zeroed = false;
+        if (t.resolution(TypedId(q)).what != Resolution::Temporary) continue;
+        if (!typer.temporaryBuilt(t.node(TypedId(q)).syntax, made, out->temporaries[q], zeroed) || zeroed) return no + "a temporary zeroed first, or built by no constructor";
+    }
+    const std::string why = p_.constant_.madeRuns(*out);
+    return why.empty() ? why : no + why;
 }
 
 // The replay folds a const arithmetic local's initialiser, and a call there to a body still held makes that body at once

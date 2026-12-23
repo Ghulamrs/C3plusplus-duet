@@ -563,6 +563,7 @@ private:
     friend class sema::Classes;
     sema::Classes classes_;
     friend class sema::Constexpr;
+    friend class sema::MadeRun;
     sema::Constexpr constant_;
     friend class sema::Linkage;
     sema::Linkage linkage_;

@@ -20,6 +20,7 @@ namespace sema {
 
 class TypedTree;
 struct TypedId;
+class MadeRun;
 
 class Constexpr {
 public:
@@ -36,6 +37,10 @@ public:
     // Folds the arguments and pushes a frame; false when the call cannot fold.
     bool enterConstexprCall(const Call &c, const ConstexprFn **fn,
                             std::size_t pos) const;
+    const ConstexprFn *functionNamed(const std::string &symbol) const;     // made where a constant first needs it, or null
+    const ConstexprCtor *constructorNamed(const std::string &symbol) const;
+    void keepConstructor(const std::string &symbol, const ConstexprCtor &ctor);
+    std::string madeRuns(const ConstexprMade &made) const;     // empty where MadeRun can run it, else what it cannot
     const Expr *singleReturnValue(syntax::NodeId body, std::string *why) const;
     bool foldArgument(const Expr &a, ConstexprSlot *slot, std::size_t pos) const;
     bool foldObject(const Expr &e, ConstObject *out, std::size_t pos) const;
@@ -87,6 +92,8 @@ public:
     std::map<std::string, ConstObject> constObjects_;
 
 private:
+    friend class MadeRun;
+    void enterFrame(const std::vector<ConstexprSlot> &frame, std::size_t pos) const;
     void checkFold(syntax::NodeId s, bool ok, long long value, const Type *asked) const;
     Parser &p_;
     mutable std::vector<std::vector<ConstexprSlot> > constexprFrames_;

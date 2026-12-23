@@ -1,0 +1,3 @@
+x86_64-linux  clang folds the constexpr objects and discards the constructors of the local ones and the constant `mixed`, which cxx1 emits: it builds a local constexpr object at run time and lays a namespace-scope constant down; every other name agrees.
+x86_64-windows  the same: clang discards the constructors of `Three<short>` and its `Cell<short>`, and `mixed`.
+arm64-darwin  the same: clang discards the constructors of `Three<short>` and its `Cell<short>`, and `mixed`.

@@ -2009,9 +2009,7 @@ void Parser::topLevel(Program &program) {
         ctorSteps.thisSlot = ctorThis;
         for (const Param &p : paramSlots)
             if (p.offset != ctorThis) ctorSteps.slots.push_back(p.offset);
-        constant_.constexprCtors_[definedSymbol] = ctorSteps;
-        const std::size_t c1 = definedSymbol.find("C1E");
-        if (c1 != std::string::npos) constant_.constexprCtors_[std::string(definedSymbol).replace(c1, 3, "C2E")] = ctorSteps;
+        constant_.keepConstructor(definedSymbol, ctorSteps);
     }
     if (constexprBody) {
         // The body is the definition's block; one the parser wrapped for a throw(...) list or a function try block is no one return.

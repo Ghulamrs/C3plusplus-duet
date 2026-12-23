@@ -849,3 +849,12 @@ template-cast-array-storage tms6747 7 member: substituted with no replay
 template-subst-alignas-type-parameter x86_64-linux 6 member: substituted with no replay
 template-subst-alignas-type-parameter x86_64-windows 6 member: substituted with no replay
 template-subst-alignas-type-parameter tms6747 6 member: substituted with no replay
+constexpr-made-members x86_64-linux 35 member: substituted with no replay
+constexpr-made-members x86_64-windows 35 member: substituted with no replay
+constexpr-made-members tms6747 35 member: substituted with no replay
+constexpr-object-template x86_64-linux 9 member: substituted with no replay
+constexpr-object-template x86_64-windows 9 member: substituted with no replay
+constexpr-object-template tms6747 9 member: substituted with no replay
+template-subst-constexprahead x86_64-linux 8 member: substituted with no replay
+template-subst-constexprahead x86_64-windows 8 member: substituted with no replay
+template-subst-constexprahead tms6747 8 member: substituted with no replay

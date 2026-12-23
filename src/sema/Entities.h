@@ -492,6 +492,8 @@ struct Init {
     std::size_t pos = 0;
 };
 
+struct ConstexprMade;     // Typing.h's: a constexpr member's body made from its read
+
 // **A `constexpr` function, kept so that fold() can run it.** [dcl.constexpr] in
 // C++11 lets the body be one return statement, which makes evaluating a call an
 // expression fold. The function is still compiled and callable at run time.
@@ -499,8 +501,7 @@ struct ConstexprFn {
     const Expr *value = nullptr;   // owned by the Function in the Program
     std::vector<int> slots;        // parameter frame slots, in order
     std::size_t pos = 0;
-    bool made = false;             // R5 (m8r5k8): made from its read, `value` null - the return's constant, folded on the typed tree
-    long long madeValue = 0;
+    std::shared_ptr<const ConstexprMade> made;     // R6: made from its read, `value` null
 };
 
 // **A constant object of literal class type** - [basic.types]/10, [expr.const]/2: its scalar
@@ -515,7 +516,12 @@ struct Effect {
     Effect(ExprPtr e = ExprPtr(), int g = 0) : expr(std::move(e)), guard(g), loop(-1), count(0), when(-1), above(0) {}
 };
 // A `constexpr` constructor, kept as its steps in order (a null one a statement no constant takes): this slot, then the parameters'.
-struct ConstexprCtor { std::vector<const Expr *> steps; std::vector<int> slots; int thisSlot = 0; };
+struct ConstexprCtor {
+    std::vector<const Expr *> steps;
+    std::vector<int> slots;
+    int thisSlot = 0;
+    std::shared_ptr<const ConstexprMade> made;     // as ConstexprFn's, `steps` empty
+};
 
 // One frame per call being folded, holding what each parameter slot is worth:
 // an integer, or a double when the parameter's type is floating (A11).
