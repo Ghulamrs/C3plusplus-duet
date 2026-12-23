@@ -7663,6 +7663,17 @@ const Type *Templates::keptValue(syntax::NodeId e, const Bound &b) const {
     return t != nullptr && (t->isScalar() || t->isVoid()) ? t->unqualified() : nullptr;
 }
 
+bool Templates::ofLocalClass(const std::string &symbol) const {
+    for (const Signature &f : p_.lookup_.functions_)
+        if (f.symbol == symbol && p_.localClassOwner_.count(f.owner) != 0) return true;
+    return false;
+}
+
+Templates::MadeReturns::MadeReturns(Templates *t, const std::string &symbol) : of(t), was(t->madeReturns_) {
+    for (const Signature &f : t->p_.lookup_.functions_)
+        if (f.symbol == symbol && f.returns != nullptr && !t->p_.dependentType(f.returns)) t->madeReturns_ = f.returns;
+}
+
 // `arg` is an argument of a bound call whose callee takes it by reference, so the replay copies it into no slot.
 bool Templates::boundByReference(syntax::NodeId arg, const Bound &b) const {
     const syntax::Tree &st = p_.syntaxTree_;
@@ -8149,6 +8160,7 @@ void Templates::memberFrame(const PendingBody &body, const Substituted &given, c
     if (wrapInherited(body)) { frameCensus_["member: replayed: a noexcept body wrapped by the calls of the bodies before it"]++; return; }
     int raised = 0;
     std::vector<int> laid;
+    const MadeReturns returns(this, symbol);
     const bool throws = b != bound_.end() && b->second.throws;     // m8r5e11: laid alone first, for its pads, then with the wrap's slot
     if (throws && layFrame(read, std::vector<FrameEvent>(), s, replayed.front().kind == 'z' ? replayed.front().align : 0, &raised, &laid,
                            &b->second).empty() && throwsWrapped(b->second, readOf(body), (stops.empty() ? guards.size() : owed) != 0))
@@ -8402,9 +8414,7 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
     const bool guarded = guards != nullptr && !guards->empty();
     std::vector<FrameEvent> frame = guarded ? guardedFrame(readFrames_[readAt(sp)], guards->size()) : readFrames_[readAt(sp)];
     const std::map<std::string, Bound>::const_iterator b = bound_.find(sp.symbol);
-    struct ReturnsBack { const Type **at, *was; ~ReturnsBack() { *at = was; } } returnsBack = { &madeReturns_, madeReturns_ };
-    for (const Signature &f : p_.lookup_.functions_)
-        if (f.symbol == sp.symbol && f.returns != nullptr && !p_.dependentType(f.returns)) madeReturns_ = f.returns;
+    const MadeReturns returns(this, sp.symbol);
     *why = layFrame(frame, std::vector<FrameEvent>(), s, startAlign, &raised, &laid, b != bound_.end() ? &b->second : nullptr);
     if (!why->empty()) return *why = "the frame: " + *why, false;
     // m8r5e11: [except.spec]/9's wrap, as wrapUp lays it where the body has no pads - its pointer slot, then the frame laid again
@@ -9307,11 +9317,12 @@ void Templates::instantiatePending() {
                     p_.usesSeen_ = seenOuter;
                     p_.frameLog_ = logBack.was;
                     if (bound != bound_.end() && checkBodies_)
-                        constantsHeld(sp.symbol, p_.definedBodies_.size() == rootsHad + 1 ? p_.definedBodies_.back() : syntax::NodeId(), readAt(sp));
+                        constantsHeld(sp.symbol, p_.definedBodies_.size() - rootsHad == p_.current_->functions.size() - fnsHad ? p_.definedBodies_.back() : syntax::NodeId(), readAt(sp));
                     if (bound != bound_.end()) {
                         const Parser::MadeBuilding building(p_);
                         int raised = 0;
                         std::vector<int> laid;
+                        const MadeReturns returns(this, sp.symbol);
                         std::string apart = layFrame(readFrames_[readAt(sp)], replayed, bound->second.s, startAlign, &raised, &laid, &bound->second);
                         const std::map<std::string, int>::const_iterator has = p_.frameAligns_.find(sp.symbol);
                         const int alignHas = has != p_.frameAligns_.end() ? has->second : 0;
@@ -9329,14 +9340,16 @@ void Templates::instantiatePending() {
                             const std::string shell = shellApart(own.back(), made[at]);
                             shellCensus_[shell.empty() ? "equal" : "differ: " + shell]++;
                             std::string side = !shell.empty() ? "its shell" : !fromRead.empty() ? "replayed: " + fromRead : madeApart(own.back(), made[at]);
-                            if (side.empty() && (at != fnsHad || made.size() != fnsHad + 1)) side = "the functions it pushed";
+                            std::size_t pushed = fnsHad;     // past its lambdas' and local classes' own
+                            while (pushed < at && ofLocalClass(made[pushed].symbol())) pushed++;
+                            if (side.empty() && (at != pushed || made.size() != at + 1)) side = "the functions it pushed";
                             if (side.empty() && (specializations_.size() - (reseated_ - reseatsHad) != specsHad || p_.lookup_.functions_.size() != declsHad))
                                 side = "a declaration or specialization it made";
                             for (std::size_t q = 0; side.empty() && q < p_.lookup_.functions_.size(); q++)
                                 if (p_.lookup_.functions_[q].symbol == sp.symbol && !p_.lookup_.functions_[q].defined) side = "a declaration left undefined";
                             if (side.empty() && !p_.discardableInline_.count(sp.symbol)) side = "its inline definition kept";
                             if (side.empty() && p_.constant_.constexprFns_.count(sp.symbol)) side = "a constexpr function";
-                            if (side.empty() && (p_.definedBodies_.size() != rootsHad + 1 || p_.syntaxFunctions_.find(p_.definedBodies_.back().v) == p_.syntaxFunctions_.end() ||
+                            if (side.empty() && (p_.definedBodies_.size() - rootsHad != made.size() - fnsHad || p_.syntaxFunctions_.find(p_.definedBodies_.back().v) == p_.syntaxFunctions_.end() ||
                                                p_.syntaxFunctions_.find(p_.definedBodies_.back().v)->second != sp.symbol)) side = "its body's root";
                             if (side.empty()) usesApart(sp.symbol, seen, placeAt(sp.start), "");
                             madeCensus_[side.empty() ? "equal" : "differ: " + side]++;
