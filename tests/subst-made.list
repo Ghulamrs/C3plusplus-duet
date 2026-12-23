@@ -951,3 +951,6 @@ user-defined-literal tms6747 5 substituted with no replay
 template-subst-pack-beside-values x86_64-linux 3 substituted with no replay
 template-subst-pack-beside-values x86_64-windows 3 substituted with no replay
 template-subst-pack-beside-values tms6747 3 substituted with no replay
+nontype-pack-expansion x86_64-linux 4 member template: substituted with no replay
+nontype-pack-expansion x86_64-windows 4 member template: substituted with no replay
+nontype-pack-expansion tms6747 4 member template: substituted with no replay

@@ -917,7 +917,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     made.read = read->second;
     for (std::size_t q = 0; q < b.types.size(); q++) {
         if (q < sp.params.size() && sp.params[q].type != nullptr && sp.params[q].isPack && at != sp.start && q < sp.packs.size())
-            made.s.packs.resize(sp.params.size()), made.s.packs[q] = sp.packs[q];     // `List<Ns...>`: the id's expansion, its values
+            made.s.packs.resize(sp.params.size()), made.s.packs[q] = sp.packs[q], made.s.lengthValues = static_cast<int>(q);     // `List<Ns...>`: its values
         if (q < sp.params.size() && sp.params[q].type != nullptr) continue;
         if (q < sp.params.size() && sp.params[q].isTemplate) { made.s.templates[static_cast<int>(q)] = p_.findTemplate(sp.binding[q]->templateName())->first; continue; }
         if (q < sp.params.size() && sp.params[q].isPack) {
@@ -985,7 +985,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     if (!inPlace.empty()) return *why = "replayed: " + inPlace, false;
     const std::string ranged = rangesMade(read->second, made.s, &made);
     if (!ranged.empty()) return *why = "replayed: " + ranged, false;
-    const std::string value = valueShape(read->second, sp, &made.values);
+    const std::string value = valueShape(read->second, sp, &made.values, made.s.lengthValues);
     if (!value.empty()) return *why = "replayed: " + value, false;
     std::set<long long> labels;     // R6: `case N:`, `case sizeof(T):` - the label's value under the binding, as the replay folds it
     for (std::vector<syntax::NodeId> work(cases.empty() ? 0 : 1, read->second); !work.empty(); ) {
@@ -1121,14 +1121,13 @@ bool Templates::foldsAsValue(const Type *t) const {
 
 // Slice 2f (M8rev L2): a value-dependent name in the read is worth what the replay folds it to - a non-type parameter of type
 // int its argument, a const int local made from one its initialiser under them; any other mark replays by name.
-std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values,
+std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values, int lengths,
                                   const Type *own) const {
     const syntax::Tree &st = p_.syntaxTree_;
     std::map<std::string, int> params;
     std::map<std::string, const std::vector<long long> *> packs;     // a value pack read for its length: each member's value
-    const bool lengths = !sp.isClass && readAt(sp) != sp.start;
     for (std::size_t q = 0; q < sp.params.size() && q < sp.values.size(); q++)
-        if (sp.params[q].type != nullptr && sp.params[q].isPack && lengths && q < sp.packs.size()) packs[sp.params[q].name] = &sp.packs[q].values;
+        if (sp.params[q].type != nullptr && sp.params[q].isPack && static_cast<int>(q) == lengths && q < sp.packs.size()) packs[sp.params[q].name] = &sp.packs[q].values;
         else if (sp.params[q].type != nullptr) params[sp.params[q].name] = static_cast<int>(sp.values[q]);
     if (params.empty() && packs.empty() && own == nullptr) return std::string();
     std::map<std::string, int> consts;        // a const local's initialiser, by its node
@@ -7601,8 +7600,8 @@ std::size_t Templates::readAt(const Specialization &sp) const {
 }
 
 // A pack a read for one length writes out: of types, or of values of a fixed integer type (valueShape folds each member's).
-bool Templates::lengthRead(const TemplateParam &p) const {
-    return !p.isTemplate && (p.type == nullptr || (p.typeOf < 0 && foldsAsValue(p.type)));
+bool Templates::lengthRead(const TemplateParam &p) {
+    return !p.isTemplate && (p.type == nullptr || (p.typeOf < 0 && p.type->unqualified()->isInteger() && !p.type->unqualified()->isEnumeration()));
 }
 
 // The member templates registered under `tag` and defined in its class.
@@ -7625,6 +7624,7 @@ void Templates::readMemberTemplatesOf(const std::string &tag) {
         for (std::size_t n = 0; (substitute_ || checkBodies_) && pack < mine[t].params.size() && n < ownPackLengths; n++) {
             Packs members(mine[t].params.size());
             for (std::size_t m = 0; m < n; m++) members[pack].push_back(p_.types_.packMember(static_cast<int>(pack), m));
+            if (mine[t].params[pack].type != nullptr) members[pack].values.assign(n, 0);
             std::vector<std::vector<syntax::NodeId> > hadRead;
             std::vector<long> hadTally;
             std::vector<std::map<std::string, int> > hadUnread;
@@ -7657,6 +7657,7 @@ void Templates::readMemberTemplates(const std::string &readTag, std::size_t oute
         for (std::size_t n = 0; keep && pack < mt.params.size() && n < ownPackLengths; n++) {
             Packs members(mt.params.size());
             for (std::size_t m = 0; m < n; m++) members[pack].push_back(p_.types_.packMember(static_cast<int>(outer + pack), m));
+            if (mt.params[pack].type != nullptr) members[pack].values.assign(n, 0);
             std::vector<std::vector<syntax::NodeId> > hadRead;
             std::vector<long> hadTally;
             std::vector<std::map<std::string, int> > hadUnread;
@@ -7681,7 +7682,7 @@ std::size_t Templates::ownPack(const TemplateDecl &mt) {
     std::size_t pack = mt.params.size();
     for (std::size_t i = 0; i < mt.params.size(); i++)
         if (mt.params[i].isPack) {
-            if (pack != mt.params.size() || mt.params[i].type != nullptr || mt.params[i].isTemplate) return mt.params.size();
+            if (pack != mt.params.size() || !lengthRead(mt.params[i])) return mt.params.size();
             pack = i;
         }
     return pack;
@@ -13033,7 +13034,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     needing_ = outerNeeding;
     made->read = read->second;
     made->s = s;
-    const std::string value = valueDependent ? valueShape(read->second, cls, &made->values, s.to.empty() ? nullptr : s.to.back()) : std::string();
+    const std::string value = valueDependent ? valueShape(read->second, cls, &made->values, s.lengthValues, s.to.empty() ? nullptr : s.to.back()) : std::string();
     if (!value.empty()) return "replayed: " + value;
     std::vector<syntax::NodeId> requests;
     readReturns_ = data ? nullptr : p_.lookup_.functions_[body.which].returns;
@@ -13541,6 +13542,15 @@ std::string Templates::madeMemberTemplate(const TemplateDecl &mt, const Owed &w,
     for (std::size_t i = 0; i < mt.params.size() && !mt.params[i].isPack; i++)                               // class's, as valueShape folds them
         owner.params.push_back(mt.params[i]), owner.binding.push_back(i < w.binding.size() ? w.binding[i] : nullptr),
         owner.values.push_back(i < w.values.size() ? w.values[i] : 0);
+    const bool valuePack = pack < mt.params.size() && mt.params[pack].type != nullptr;     // read for its length: each member's value
+    if (valuePack && owner.params.size() == mt.classParams.size() + pack) {
+        owner.packs.resize(owner.params.size());
+        owner.params.push_back(mt.params[pack]), owner.binding.push_back(nullptr), owner.values.push_back(0);
+        owner.packs.push_back(PackMembers(w.args[pack].pack)), owner.packs.back().values = w.args[pack].packValues;
+        for (const long long v : w.args[pack].packValues) if (v < INT_MIN || v > INT_MAX) return "replayed: an own pack";
+    } else if (valuePack) {
+        return "replayed: an own pack";
+    }
     Substituted s = c != coveredClass_.end() ? c->second : Substituted();
     if (s.values.size() > mt.classParams.size()) return "replayed: class values past its parameters";
     s.values.resize(mt.classParams.size() + w.values.size(), 0);
@@ -13550,6 +13560,10 @@ std::string Templates::madeMemberTemplate(const TemplateDecl &mt, const Owed &w,
     if (readKey != mt.afterParams) s.readShift = readKey - mt.afterParams;
     for (std::size_t i = 0; i < mt.params.size(); i++) {
         const std::size_t end = !s.from.empty() && s.from.back()->isStructOrUnion() ? s.from.size() - 1 : s.from.size();     // madeIn's last
+        if (i == pack && valuePack) {
+            s.packs[mt.classParams.size() + i] = owner.packs.back(), s.lengthValues = static_cast<int>(mt.classParams.size() + i);
+            continue;
+        }
         if (i == pack) {
             for (std::size_t m = 0; m < length; m++) {
                 if (w.args[i].pack[m] == nullptr || p_.dependentType(w.args[i].pack[m])) return "replayed: an own parameter unbound";
