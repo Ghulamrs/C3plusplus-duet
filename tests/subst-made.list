@@ -672,3 +672,9 @@ template-subst-memberenum tms6747 4 member: substituted with no replay
 template-subst-folded-static-constants x86_64-linux 3 substituted with no replay
 template-subst-folded-static-constants x86_64-windows 3 substituted with no replay
 template-subst-folded-static-constants tms6747 3 substituted with no replay
+template-subst-own-vptr-over-base x86_64-linux 1 class: made from the read with no replay
+template-subst-own-vptr-over-base x86_64-windows 1 class: made from the read with no replay
+template-subst-own-vptr-over-base tms6747 1 class: made from the read with no replay
+template-subst-own-vptr-over-base x86_64-linux 2 member: substituted with no replay
+template-subst-own-vptr-over-base x86_64-windows 2 member: substituted with no replay
+template-subst-own-vptr-over-base tms6747 2 member: substituted with no replay

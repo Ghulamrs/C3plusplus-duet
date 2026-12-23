@@ -11034,6 +11034,8 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         std::vector<TemplateArg> args;
         if (real != nullptr && (real->kind() != Kind::Struct || !real->isComplete() || real->polymorphic() || real->hasVirtualBase() || real->isFinal()))
             return "replayed: a base over its parameters: a polymorphic, final, incomplete or union class, or one of a virtual base";
+        if (read->polymorphic() && (real == nullptr || !real->members().empty()))     // its own vptr leads and the base follows it
+            return "replayed: a base over its parameters that holds data, in a class with a vptr of its own";
         if (real != nullptr) s->from.push_back(u), s->to.push_back(real);
         else if (wanted != nullptr && earlyArgs(*s, u, read, &name, &args, false, wanted, true, true))
             wanted->insert(wanted->begin() + static_cast<std::ptrdiff_t>(baseIds++), u);
