@@ -1,0 +1,4 @@
+before 3, in 4, after
+before 4, in 6, after
+one, local 4, two 7, three
+one, local 4, two 8, three

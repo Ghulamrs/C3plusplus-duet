@@ -10590,6 +10590,29 @@ std::string Templates::localClassesMade(syntax::NodeId body, const std::string &
     return std::string();
 }
 
+// The strings of a made body with lambdas or a local class in it, labelled in the order their text gives, as its replay labels them.
+void Templates::stringsLaid(const std::string &symbol) {
+    const std::map<std::string, Bound>::const_iterator outer = bound_.find(symbol);
+    if (outer == bound_.end() || outer->second.closures.empty() || !stringsLaid_.insert(symbol).second) return;
+    std::map<int, std::pair<std::string, std::string> > inText;
+    for (std::vector<std::string> bodies(1, symbol); !bodies.empty(); ) {
+        const std::string of = bodies.back();
+        bodies.pop_back();
+        const std::map<std::string, Bound>::const_iterator b = bound_.find(of);
+        if (b == bound_.end()) continue;
+        for (const PendingBody &c : b->second.closures) bodies.push_back(p_.lookup_.functions_[c.which].symbol);
+        for (std::vector<syntax::NodeId> work(1, b->second.read); !work.empty(); ) {
+            const syntax::NodeId id = work.back();
+            work.pop_back();
+            for (std::uint32_t c = 0; c < p_.syntaxTree_.node(id).count; c++) work.push_back(p_.syntaxTree_.child(id, c));
+            const auto str = p_.stringLiterals_.find(id.v);
+            if (str != p_.stringLiterals_.end() && p_.patternLiterals_.count(str->second.first) != 0)
+                inText[std::stoi(str->second.first.substr(str->second.first.rfind('.') + 1))] = std::make_pair(str->second.first, of);
+        }
+    }
+    for (const std::pair<const int, std::pair<std::string, std::string> > &s : inText) p_.madeString(s.second.first, s.second.second);
+}
+
 const Type *Templates::signatureUnder(const Substituted &s, const Signature &f) {
     return substitute(s, p_.types_.functionType(f.returns, f.params, f.variadic)).type;
 }

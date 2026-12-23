@@ -768,3 +768,15 @@ local-class-outer-statics x86_64-windows 1 local class: substituted with no repl
 local-class-outer-statics x86_64-windows 2 member: substituted with no replay
 local-class-outer-statics tms6747 1 local class: substituted with no replay
 local-class-outer-statics tms6747 2 member: substituted with no replay
+template-lambda-strings x86_64-linux 4 lambda: substituted with no replay
+template-lambda-strings x86_64-linux 2 local class: substituted with no replay
+template-lambda-strings x86_64-linux 2 member: substituted with no replay
+template-lambda-strings x86_64-linux 2 substituted with no replay
+template-lambda-strings x86_64-windows 4 lambda: substituted with no replay
+template-lambda-strings x86_64-windows 2 local class: substituted with no replay
+template-lambda-strings x86_64-windows 2 member: substituted with no replay
+template-lambda-strings x86_64-windows 2 substituted with no replay
+template-lambda-strings tms6747 4 lambda: substituted with no replay
+template-lambda-strings tms6747 2 local class: substituted with no replay
+template-lambda-strings tms6747 2 member: substituted with no replay
+template-lambda-strings tms6747 2 substituted with no replay

@@ -115,6 +115,11 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
         CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo $f -templates=subst -S tests/cases/$p.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/$p.$how"
     done; done
     probe() { grep -qxF -- "$3" "$OUT/$1.$2" || { echo "FAIL $1 ($2): no \"$3\""; bad=$((bad + 1)); }; }      # <case> <how> <line>
+    # A made body's strings and its lambdas' keep the text's order, and so their labels.
+    for a in x86_64-linux x86_64-windows tms6747; do
+        for m in "" -templates=subst; do $CXX1 -nologo -arch $a $m -S tests/cases/template-lambda-strings.cpp -o "$OUT/strings$m.s" > /dev/null 2>&1; done
+        cmp -s "$OUT/strings.s" "$OUT/strings-templates=subst.s" || { echo "FAIL template-lambda-strings ($a): its strings in another order under substitution"; bad=$((bad + 1)); }
+    done
     # template-subst and template-subst-refused, decision ii's two: every body M8.2's, none by reason, the stand-in taking none.
     for p in template-subst template-subst-refused; do for how in plain check g; do
         grep -q '^template-census: .* by-substitution=0$' "$OUT/$p.$how" || { echo "FAIL $p ($how): the stand-in substituted"; bad=$((bad + 1)); }

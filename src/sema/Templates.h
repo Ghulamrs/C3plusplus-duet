@@ -320,6 +320,8 @@ public:
     bool listedExactly(const Type *cls, const std::vector<const Type *> &argTypes) const;
     bool readAggregate(syntax::NodeId call, const Type *cls, const Type *made);
     void localEnumsMade(syntax::NodeId body, const std::string &owner, Substituted *s);
+    void stringsLaid(const std::string &symbol);
+    std::set<std::string> stringsLaid_;
     const Type *signatureUnder(const Substituted &s, const Signature &f);
     void localFunctionsMade(const std::vector<std::pair<PendingBody, Signature> > &read, const std::string &tag, const Substituted &s, std::vector<PendingBody> *bodies);
     std::string localClassesMade(syntax::NodeId body, const std::string &owner, const std::vector<FrameEvent> &steps, Substituted *s,

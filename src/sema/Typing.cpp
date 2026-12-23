@@ -289,8 +289,10 @@ void Typer::record(syntax::NodeId id, TypedId t) {
     if (lit != p_.literalTokens_.end()) {
         const Token &token = lit->second.token;
         const auto str = p_.stringLiterals_.find(id.v);
+        const std::string &body = binding_.empty() ? lowered_ : binding_;
         const bool made = str != p_.stringLiterals_.end() && p_.patternLiterals_.count(str->second.first) != 0;     // a pattern's, in a made body
-        tree_.setLiteral(t, token, str == p_.stringLiterals_.end() ? std::string() : made ? p_.madeString(str->second.first, binding_.empty() ? lowered_ : binding_) : str->second.first);
+        if (made) p_.tmpl_.stringsLaid(body);
+        tree_.setLiteral(t, token, str == p_.stringLiterals_.end() ? std::string() : made ? p_.madeString(str->second.first, body) : str->second.first);
         // An integer or character literal's value is a fact of the token; a floating one is its token's dvalue.
         if (token.kind == TokenKind::Num && !token.isFloat && tree_.node(t).type != nullptr)
             tree_.setFolded(t, token.value, TypeTable::id(tree_.node(t).type));
