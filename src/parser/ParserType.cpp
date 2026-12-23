@@ -2178,9 +2178,9 @@ ExprPtr Parser::enumeratorThroughEnum() {
         src_.fail(peekAt(took + 1).pos, "'" + name + "' is not an enumerator of '" +
                                         found->enumTag() + "'");
     at_ += took + 2;
-    ExprPtr n(new Num(lookup_.enums_[it->second].value));
-    n->setType(found);
-    return resolve(std::move(n), resolvedAs(Resolved::Enumerator, found, std::string(), -1, lookup_.enums_[it->second].value));
+    EnumConst e = lookup_.enums_[it->second];
+    e.type = found;
+    return enumeratorValue(e);
 }
 
 // [dcl.attr.grammar]: any number of `[[...]]` - C++11's two are read and change nothing, `deprecated`

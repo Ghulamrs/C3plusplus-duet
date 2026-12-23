@@ -1195,7 +1195,8 @@ ExprPtr Parser::primary(Program *program) {
     }
     const bool written = tokens_[start].is("typename");
     r = note(std::move(r), syntax::Kind::Name, name, pos);
-    markReadName(syn(r), r ? r->type() : nullptr, written, scoped, valueDependentName(name));
+    const bool valueDependent = r && r->resolved() != 0 && resolvedTable_[r->resolved()].valueDependent;     // `Box::Size`, `Kind::Big`
+    markReadName(syn(r), r ? r->type() : nullptr, written, scoped, valueDependent || valueDependentName(name));
     if (patternBody_ && dependentScopeEnd_ == at_ && pendingScoped_.first != nullptr && syn(r).valid()) scopedStatics_[syn(r).v] = pendingScoped_;
     const auto waited = patternBody_ && k < tokens_.size() && tokens_[k].is("(") ? waitedScope_.find(k - 1) : waitedScope_.end();
     if (waited != waitedScope_.end() && syn(r).valid()) scopedCallees_[syn(r).v] = waited->second;     // the postfix call's callee
@@ -2831,7 +2832,9 @@ ExprPtr Parser::enumeratorValue(const EnumConst &e) {
     const Type *t = e.type != nullptr ? e.type : types_.intType();
     ExprPtr n(new Num(e.value));
     n->setType(t);
-    return resolve(std::move(n), resolvedAs(Resolved::Enumerator, t, std::string(), -1, e.value));
+    Resolved r = resolvedAs(Resolved::Enumerator, t, std::string(), -1, e.value);
+    r.valueDependent = e.valueDependent;
+    return resolve(std::move(n), r);
 }
 
 // `*this` in the member function being read, of the class `this` points at - its const included.

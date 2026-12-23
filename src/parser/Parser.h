@@ -628,6 +628,7 @@ private:
         bool indirect = false;                           // a call's: through a value - a pointer or a vtable slot
         int vslot = -1;                                  // a virtual call's: the vtable slot it reads, -1 for none
         std::string name;                                // a global's or a function's lookup name, which its Var is named by
+        bool valueDependent = false;                     // an enumerator's in a template's read: its value made from a parameter
     };
     std::vector<Resolved> resolvedTable_;
     std::unordered_map<std::uint32_t, Resolved> resolutions_;
