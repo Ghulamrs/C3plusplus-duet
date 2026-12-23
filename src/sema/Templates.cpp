@@ -5234,6 +5234,12 @@ const Type *Templates::sizedUnder(const Substituted &s, syntax::NodeId id) const
     return m == nullptr || p_.dependentType(m) || !m->isComplete() || m->isFunction() || m->isVoid() ? nullptr : m;
 }
 
+// What sizedUnder's type measures at the node: its size, or its alignment for a read's `alignof(T)`.
+long long Templates::measuredUnder(const Substituted &s, syntax::NodeId id) const {
+    const Type *m = sizedUnder(s, id);
+    return p_.alignofs_.count(id.v) != 0 ? m->align(p_.target_) : m->size(p_.target_);
+}
+
 std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std::map<std::uint32_t, std::size_t> *calls,
                                   std::map<std::uint32_t, const Type *> *members, std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns,
                                   std::vector<syntax::NodeId> *requests, std::map<std::uint32_t, Deleted> *deletes,
@@ -5931,7 +5937,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     for (std::uint32_t c = 0; c < p_.syntaxTree_.node(o).count; c++) in.push_back(p_.syntaxTree_.child(o, c));
                 }
                 if (p_.packSized_.count(id.v) != 0 && p_.keywordValues_.count(id.v) != 0) continue;     // `sizeof...(Args)`, counted by its length's read
-                if (t.compare(0, 6, "sizeof") != 0 || t.compare(0, 9, "sizeof...") == 0 || evaluated)
+                if ((t.compare(0, 6, "sizeof") != 0 && p_.alignofs_.count(id.v) == 0) || t.compare(0, 9, "sizeof...") == 0 || evaluated)
                     return std::string("a 'sizeof' in the body") + literalShape(id) + (evaluated ? ", over a call, `new` or lambda" : "");
                 if (p_.sizeofTypes_.count(id.v) == 0 && p_.keywordValues_.count(id.v) != 0) continue;
                 if (sizedUnder(s, id) == nullptr)
@@ -8554,7 +8560,7 @@ long long Templates::constantOf(const Bound *b, syntax::NodeId id, bool *has) co
     const Parser &p = p_;
     *has = true;
     if (b != nullptr && b->values.count(id.v) != 0) return static_cast<long long>(b->values.at(id.v)) - 2147483648LL;
-    if (b != nullptr && sizedUnder(b->s, id) != nullptr) return sizedUnder(b->s, id)->size(p.target_);     // R5-l: Typer::record's fold
+    if (b != nullptr && sizedUnder(b->s, id) != nullptr) return measuredUnder(b->s, id);     // R5-l: Typer::record's fold
     const auto vc = b != nullptr && p.syntaxTree_.node(id).count == 0 ? p.castTypes_.find(id.v) : p.castTypes_.end();
     if (vc != p.castTypes_.end() && vc->second != nullptr && valueInitScalar(id, substitute(b->s, vc->second, Keyed).type) != nullptr) return 0;     // R5-b: `T()`
     const auto k = p.keywordValues_.find(id.v);
@@ -12036,7 +12042,7 @@ bool Templates::staticFolded(syntax::NodeId init, const Type *owner, const Subst
         const std::unordered_map<std::uint32_t, const Type *>::const_iterator z = p_.sizeofTypes_.find(id.v);
         const Type *sized = z != p_.sizeofTypes_.end() ? substitute(s, z->second).type : nullptr;
         if (sized != nullptr && !p_.dependentType(sized) && sized->isComplete()) {     // `sizeof(T)` at T's size under `s`
-            under.values[id.v] = static_cast<std::size_t>(sized->size(p_.target_) + 2147483648LL);
+            under.values[id.v] = static_cast<std::size_t>((p_.alignofs_.count(id.v) != 0 ? sized->align(p_.target_) : sized->size(p_.target_)) + 2147483648LL);
             continue;
         }
         std::unordered_map<std::string, std::size_t>::const_iterator en =

@@ -3520,7 +3520,8 @@ ExprPtr Parser::noteKeywordForm(syntax::Kind kind, KeywordForm f) {
             keywordValues_[f.e->syntax().v] = std::make_pair(folded->value(), folded->type());
     if (kind == syntax::Kind::Sizeof && pendingSizeof_ != nullptr) sizeofTypes_[f.e->syntax().v] = pendingSizeof_;
     if (kind == syntax::Kind::Sizeof && pendingPackSized_) packSized_.insert(f.e->syntax().v);
-    if (kind == syntax::Kind::Sizeof) pendingSizeof_ = nullptr, pendingPackSized_ = false;
+    if (kind == syntax::Kind::Sizeof && pendingSizeof_ != nullptr && pendingAlignof_) alignofs_.insert(f.e->syntax().v);
+    if (kind == syntax::Kind::Sizeof) pendingSizeof_ = nullptr, pendingPackSized_ = pendingAlignof_ = false;
     if (kind == syntax::Kind::Cast) noteTemporarySlot(f.e.get());    // `static_cast<T>(v)` through T's converting constructor
     // A named cast to a scalar or a class is the conversion it names; one to a reference is a glvalue, left unrecorded.
     // A member pointer's operand is often `&C::m`, so only a reference type-id, `&>`, leaves one unrecorded.
@@ -3838,6 +3839,11 @@ ExprPtr Parser::unaryNode() {
         const Type *measured = declarator(specifiers(&sc), true).type;
         expect(")");
         if (measured->isReference()) measured = measured->referent();
+        // A read's body holds a dependent `alignof` as its dependent `sizeof`: the number is substitution's.
+        if (patternBody_ && dependentType(measured)) {
+            pendingSizeof_ = measured, pendingAlignof_ = true;
+            return zeroOf(dependentResult());
+        }
         if (!measured->isComplete())
             src_.fail(pos, "alignof needs a complete type");
         ExprPtr n(new Num(static_cast<long long>(measured->align(target_))));
