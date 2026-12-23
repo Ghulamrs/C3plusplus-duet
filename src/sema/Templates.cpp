@@ -2482,7 +2482,8 @@ std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, cons
     std::vector<const Type *> argTypes;
     const syntax::NodeId a = p_.syntaxTree_.node(var).count == 1 ? p_.syntaxTree_.child(var, 0) : syntax::NodeId();
     const std::map<std::uint32_t, std::size_t>::const_iterator k = a.valid() ? calls.find(a.v) : calls.end();
-    const Type *r = k != calls.end() ? p_.lookup_.functions_[k->second].returns : nullptr;
+    const Type *const made = k != calls.end() ? boundTemporary(k->second) : nullptr;     // `const value_type x = value_type(k, V())`
+    const Type *r = made != nullptr ? made : k != calls.end() ? p_.lookup_.functions_[k->second].returns : nullptr;
     const Signature *f = nullptr;
     std::string why;
     // `T x(std::move(v))`: an xvalue of its own class, built as memberConstructor's moved member ([over.ics.rank]/3.2.3)
@@ -2506,8 +2507,8 @@ std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, cons
         // `vector<T> keep(first, last)` over pointers: its constructor templates made for them, as the replay's declaration makes them
         bool scalars = argTypes.size() >= 2;
         for (const Type *t : argTypes) scalars = scalars && (t->isReference() ? t->referent() : t)->unqualified()->isScalar();
-        const bool made = scalars && returnsConverted_ != nullptr && templateDeduces(Parser::constructorKey(cls->tag()), argTypes);
-        if (made) instantiateConstructorTemplates(cls, argTypes, p_.syntaxTree_.node(var).loc);
+        const bool asked = scalars && returnsConverted_ != nullptr && templateDeduces(Parser::constructorKey(cls->tag()), argTypes);
+        if (asked) instantiateConstructorTemplates(cls, argTypes, p_.syntaxTree_.node(var).loc);
         bool copies = true;     // a trivially copied class lvalue copied as its bytes, where the read laid its slot
         for (std::size_t q = 0; copies && q < argTypes.size(); q++)
             if (argTypes[q]->isReference() && argTypes[q]->referent()->unqualified()->isStructOrUnion())
@@ -2521,7 +2522,7 @@ std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, cons
             empty = empty && t != nullptr && t->isScalar();
         }
         if (!empty && (f = constCopy(cls, argTypes)) == nullptr &&     // `T keep(v)` of a const lvalue: its copy constructor, no template's trial
-            !(why = constructorFor(cls, argTypes, "a class local over the parameters", &f, Ranking::over(&zeros).withLosersBuilt().withTemplatesMade(made).withCopies(copies))).empty())
+            !(why = constructorFor(cls, argTypes, "a class local over the parameters", &f, Ranking::over(&zeros).withLosersBuilt().withTemplatesMade(asked).withCopies(copies))).empty())
             return why;
     }
     *chosen = static_cast<std::size_t>(-1);     // copied as bytes, as the lowering's classLocal copies it: nothing recorded
