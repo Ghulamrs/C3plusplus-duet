@@ -1110,7 +1110,7 @@ void Parser::templateArguments(const TemplateDecl &decl,
                                                   "' of '" + decl.name + "' takes " +
                                                   (a.packIsValue ? "values" : "types"));
                         packExpanded_.insert(at_);
-                        if (a.packIsValue && tokens_[at_ - 1].is("<") && (tokens_[at_ + 2].is(">") || tokens_[at_ + 2].is(">>"))) valueArgs_[at_] = at_ + 2;
+                        if (a.packIsValue) valueArgs_[at_] = at_ + 2;
                         at_ += 2;
                         // **In a pattern the pack stands for itself**, and the argument is its expansion -
                         // `JXspT_EE`, `JDpT_E` - which deduction binds from the members it is given.
