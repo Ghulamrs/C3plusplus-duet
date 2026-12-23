@@ -1678,6 +1678,9 @@ private:
                                      const long double *dfolded = nullptr, const sema::ConstObject *ofolded = nullptr);
     std::set<std::string> inClassConstexprStatics_;
     void defineStaticMember(Declared &d, Program &program, bool threadLocal);
+    void readStaticInitialiser(const Type *type);
+    void defineStaticObject(const std::string &full, const Type *owner, const Type::StaticMember &member, Init *init, std::size_t pos,
+                            Program &program);
     // **What a static member *defined* out of line is worth when read** - the
     // [expr.const]/3 read-back a namespace-scope const already makes.
     struct StaticConst {

@@ -7030,6 +7030,8 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                     }
                     if (keep && pattern.functions.size() > fnsHad) keepRead(start, pattern.functions.back());
                     if (keep) outOfLineClass_[start] = made;
+                    for (std::size_t i = p_.syntaxTree_.size(); keep && o.isData && i > mark && readStatic_.count(start) == 0; i--)
+                        if (p_.syntaxTree_.node(syntax::NodeId(static_cast<std::uint32_t>(i))).kind == syntax::Kind::Var) readStatic_[start] = syntax::NodeId(static_cast<std::uint32_t>(i));
                 }
                 // Each held member body is a read of its own: one refused leaves the others read.
                 for (std::size_t b = 0; door != ReadOutOfLine && b < bodies.size(); b++) {
@@ -7122,7 +7124,7 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
         p_.src_.failLookup(raise.pos, raise.why + " (in the definition of the template '" + decl.name + "', [temp.res]/" +
                                       (raise.body ? "8)" : "10)"), true);
     }
-    if (!tallied) tallyRead(door, mark, why, door != ReadAlias, at);
+    if (!tallied) tallyRead(door, mark, why, door != ReadAlias && !(door == ReadOutOfLine && decl.outOfLine[which].isData), at);
     if (door == ReadMember && (substitute_ || checkBodies_) && outermost && why.empty() && decl.classParams.empty() && decl.classBinding.empty() && !declRead_[ReadMember].empty())
         readBody_[at] = declRead_[ReadMember].back();
     // Under the check alone a class over a pack is read for each short length too, as the switch reads it at need (classArity).
@@ -7243,6 +7245,70 @@ Templates::Substituted Templates::outOfLineFor(const Specialization &cls, const 
     const Type *made = p_.lookup_.findTypedef(cls.key);
     if (read != outOfLineClass_.end() && read->second != nullptr && made != nullptr) mine.from.push_back(read->second), mine.to.push_back(made);
     return mine;
+}
+
+// One part of a read static member's initialiser as the parser would hold it: its value folded under the binding, or a braced list.
+bool Templates::staticValue(syntax::NodeId id, const Specialization &cls, const Type *owner, const Substituted &s, std::size_t at, Init *out) {
+    const syntax::Tree &st = p_.syntaxTree_;
+    out->pos = st.node(id).loc;
+    if (st.node(id).kind == syntax::Kind::Other && st.text(id) == "{}") {
+        out->isList = true;
+        for (std::uint32_t c = 0; c < st.node(id).count; c++) {
+            Init item;
+            if (!staticValue(st.child(id, c), cls, owner, s, at, &item)) return false;
+            out->items.push_back(std::move(item));
+        }
+        return true;
+    }
+    for (std::vector<syntax::NodeId> work(1, id); !work.empty(); ) {     // a string typed is a string of the program's
+        const syntax::NodeId at = work.back();
+        work.pop_back();
+        if (st.node(at).kind == syntax::Kind::StringLit) return false;
+        for (std::uint32_t c = 0; c < st.node(at).count; c++) work.push_back(st.child(at, c));
+    }
+    std::map<std::string, long long> named;
+    for (std::size_t q = 0; q < cls.params.size() && q < cls.values.size(); q++)
+        if (cls.params[q].type != nullptr) named[cls.params[q].name] = cls.values[q];
+    const Type *type = nullptr;
+    long long v = 0;
+    long double d = 0;
+    if (staticFolded(id, owner, s, cls.params, named, owner->tag() + "::", &v, at, nullptr, nullptr, &type)) out->value.reset(new Num(v));
+    else if (type != nullptr && type->isFloating() && staticFolded(id, owner, s, cls.params, named, owner->tag() + "::", &v, at, &d)) out->value.reset(new Num(d));
+    else return false;
+    out->value->setType(type->unqualified());
+    return true;
+}
+
+// R6: `template <class T> int Box<T>::count = 0;` made from its read, the class's binding in `given`; else why not.
+std::string Templates::madeStatic(const Specialization &cls, const TemplateDecl::OutOfLine &o, const Substituted &given) {
+    const std::map<std::size_t, syntax::NodeId>::const_iterator read = readStatic_.find(o.start);
+    const std::string tag = cls.key + (o.nested.empty() ? "" : "::" + o.nested);
+    const Type *owner = p_.lookup_.findTypedef(tag);
+    const Type::StaticMember *m = owner != nullptr ? owner->findStaticMember(o.member) : nullptr;
+    if (read == readStatic_.end() || m == nullptr) return "not read";
+    if (p_.inClassConstexprStatics_.count(m->symbol) != 0) return std::string();
+    if (m->isThreadLocal) return "a thread_local one";
+    const Type *of = m->type->isArray() ? m->type->innermostElement() : m->type;
+    if (of->isReference()) return "a reference";
+    if (of->isStructOrUnion() && p_.hasConstructors(of->unqualified()->tag())) return "of a class with constructors";
+    Substituted s = given;
+    ownNested(tag, &s);
+    const syntax::Tree &st = p_.syntaxTree_;
+    const std::unordered_map<std::uint32_t, int>::const_iterator f = p_.varForms_.find(read->second.v), b = p_.varBounds_.find(read->second.v);
+    const int form = f == p_.varForms_.end() ? 0 : f->second;
+    const std::uint32_t first = b == p_.varBounds_.end() ? 0 : static_cast<std::uint32_t>(b->second);
+    Init init;
+    init.isList = form >= 2;
+    init.pos = st.node(read->second).loc;
+    for (std::uint32_t c = first; form != 0 && c < st.node(read->second).count; c++) {
+        Init item;
+        if (!staticValue(st.child(read->second, c), cls, owner, s, o.start, &item)) return "its value not folded";
+        if (form == 1) init = std::move(item);
+        else init.items.push_back(std::move(item));
+    }
+    if (form == 1 && init.value == nullptr) return "its value not folded";
+    p_.defineStaticObject(tag + "::" + o.member, owner, *m, form == 0 ? nullptr : &init, st.node(read->second).loc, *p_.current_);
+    return std::string();
 }
 
 // Where a specialization's read is kept: its pack's length's (readArity), else the template's one read.
@@ -9024,10 +9090,11 @@ void Templates::instantiatePending() {
                 }
                 for (std::size_t k = 0; k < outsideNow.size(); k++) {     // R6: one defined out of line, made from its own read
                     const TemplateDecl::OutOfLine &o = templates_[specializations_[i].name].outOfLine[outsideNow[k]];
+                    if (o.isData) continue;
                     Parser::PendingBody &b = outsideMade[k];
                     b.tag = specializations_[i].key + (o.nested.empty() ? "" : "::" + o.nested);
                     b.start = o.start; b.local = o.nested.empty() ? specializations_[i].name : o.nested.substr(o.nested.rfind(':') + 1); b.key = b.tag + "::" + o.member;
-                    const std::vector<std::size_t> *set = o.isData ? nullptr : p_.lookup_.overloadsOf(b.key);
+                    const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(b.key);
                     const std::map<std::size_t, std::size_t>::const_iterator at = outOfLineOverload_.find(o.start);
                     if (set != nullptr && set->size() == 1) b.which = (*set)[0];
                     else if (set != nullptr && at != outOfLineOverload_.end() && at->second < set->size()) b.which = (*set)[at->second];     // its read's place
@@ -9096,7 +9163,14 @@ void Templates::instantiatePending() {
                         p_.mayThrow_ = mayThrow;
                         memberMade_.erase(outsideMade[k].start);
                     }
-                    p_.at_ = templates_[sp.name].outOfLine[outsideNow[k]].start;
+                    const TemplateDecl::OutOfLine o = templates_[sp.name].outOfLine[outsideNow[k]];
+                    if (o.isData && substitute_ && !checkBodies_) {
+                        const std::string why = c == coveredClass_.end() ? std::string("its class replayed")
+                                                                         : madeStatic(sp, o, outOfLineFor(sp, c->second, o.start));
+                        replayCensus_[why.empty() ? "member: substituted with no replay" : "member: replayed: a static data member's definition, " + why]++;
+                        if (why.empty()) continue;
+                    }
+                    p_.at_ = o.start;
                     reentered("jump: a member defined out of line");
                     p_.topLevel(*p_.current_);
                 }
@@ -11396,7 +11470,7 @@ bool Templates::staticBefore(std::uint32_t init, const Type *owner, const Substi
 // non-type parameter at `named`'s value; false at any other dependent leaf (a `sizeof` of a parameter, another class's static).
 bool Templates::staticFolded(syntax::NodeId init, const Type *owner, const Substituted &s, const std::vector<TemplateParam> &params,
                              const std::map<std::string, long long> &named, const std::string &enums, long long *out, std::size_t makeAt,
-                             long double *dout, ConstObject *oout) {
+                             long double *dout, ConstObject *oout, const Type **typed) {
     const syntax::Tree &st = p_.syntaxTree_;
     Bound under;
     under.s = s, under.folds = true;
@@ -11423,6 +11497,11 @@ bool Templates::staticFolded(syntax::NodeId init, const Type *owner, const Subst
         const bool marked = (n.marks & (syntax::ValueDependent | syntax::TypeDependent | syntax::DependentName | syntax::Unfound)) != 0;
         if (!sizeOf && !(n.kind == syntax::Kind::Name && member) && (!marked || (through && n.count != 0))) continue;
         const Type::StaticMember *own = n.kind == syntax::Kind::Name ? owner->findStaticMember(text) : nullptr;
+        if (own == nullptr && member && res->second.owner != nullptr) {     // a class's around it, in the one the binding makes
+            const Type *around = substitute(s, res->second.owner->unqualified()).type;
+            if (around != res->second.owner->unqualified()) own = around->findStaticMember(text.substr(text.rfind(':') + 1));
+            if (own == nullptr && overRead(s, res->second.owner)) return staticWhy_["a static of a class the binding does not make"]++, false;
+        }
         if (own != nullptr && own->folded) {     // one of the class's own, declared before this one in the walk's order
             under.values[id.v] = static_cast<std::size_t>(own->value + 2147483648LL);
             continue;
@@ -11451,8 +11530,12 @@ bool Templates::staticFolded(syntax::NodeId init, const Type *owner, const Subst
             under.values[id.v] = static_cast<std::size_t>(sized->size(p_.target_) + 2147483648LL);
             continue;
         }
-        const std::unordered_map<std::string, std::size_t>::const_iterator en =
+        std::unordered_map<std::string, std::size_t>::const_iterator en =
             n.kind == syntax::Kind::Name ? p_.lookup_.enumIndex_.find(enums + text) : p_.lookup_.enumIndex_.end();
+        for (const Type *in = owner; n.kind == syntax::Kind::Name && in != nullptr && en == p_.lookup_.enumIndex_.end(); in = in->enclosing()) {
+            const std::string own = (in->isSpecialization() ? in->templateName() : in->localName()) + "::";     // `Box::Size`, by the injected name
+            en = p_.lookup_.enumIndex_.find(in->tag() + "::" + (text.compare(0, own.size(), own) == 0 ? text.substr(own.size()) : text));
+        }
         if (en != p_.lookup_.enumIndex_.end() && !p_.lookup_.enums_[en->second].valueDependent) {     // the class's own, read before
             under.values[id.v] = static_cast<std::size_t>(p_.lookup_.enums_[en->second].value + 2147483648LL);
             continue;
@@ -11464,6 +11547,7 @@ bool Templates::staticFolded(syntax::NodeId init, const Type *owner, const Subst
     bound_[" static"] = under;
     sema::Typer typer(p_);
     const sema::TypedId t = typer.typedUnder(init, " static");
+    if (typed != nullptr) *typed = typer.tree().node(t).type;
     const char *why = nullptr;
     bool past53 = false, x87 = false;     // `dout`: a floating static's, refused where the Ast's layout would refuse it
     const bool ok = oout != nullptr ? p_.constant_.foldObject(typer.tree(), t, oout, &why)

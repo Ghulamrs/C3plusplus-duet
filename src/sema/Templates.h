@@ -591,6 +591,9 @@ public:
     std::map<std::size_t, syntax::NodeId> readBody_;            // a function template's read body, by its `afterParams`
     std::map<std::size_t, const Type *> aliasRead_;             // an alias template's type-id as its read declares it, by its `aliasAt`
     std::map<std::size_t, const Type *> outOfLineClass_;     // R6: the class an out-of-line member's read re-read, by its start
+    std::map<std::size_t, syntax::NodeId> readStatic_;     // and a static data member's `var` node
+    std::string madeStatic(const Specialization &cls, const TemplateDecl::OutOfLine &o, const Substituted &given);
+    bool staticValue(syntax::NodeId id, const Specialization &cls, const Type *owner, const Substituted &s, std::size_t at, Init *out);
     std::map<std::size_t, std::size_t> outOfLineOverload_;     // R6: an out-of-line constructor's place among its class's, by its start
     std::map<std::string, const Type *> localsMade_;     // a read's local class, by instance symbol and its read tag
     const Type *shapedClosure_ = nullptr;     // while memberShape asks a lambda's call operator: the read's closure
@@ -708,7 +711,7 @@ public:
                        const std::vector<long long> &values, const std::string &enums);     // 3R-d's census: the read's node folded
     bool staticFolded(syntax::NodeId init, const Type *owner, const Substituted &s, const std::vector<TemplateParam> &params,
                       const std::map<std::string, long long> &named, const std::string &enums, long long *out, std::size_t makeAt = 0,
-                      long double *dout = nullptr, ConstObject *oout = nullptr);
+                      long double *dout = nullptr, ConstObject *oout = nullptr, const Type **typed = nullptr);
     bool staticBefore(std::uint32_t init, const Type *owner, const Substituted &s, const std::vector<TemplateParam> &params,
                       const std::vector<long long> &values, const std::string &enums, long long *out, std::size_t at,
                       long double *dout = nullptr, ConstObject *oout = nullptr);     // staticsFromRead's fold; `dout` a floating one's, `oout` an object's

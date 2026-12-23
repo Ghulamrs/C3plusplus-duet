@@ -691,7 +691,7 @@ bool Parser::templateDeclaration() {
         ool.isData = !defined && (sawInit || constructs || dataNoInit);
         ool.nested = nestedIn;
         owner->second.outOfLine.push_back(ool);
-        if (!ool.isData && owner->second.defined) tmpl_.readDeclaration(owner->second, sema::Templates::ReadOutOfLine, owner->second.outOfLine.size() - 1);
+        if ((!ool.isData || tmpl_.substitute_) && owner->second.defined) tmpl_.readDeclaration(owner->second, sema::Templates::ReadOutOfLine, owner->second.outOfLine.size() - 1);
         return true;
     }
 

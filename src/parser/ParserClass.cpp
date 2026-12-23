@@ -2072,6 +2072,7 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
         src_.fail(d.pos, "'" + d.qualifier + "::" + d.name + "' was declared '" +
                          s->type->describe() + "' and this defines it as '" +
                          d.type->describe() + "'");
+    if (patternBody_) return readStaticInitialiser(d.type);
     for (const Global &g : program.module.data.globals)
         if (g.symbol == s->symbol)
             src_.fail(d.pos, "'" + d.qualifier + "::" + d.name + "' is defined "
@@ -2107,14 +2108,14 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
             return;
         }
 
-    std::vector<GlobalPiece> pieces;
-    bool hasInit = false, stored = false;
     // **A static reference member is a slot holding an address**, bound as one at
     // namespace scope is: a global's address in the image, anything else before main.
     if (s->type->isReference()) {
         Declared m = d;
         m.name = d.qualifier + "::" + d.name;
         m.type = s->type;
+        std::vector<GlobalPiece> pieces;
+        bool hasInit = false;
         const FunctionState outer = enterInitFunction();
         bindStaticReference(m, s->symbol, pieces, hasInit, &initSink());
         leaveInitFunction(outer, s->symbol);
@@ -2127,8 +2128,35 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
         if (threadLocal && !hasInit) tlsDynamic_.insert(s->symbol);
         return;
     }
-    if (consume("=") || atBracedInitialiser(d.name)) {
-        Init in = parseInitialiser();
+    const bool written = consume("=") || atBracedInitialiser(d.name);
+    Init in;
+    if (written) in = parseInitialiser();
+    defineStaticObject(d.qualifier + "::" + d.name, owner, *s, written ? &in : nullptr, d.pos, program);
+    expect(";");
+}
+
+// A read's `= e`, `{...}` or `(...)` on a static member's definition, kept as the `var` node's parts.
+void Parser::readStaticInitialiser(const Type *type) {
+    if (consume("(")) {
+        while (!consume(")")) {
+            assign();
+            if (!peek().is(")")) expect(",");
+        }
+    } else if (consume("=") || peek().is("{")) {
+        const OverloadTarget hold(*this, type);
+        parseInitialiser();
+    }
+    expect(";");
+}
+
+// The static member's object with its initialiser, or none: as bytes, or stored before main.
+void Parser::defineStaticObject(const std::string &full, const Type *owner, const Type::StaticMember &member, Init *init,
+                                std::size_t pos, Program &program) {
+    const Type::StaticMember *const s = &member;
+    std::vector<GlobalPiece> pieces;
+    bool hasInit = false, stored = false;
+    if (init != nullptr) {
+        Init &in = *init;
         // Read while the initialiser tree is still in scope, as the
         // namespace-scope path does: flattenInit answers in bytes rather than
         // in the value the read-back wants.
@@ -2154,7 +2182,7 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
             flattenInit(s->type, in, 0, pieces);
             hasInit = true;
         } else {
-            dynamicInitialiseStaticMember(d.qualifier + "::" + d.name, s->symbol,
+            dynamicInitialiseStaticMember(full, s->symbol,
                                           s->type, in, owner->isSpecialization());
             stored = true;
         }
@@ -2163,22 +2191,21 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
         // object holds the declaration's value - `&Outer::K` read a zero (1.27, 2026-10-21, review
         // of 1.25, item 3).
         Init in;
-        in.pos = d.pos;
+        in.pos = pos;
         in.value.reset(new Num(s->value));
         in.value->setType(s->type->unqualified());
         flattenInit(s->type, in, 0, pieces);
         hasInit = true;
     }
-    expect(";");
 
-    program.module.data.globals.push_back(Global{ d.qualifier + "::" + d.name, s->symbol,
+    program.module.data.globals.push_back(Global{ full, s->symbol,
                                       s->type, std::move(pieces), hasInit, false,
                                       s->type->isConst() && !stored });
     // A template's static member is defined by every unit that uses it, and
     // the linker keeps one - a weak object, as its vtable is.
     program.module.data.globals.back().isInline = owner->isSpecialization();
-    program.module.data.globals.back().isThreadLocal = threadLocal;
-    if (threadLocal && stored) tlsDynamic_.insert(s->symbol);
+    program.module.data.globals.back().isThreadLocal = s->isThreadLocal;
+    if (s->isThreadLocal && stored) tlsDynamic_.insert(s->symbol);
 }
 
 // [expr.prim.general]/13: nothing reads it, so an lvalue of the member's type at no

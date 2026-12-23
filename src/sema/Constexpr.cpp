@@ -1170,8 +1170,16 @@ bool Constexpr::foldFloating(const TypedTree &t, TypedId id, long double *out, b
         if (!fold(t, id, &i, why)) return false;
         numberDouble(type, p_.target_, 0, i, out, past53);
         return true;
+    case syntax::Kind::Sizeof:
+        if (!n.folded.has) { *why = "a value not recorded"; return false; }
+        numberDouble(type, p_.target_, 0, n.folded.value, out, past53);
+        return true;
     case syntax::Kind::Name: {
         const Resolution &res = t.resolution(id);
+        if (type->isInteger() && (n.folded.has || res.what == Resolution::Enumerator || (res.what == Resolution::StaticMember && res.serial == 1))) {
+            numberDouble(type, p_.target_, 0, n.folded.has ? n.folded.value : res.value, out, past53);     // the parser's Num
+            return true;
+        }
         const Parser::StaticConst *sc = res.what == Resolution::StaticMember ? p_.findStaticConst(res.symbol) : nullptr;
         const GlobalSym *g = res.what == Resolution::Global ? p_.lookup_.findGlobal(res.name.empty() ? op : res.name) : nullptr;
         if (type->isFloating() && sc != nullptr && sc->dknown) { *out = sc->dvalue; return true; }
@@ -1184,7 +1192,7 @@ bool Constexpr::foldFloating(const TypedTree &t, TypedId id, long double *out, b
         return foldFloating(t, t.child(id, i ? 1 : 2), out, past53, x87Rounded, why);
     }
     case syntax::Kind::Cast:
-        if (n.count == 0 || !type->isFloating()) { *why = "a cast to no floating type"; return false; }
+        if (n.count == 0 || !type->isArithmetic()) { *why = "a cast to no arithmetic type"; return false; }
         if (!foldFloating(t, t.child(id, n.count - 1), out, past53, x87Rounded, why)) return false;
         castDouble(type, p_.target_, out);
         return true;
@@ -1198,7 +1206,7 @@ bool Constexpr::foldFloating(const TypedTree &t, TypedId id, long double *out, b
         static const Arith ariths[] = { Arith::Add, Arith::Sub, Arith::Mul, Arith::Div };
         std::size_t k = 0;
         while (k < 4 && op != ops[k]) k++;
-        if (k == 4 || !type->isFloating()) { *why = "a floating operator outside the fold"; return false; }
+        if (k == 4 || (k == 3 && !type->isFloating())) { *why = "a floating operator outside the fold"; return false; }
         if (!foldFloating(t, t.child(id, 0), &l, past53, x87Rounded, why) || !foldFloating(t, t.child(id, 1), &r, past53, x87Rounded, why))
             return false;
         if (binaryDouble(ariths[k], type, p_.target_, l, r, out, past53, x87Rounded)) return true;
