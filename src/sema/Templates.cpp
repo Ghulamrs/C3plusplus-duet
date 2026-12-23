@@ -6743,6 +6743,8 @@ std::string Templates::sfinaeSubstituted(const TemplateDecl &decl, const std::ve
             const char *const untyped = dt != nullptr && dt->dependentExpr() != nullptr ? decltypeUnder(s, decl.pattern, dt, pos, &typed) : nullptr;
             if (typed != nullptr) s.needed.push_back(std::make_pair(dt, typed));
             if (untyped == DecltypeNoMember) failed = "a member call of a class with no member of that name";
+            struct Written { bool *w, was; ~Written() { *w = was; } } written{ &recordWritten_, recordWritten_ };
+            recordWritten_ = true;     // `enable_if<2 + 2 == 4, int>`: the value written in the id kept
             Substitution r = untyped != nullptr ? Substitution{ nullptr, untyped, dt } : substitute(s, decl.pattern, Declared);
             if (!r.carried() && (std::string(r.why) == "a member type whose class the binding does not carry" ||
                                  (std::string(r.why) == "a type over the parameters the binding does not carry" && madeAtUse(r.at))))
