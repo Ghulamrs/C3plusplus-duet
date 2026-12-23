@@ -933,9 +933,9 @@ template-subst-mapindex x86_64-windows 71 member: substituted with no replay
 template-subst-mapindex x86_64-windows 1 substituted with no replay
 template-subst-mapindex tms6747 71 member: substituted with no replay
 template-subst-mapindex tms6747 1 substituted with no replay
-nontype-pack-deduction x86_64-linux 11 substituted with no replay
-nontype-pack-deduction x86_64-windows 11 substituted with no replay
-nontype-pack-deduction tms6747 11 substituted with no replay
+nontype-pack-deduction x86_64-linux 12 substituted with no replay
+nontype-pack-deduction x86_64-windows 12 substituted with no replay
+nontype-pack-deduction tms6747 12 substituted with no replay
 nontype-pack-expansion x86_64-linux 8 substituted with no replay
 nontype-pack-expansion x86_64-windows 8 substituted with no replay
 nontype-pack-expansion tms6747 8 substituted with no replay

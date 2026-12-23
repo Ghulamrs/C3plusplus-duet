@@ -763,6 +763,12 @@ bool Templates::argUnder(const Substituted &s, TemplateArg *a, bool bound, Templ
         if (expansion) out.insert(out.end(), s.packs[q].begin(), s.packs[q].end());
         if (expansion) out.values.insert(out.values.end(), s.packs[q].values.begin(), s.packs[q].values.end());
         if (expansion) continue;
+        // `List<M>`, M a value parameter of its own: the member is its value under `s`, of the pack's element type.
+        const std::size_t own = m->kind() == Kind::TemplateParam && !TypeTable::isPackMember(m) ? static_cast<std::size_t>(m->length()) : s.values.size();
+        if (a->packIsValue && own < s.values.size() && a->type != nullptr && !p_.dependentType(a->type)) {
+            out.push_back(a->type), out.values.push_back(s.values[own]);
+            continue;
+        }
         if (a->packIsValue && (m->kind() == Kind::TemplateParam || k >= a->packValues.size())) return false;
         const Type *u = m;
         if (!argTypeUnder(s, &u, maker, pos)) return false;
