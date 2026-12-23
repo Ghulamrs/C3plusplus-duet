@@ -910,6 +910,8 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     Bound made;
     made.read = read->second;
     for (std::size_t q = 0; q < b.types.size(); q++) {
+        if (q < sp.params.size() && sp.params[q].type != nullptr && sp.params[q].isPack && at != sp.start && q < sp.packs.size())
+            made.s.packs.resize(sp.params.size()), made.s.packs[q] = sp.packs[q];     // `List<Ns...>`: the id's expansion, its values
         if (q < sp.params.size() && sp.params[q].type != nullptr) continue;
         if (q < sp.params.size() && sp.params[q].isTemplate) { made.s.templates[static_cast<int>(q)] = p_.findTemplate(sp.binding[q]->templateName())->first; continue; }
         if (q < sp.params.size() && sp.params[q].isPack) {

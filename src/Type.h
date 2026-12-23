@@ -690,6 +690,7 @@ public:
     static const int packMemberBase = 1 << 20;
     const Type *packMember(int param, std::size_t m);
     static bool isPackMember(const Type *t);
+    int packMemberParam(const Type *t) const;     // the parameter a pack member was made under, or -1
     // `auto`, before deduction has replaced it.
     const Type *deducedType();
     // `owner::name`, where owner is a pattern. Interned on the pair.

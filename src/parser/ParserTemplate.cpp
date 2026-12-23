@@ -1090,7 +1090,7 @@ void Parser::templateArguments(const TemplateDecl &decl,
             // **`first` and not `a.pack.empty()`.** An expansion may contribute
             // nothing - `A<R...>` where R is empty is how a recursion ends - so
             // emptiness cannot say whether a comma is due.
-            bool first = true;
+            bool first = true, written = false;     // written: a pack a read for its length wrote out is expanded in this list
             while (!atClosingAngle()) {
                 if (!first) expect(",");
                 first = false;
@@ -1111,11 +1111,25 @@ void Parser::templateArguments(const TemplateDecl &decl,
                         at_ += 2;
                         // **In a pattern the pack stands for itself**, and the argument is its expansion -
                         // `JXspT_EE`, `JDpT_E` - which deduction binds from the members it is given.
+                        // One list holds one pack's expansion (expandsParam): a second beside a written-out one declines the read.
+                        const bool own = pb.isValue && patternBody_ && !pb.types.empty() && TypeTable::isPackMember(pb.types[0]);
+                        const int expands = own ? types_.packMemberParam(pb.types[0]) : pb.standsForItself() ? static_cast<int>(pb.types[0]->length()) : -1;
+                        if (a.expandsParam >= 0 && expands >= 0 && a.expandsParam != expands && (own || written))
+                            throw SubstitutionFailure("an id over two packs' expansions, one written out for its length");
+                        written = written || own;
                         if (pb.standsForItself()) {
                             expandedAt = tokens_[at_ - 2].pos;
                             a.expandsParam = static_cast<int>(pb.types[0]->length());
                             a.pack.push_back(pb.types[0]);
                             if (a.packIsValue) a.packValues.push_back(0);
+                            continue;
+                        }
+                        // A value pack read for one length: the id is the pattern's, its expansion made under the binding's values.
+                        if (own) {
+                            expandedAt = tokens_[at_ - 2].pos;
+                            a.expandsParam = expands;
+                            a.pack.push_back(types_.templateParam(a.expandsParam));
+                            a.packValues.push_back(0);
                             continue;
                         }
                         for (std::size_t k = 0; k < pb.types.size(); k++) {

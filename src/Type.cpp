@@ -311,6 +311,12 @@ bool TypeTable::isPackMember(const Type *t) {
     return t != nullptr && t->kind() == Kind::TemplateParam && t->length() >= packMemberBase;
 }
 
+int TypeTable::packMemberParam(const Type *t) const {
+    for (const std::pair<const std::pair<int, std::size_t>, const Type *> &m : packMembers_)
+        if (m.second == t) return m.first.first;
+    return -1;
+}
+
 const Type *TypeTable::packMember(int param, std::size_t m) {
     const std::pair<int, std::size_t> key(param, m);
     const std::map<std::pair<int, std::size_t>, const Type *>::const_iterator found = packMembers_.find(key);
