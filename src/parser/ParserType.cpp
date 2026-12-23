@@ -494,11 +494,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     if (!tag.empty()) lookup_.declareTypeName(tagKey(classKey, tag), type);
     if (premade) {
         skipBracedBlock();
-        std::vector<PendingBody> owed;     // its member functions the made body around them left
-        const std::map<std::string, std::vector<PendingBody> >::const_iterator bodies = localBodies_.find(tag);
-        for (std::size_t q = 0; bodies != localBodies_.end() && q < bodies->second.size(); q++)
-            if (!lookup_.functions_[bodies->second[q].which].defined) owed.push_back(bodies->second[q]);
-        for (const PendingBody &b : owed) replayInlineBodies(std::vector<PendingBody>(1, b));     // one by one, as the read's (readLocalBodies)
+        for (const PendingBody &b : owedBodies(tag)) replayInlineBodies(std::vector<PendingBody>(1, b));     // those the made body around them left, as the read's (readLocalBodies)
         return type;
     }
 

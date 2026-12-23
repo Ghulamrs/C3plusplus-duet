@@ -130,6 +130,7 @@ private:
     void skipBracedBlock();
     bool dataMembersOnly(std::size_t at) const;
     bool plainFunctionsToo(std::size_t at, const std::string &name) const;
+    std::vector<PendingBody> owedBodies(const std::string &tag) const;     // localBodies_ with no definition yet
     void readLocalBodies(const std::string &tag, const std::vector<PendingBody> &mine);
 
     // ---- Rung 5.1: the template table, and nothing instantiated ----
@@ -1945,7 +1946,7 @@ private:
     std::set<std::string> plainLocals_;     // a read's local class whose body holds data members alone
     std::set<std::string> functionLocals_;     // or plain member functions with them, each as declared in the read
     std::map<std::string, std::vector<std::pair<PendingBody, Signature> > > readLocalFunctions_;
-    std::map<std::string, std::vector<PendingBody> > localBodies_;     // and an instance's, their bodies made or owed
+    std::map<std::string, std::vector<PendingBody> > localBodies_;     // and an instance's, a closure's conversion too
     std::map<const Type *, std::pair<std::size_t, std::size_t> > localForward_;     // `struct S;` in a block: where, and the block's id
     std::map<std::string, std::vector<std::size_t> > localClassesNamed_;     // owner and name -> where each is written
     std::map<std::string, std::string> localEnumOwner_;   // a local enumeration's type tag -> its function and block, `f#3`

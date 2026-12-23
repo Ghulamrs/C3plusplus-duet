@@ -322,6 +322,7 @@ public:
     void localEnumsMade(syntax::NodeId body, const std::string &owner, Substituted *s);
     void stringsLaid(const std::string &symbol);
     std::set<std::string> stringsLaid_;
+    const Type *lambdaReturnUnder(std::size_t start, const Substituted &s);
     const Type *signatureUnder(const Substituted &s, const Signature &f);
     void localFunctionsMade(const std::vector<std::pair<PendingBody, Signature> > &read, const std::string &tag, const Substituted &s, std::vector<PendingBody> *bodies);
     std::string localClassesMade(syntax::NodeId body, const std::string &owner, const std::vector<FrameEvent> &steps, Substituted *s,

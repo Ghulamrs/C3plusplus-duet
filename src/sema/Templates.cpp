@@ -1342,6 +1342,10 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
     *chosen = viable[static_cast<std::size_t>(best)];
     const Signature &f = p_.lookup_.functions_[*chosen];
     for (std::size_t q = 0; q < given.size() && q < f.params.size(); q++) {     // a reference binds the argument's own lvalue, no temporary
+        if (f.params[q]->isScalar() && given[q]->isStructOrUnion()) {     // a class, a closure say, by its conversion function
+            const std::string why = classCast(argTypes[q]->isReference() ? argTypes[q]->referent() : argTypes[q], f.params[q], st.child(call, static_cast<std::uint32_t>(q + 1)));
+            if (!why.empty()) return why;
+        }
         if (!f.params[q]->isReference()) continue;
         const syntax::NodeId arg = st.child(call, static_cast<std::uint32_t>(q + 1));
         const std::map<std::uint32_t, std::size_t>::const_iterator made = calls.find(arg.v);
@@ -3286,13 +3290,15 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
 std::string Templates::classCast(const Type *v, const Type *to, syntax::NodeId operand) {
     if (p_.syntaxTree_.node(operand).kind != syntax::Kind::Name || to->isVoid())
         return "a cast over a class operand other than a name, or to void, which the replay converts";
+    std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *const into = convertsHeld_ != nullptr ? convertsHeld_ : returnsConverted_;
+    if (into == nullptr) return "a class operand's conversion where its call cannot be kept";
     const Signature *f = p_.conversionFunction(v, to, true);
     if (f == nullptr || f->owner != v->unqualified()->tag() || f->access != Access::Public || f->isVirtual || f->deleted ||
         f->refThis != RefQual::None || f->returns->isReference() || f->returns->unqualified() != to->unqualified() || (v->isConst() && !f->constThis))
         return "a cast over a class operand whose conversion function is other than its own class's public one giving the type, which the replay converts";
     const Type *owner = v->unqualified();
     const std::vector<const Type *> self(1, p_.types_.pointerTo(f->constThis ? p_.types_.withConst(owner) : owner));
-    (*convertsHeld_)[operand.v] = std::make_pair(static_cast<std::size_t>(f - &p_.lookup_.functions_[0]), p_.types_.functionType(f->returns, self, false));
+    (*into)[operand.v] = std::make_pair(static_cast<std::size_t>(f - &p_.lookup_.functions_[0]), p_.types_.functionType(f->returns, self, false));
     return std::string();
 }
 
@@ -7696,7 +7702,7 @@ Templates::MadeReturns::MadeReturns(Templates *t, const std::string &symbol) : o
         if (f.symbol == symbol && f.returns != nullptr && !t->p_.dependentType(f.returns)) t->madeReturns_ = f.returns;
 }
 
-// `arg` is an argument of a bound call whose callee takes it by reference, so the replay copies it into no slot.
+// `arg` is an argument of a bound call whose callee takes it by reference or converted to a scalar: the replay copies it into no slot.
 bool Templates::boundByReference(syntax::NodeId arg, const Bound &b) const {
     const syntax::Tree &st = p_.syntaxTree_;
     for (const std::pair<const std::uint32_t, std::size_t> &c : b.calls) {
@@ -7705,7 +7711,7 @@ bool Templates::boundByReference(syntax::NodeId arg, const Bound &b) const {
         for (std::uint32_t k = 1; k < st.node(call).count; k++)
             if (st.child(call, k).v == arg.v) {
                 const std::vector<const Type *> &ps = p_.lookup_.functions_[c.second].params;
-                return k - 1 < ps.size() && ps[k - 1]->isReference();
+                return k - 1 < ps.size() && (ps[k - 1]->isReference() || ps[k - 1]->isScalar());
             }
     }
     return false;
@@ -10460,6 +10466,7 @@ bool Templates::closuresMade(const std::string &symbol) {
         p_.mayThrow_ = 0;
         made = madeMember(closures[q]);
         memberMade_.erase(closures[q].start);
+        if (made && closures[q].key == closures[q].tag + "::operator()") p_.replayInlineBodies(p_.owedBodies(closures[q].tag));     // its conversion's
     }
     p_.mayThrow_ = mayThrow;
     return made;
@@ -10503,9 +10510,8 @@ std::string Templates::localClassesMade(syntax::NodeId body, const std::string &
     const auto owed = [&](const Type *read, const Type *made) {
         const std::map<std::string, Parser::ClosureRead>::const_iterator lam = p_.closureRead_.find(read->tag());
         const std::vector<std::size_t> *call = p_.lookup_.overloadsOf(made->tag() + "::operator()");
-        const std::map<std::string, std::vector<PendingBody> >::const_iterator bodies = p_.localBodies_.find(made->tag());
-        for (std::size_t q = 0; bodies != p_.localBodies_.end() && q < bodies->second.size(); q++)
-            if (!p_.lookup_.functions_[bodies->second[q].which].defined) closures->push_back(bodies->second[q]);
+        const std::vector<PendingBody> bodies = lam == p_.closureRead_.end() ? p_.owedBodies(made->tag()) : std::vector<PendingBody>();
+        closures->insert(closures->end(), bodies.begin(), bodies.end());
         if (lam == p_.closureRead_.end() || call == nullptr || p_.lookup_.functions_[(*call)[0]].defined) return;
         closures->push_back(PendingBody{ made->tag(), lam->second.start, made->localName(), made->tag() + "::operator()", (*call)[0] });
     };
@@ -10525,10 +10531,14 @@ std::string Templates::localClassesMade(syntax::NodeId body, const std::string &
             if (over || (t->isStructOrUnion() && Parser::underRead(t->tag())) || p_.memberInit_.count(r->tag() + "::" + m.name) != 0)
                 return "a local class whose member is over the parameters, a local class, or has an initialiser";
         }
-        const Type *const call = closure ? substitute(*s, lam->second.call).type : nullptr;
-        if (closure && p_.dependentType(call)) return "a lambda whose call operator's type the binding does not carry";
+        const Type *call = closure ? substitute(*s, lam->second.call).type : nullptr;
+        if (closure && p_.dependentType(call->returns()))
+            if (const Type *returns = lambdaReturnUnder(lam->second.start, *s)) call = p_.types_.functionType(returns, call->params(), false);
+        const Type *const back = closure ? call->returns()->unqualified() : nullptr;
+        if (closure && (p_.dependentType(call) || (back->isStructOrUnion() && Parser::underRead(back->tag()))))
+            return "a lambda whose call operator's type the binding does not carry";
         if (closure && (r->nonTrivialCopy() || r->hasDestructor())) return "a lambda whose closure has a copy constructor or a destructor of its own";
-        if (!closure && r->localName().compare(0, 2, "$_") == 0) return "a lambda with no capture, or one whose call operator the read did not keep";
+        if (!closure && r->localName().compare(0, 2, "$_") == 0) return "a lambda whose call operator the read did not keep";
         const std::map<std::string, std::vector<std::pair<PendingBody, Signature> > >::const_iterator functions = p_.readLocalFunctions_.find(r->tag());
         if (!closure && p_.plainLocals_.count(r->tag()) == 0 && functions == p_.readLocalFunctions_.end())
             return "a local class with a member function, a nested type or a braced member of its own";
@@ -10613,6 +10623,25 @@ void Templates::stringsLaid(const std::string &symbol) {
     for (const std::pair<const int, std::pair<std::string, std::string> > &s : inText) p_.madeString(s.second.first, s.second.second);
 }
 
+// [expr.prim.lambda]/4: the scalar a call operator's first `return` gives under the binding, where none is written; else null.
+const Type *Templates::lambdaReturnUnder(std::size_t start, const Substituted &s) {
+    const syntax::Tree &st = p_.syntaxTree_;
+    const std::map<std::size_t, syntax::NodeId>::const_iterator body = readBody_.find(start);
+    std::vector<syntax::NodeId> work(body != readBody_.end() ? 1 : 0, body != readBody_.end() ? body->second : syntax::NodeId());
+    while (!work.empty()) {
+        const syntax::NodeId id = work.back();
+        work.pop_back();
+        if (st.node(id).kind == syntax::Kind::Return) {
+            std::vector<const Type *> given;
+            if (st.node(id).count != 1 || !callArgTypes(id, s, nullptr, &given, 0).empty()) return nullptr;
+            const Type *t = (given[0]->isReference() ? given[0]->referent() : given[0])->unqualified();
+            return t->isScalar() && !p_.dependentType(t) ? t : nullptr;
+        }
+        for (std::uint32_t c = st.node(id).kind == syntax::Kind::Lambda ? 0 : st.node(id).count; c-- > 0; ) work.push_back(st.child(id, c));
+    }
+    return nullptr;
+}
+
 const Type *Templates::signatureUnder(const Substituted &s, const Signature &f) {
     return substitute(s, p_.types_.functionType(f.returns, f.params, f.variadic)).type;
 }
@@ -10651,6 +10680,11 @@ void Templates::closureDeclared(const Type *read, Type *made, std::size_t at, st
     d.pos = pos;
     p_.declareMember(tag, d, constThis, RefQual::None, Access::Public, false, false);
     p_.premadeClosures_[made->localOwner() + " " + std::to_string(at)] = made;
+    if (!read->members().empty()) return;
+    std::vector<PendingBody> conversion;
+    p_.captureFreeConversion(tag, made->localName(), call->returns(), call->params(), pos, conversion);
+    for (PendingBody &b : conversion) b.which = (*p_.lookup_.overloadsOf(b.key))[0];
+    p_.localBodies_[tag] = conversion;
 }
 
 // A type naming, through cv, pointers, references and arrays, a read's local class `s` has made for its instance.

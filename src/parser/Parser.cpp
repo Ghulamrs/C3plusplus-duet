@@ -441,6 +441,14 @@ bool Parser::plainFunctionsToo(std::size_t at, const std::string &name) const {
     return at < tokens_.size();
 }
 
+std::vector<sema::PendingBody> Parser::owedBodies(const std::string &tag) const {
+    std::vector<PendingBody> owed;
+    const std::map<std::string, std::vector<PendingBody> >::const_iterator bodies = localBodies_.find(tag);
+    for (std::size_t q = 0; bodies != localBodies_.end() && q < bodies->second.size(); q++)
+        if (!lookup_.functions_[bodies->second[q].which].defined) owed.push_back(bodies->second[q]);
+    return owed;
+}
+
 // A read's local class: each member body's function, tree and frame steps kept by its first token, as a closure's call operator's.
 void Parser::readLocalBodies(const std::string &tag, const std::vector<PendingBody> &mine) {
     std::vector<std::pair<PendingBody, Signature> > kept;

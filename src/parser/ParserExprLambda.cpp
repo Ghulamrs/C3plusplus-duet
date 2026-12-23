@@ -492,21 +492,27 @@ ExprPtr Parser::lambdaExpression() {
     if (declared == nullptr || !lookup_.functions_[(*declared)[0]].defined)
         mine.push_back(PendingBody{ tag, start, local, tag + "::operator()",
                                     PendingBody::npos() });
-    if (capNames.empty()) captureFreeConversion(tag, local, returns, params, pos, mine);
+    std::vector<PendingBody> conversion;     // and the function it converts to: a made closure's, those left to do
+    if (premade && capNames.empty()) conversion = owedBodies(tag);
+    else if (capNames.empty()) captureFreeConversion(tag, local, returns, params, pos, conversion);
     // The in-place readings of the body are not the tree's; the replayed call operator, recorded next, is (M2.15).
     syntaxTree_.kill(bodySyntax);
     reviveDefinedBodies(bodySyntax);
     const std::size_t bodiesFrom = syntaxTree_.size();
-    // A logged read's capturing closure: its call operator's frame steps and function kept, as a member's are.
-    const bool kept = patternBody_ && !deducing && frameLog_ != nullptr && !capNames.empty() && tmpl_.keepsClosures();
+    // A logged read's closure: its call operator's frame steps and function kept, as a member's are.
+    const bool kept = patternBody_ && !deducing && frameLog_ != nullptr && tmpl_.keepsClosures();
     const std::size_t fnsHad = current_->functions.size(), stepsHad = frameLog_ != nullptr ? frameLog_->size() : 0;
     replayInlineBodies(std::move(mine));
 
     // The object itself: a slot in this frame, and the expression is its name.
     MadeLambda record;
-    for (std::uint32_t i = static_cast<std::uint32_t>(bodiesFrom) + 1; i <= syntaxTree_.size(); i++)
-        if (syntaxTree_.node(syntax::NodeId(i)).kind == syntax::Kind::Function && !syntaxTree_.node(syntax::NodeId(i)).hasParent)
-            record.bodies.push_back(syntax::NodeId(i));
+    const auto bodiesMade = [&]() {
+        record.bodies.clear();
+        for (std::uint32_t i = static_cast<std::uint32_t>(bodiesFrom) + 1; i <= syntaxTree_.size(); i++)
+            if (syntaxTree_.node(syntax::NodeId(i)).kind == syntax::Kind::Function && !syntaxTree_.node(syntax::NodeId(i)).hasParent)
+                record.bodies.push_back(syntax::NodeId(i));
+    };
+    bodiesMade();
     if (kept && current_->functions.size() == fnsHad + 1 && record.bodies.size() == 1 && frameLog_->size() >= stepsHad + 2) {
         ClosureRead &read = closureRead_[tag];
         read.at = lamAt, read.start = start, read.pos = pos, read.call = d.type, read.constThis = !isMutable;
@@ -514,6 +520,8 @@ ExprPtr Parser::lambdaExpression() {
         tmpl_.keepClosure(start, current_->functions.back(), record.bodies[0],
                           std::vector<FrameEvent>(frameLog_->begin() + static_cast<std::ptrdiff_t>(stepsHad) + 1, frameLog_->end() - 1));
     }
+    replayInlineBodies(std::move(conversion));
+    bodiesMade();
     lambdaBodies_ = record.bodies;
     record.type = closure;
     record.end = at_;
