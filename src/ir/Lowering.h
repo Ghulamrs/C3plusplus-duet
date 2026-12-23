@@ -107,6 +107,7 @@ public:
     void setArrowCalls(std::function<bool(syntax::NodeId, std::vector<sema::Resolution> &)> f) { arrowCalls_ = f; }
     // The conversion function `convert` called on a class value, by the value's node - Sema's record ([class.conv.fct]).
     void setConversionCall(std::function<bool(syntax::NodeId, sema::Resolution &)> f) { conversionCall_ = f; }
+    void setLoweringUnder(std::function<void(const std::string &)> f) { loweringUnder_ = f; }
     void setDynamicInits(std::function<bool(std::vector<sema::DynamicInit> &, bool)> f) { dynamicInits_ = f; }
 private:
     friend class Builder;       // M3b.3: a compiler-written function, built from the class's layout with these same pieces
@@ -545,6 +546,7 @@ private:
     std::function<bool(syntax::NodeId, sema::TypedId, std::string &, TypeId &)> assignCall_;
     std::function<bool(syntax::NodeId, std::vector<sema::Resolution> &)> arrowCalls_;
     std::function<bool(syntax::NodeId, sema::Resolution &)> conversionCall_;
+    std::function<void(const std::string &)> loweringUnder_;    // the binding the Typer answers by, for a made static member
     std::function<bool(std::vector<sema::DynamicInit> &, bool)> dynamicInits_;    // the init function's or __tls_init's objects, for the Builder
     std::function<sema::TypedId(const std::string &)> splitBody_;
     sema::TypedId intoCall_;                    // the call elidedCall lowers, whose result goes into a local's alloca

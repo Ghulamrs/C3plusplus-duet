@@ -343,7 +343,8 @@ bool Constexpr::fold(const TypedTree &t, TypedId id, long long *out, const char 
     }
     case syntax::Kind::Cast:
         if (!type->isInteger()) return false;
-        a = n.count == 0 ? nullptr : t.node(t.child(id, n.count - 1)).type;
+        if (n.count == 0) { *out = 0; return true; }     // `T()`, [dcl.init]/8
+        a = t.node(t.child(id, n.count - 1)).type;
         if (a == nullptr || a->isFloating() || a->isPointer()) { *why = "a cast of a floating or pointer value"; return false; }
         if (!fold(t, t.child(id, n.count - 1), &l, why)) return false;
         *out = narrowTo(l, type);
@@ -390,10 +391,40 @@ bool Constexpr::fold(const TypedTree &t, TypedId id, long long *out, const char 
         *why = "a fault the Ast fold reports";
         return false;
     }
+    case syntax::Kind::Call:
+        if (!runTimeCall(t, id)) *why = "a call";
+        return false;
     default:
         *why = syntax::kindName(kind);
         return false;
     }
+}
+
+// Parser::foldAddress over a typed expression that names a whole object, a function or a string: its symbol. `lvalue`: the object's own.
+bool Constexpr::foldAddress(const TypedTree &t, TypedId id, bool lvalue, std::string *symbol, const char **why) const {
+    const TypedNode &n = t.node(id);
+    const syntax::Kind kind = p_.syntaxTree_.node(n.syntax).kind;
+    const Resolution &res = t.resolution(id);
+    if (n.type == nullptr) { *why = "untyped"; return false; }
+    if (kind == syntax::Kind::Paren && n.count == 1) return foldAddress(t, t.child(id, 0), lvalue, symbol, why);
+    if (kind == syntax::Kind::Unary && p_.syntaxTree_.text(n.syntax) == (lvalue ? "*" : "&")) return foldAddress(t, t.child(id, 0), !lvalue, symbol, why);
+    if (kind == syntax::Kind::StringLit && n.literal != 0) { *symbol = t.stringLabel(id); return true; }
+    const bool call = kind == syntax::Kind::Call;
+    if (call && runTimeCall(t, id)) return false;
+    const bool object = res.what == Resolution::Global || res.what == Resolution::StaticMember;
+    if (kind == syntax::Kind::Name && !res.isThreadLocal && !res.symbol.empty()) {
+        if (res.what == Resolution::Function || (object && (lvalue || n.type->isArray()))) { *symbol = res.symbol; return true; }
+        if (object && !n.type->isConst()) return false;     // a pointer variable's value
+    }
+    *why = "an address of a part";
+    return false;
+}
+
+// A call to a named function that is not constexpr, whose value no fold has ([expr.const]/2).
+bool Constexpr::runTimeCall(const TypedTree &t, TypedId call) const {
+    const Resolution &f = t.resolution(call);
+    return f.what == Resolution::Call && !f.symbol.empty() && !f.indirect && constexprFns_.count(f.symbol) == 0 &&
+           (!instantiateForConstant(f.symbol, false) || constexprFns_.count(f.symbol) == 0);
 }
 
 void Constexpr::checkFold(syntax::NodeId s, bool ok, long long value, const Type *asked) const {
@@ -1184,7 +1215,8 @@ bool Constexpr::foldFloating(const TypedTree &t, TypedId id, long double *out, b
         const GlobalSym *g = res.what == Resolution::Global ? p_.lookup_.findGlobal(res.name.empty() ? op : res.name) : nullptr;
         if (type->isFloating() && sc != nullptr && sc->dknown) { *out = sc->dvalue; return true; }
         if (type->isFloating() && g != nullptr && g->isConstantDouble) { *out = g->constantDouble; return true; }
-        *why = "a name with no floating constant";
+        if (type->isInteger() && type->isConst()) *why = "a constant integer's name";
+        else if (res.what != Resolution::StaticMember && res.what != Resolution::Global) *why = "a name with no floating constant";
         return false;
     }
     case syntax::Kind::Conditional: {
@@ -1192,7 +1224,8 @@ bool Constexpr::foldFloating(const TypedTree &t, TypedId id, long double *out, b
         return foldFloating(t, t.child(id, i ? 1 : 2), out, past53, x87Rounded, why);
     }
     case syntax::Kind::Cast:
-        if (n.count == 0 || !type->isArithmetic()) { *why = "a cast to no arithmetic type"; return false; }
+        if (!type->isArithmetic()) { *why = "a cast to no arithmetic type"; return false; }
+        if (n.count == 0) { *out = 0; return true; }     // `T()`, [dcl.init]/8
         if (!foldFloating(t, t.child(id, n.count - 1), out, past53, x87Rounded, why)) return false;
         castDouble(type, p_.target_, out);
         return true;
@@ -1213,6 +1246,9 @@ bool Constexpr::foldFloating(const TypedTree &t, TypedId id, long double *out, b
         *why = "a floating fault";
         return false;
     }
+    case syntax::Kind::Call:
+        if (!runTimeCall(t, id)) *why = "a call";
+        return false;
     default:
         *why = syntax::kindName(kind);
         return false;

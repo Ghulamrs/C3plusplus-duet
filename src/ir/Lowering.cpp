@@ -1550,7 +1550,7 @@ void Lowering::staticConstruction(sema::TypedId var, const std::string &symbol, 
             outside("a static local's default constructor of parameters");
         }
         directCall(g.ctor, g.ctorSig, ops);
-    } else if (plainClass(c) && !(v.count == 1 && objectNode(child(var, 0)))) {
+    } else if (plainClass(c) && !(v.count == 1 && (objectNode(child(var, 0)) || zeroedCast(child(var, 0))))) {
         std::vector<sema::TypedId> parts;     // [stmt.dcl]/4: `static P p = { g(x), 1 };`, placed leaf by leaf
         for (std::uint32_t i = 0; i < v.count; i++) parts.push_back(child(var, i));
         aggregateInit(obj, c, parts);

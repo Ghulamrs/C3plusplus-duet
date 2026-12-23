@@ -5327,7 +5327,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                                     slots->second.result != 0 && slots->second.result == p_.declaredLocals_.at(id.v).offset;
             // R5 step 32: a class the read named itself (`std::string s;` under T = a class): its constructor and destructor are the read's.
             // R5-e: one over the parameters (`T x(a)`, `Vec<T> out;`) is built by the constructor the binding chooses (ownedLocal, below).
-            if (readElided) {
+            if (n.kind == Kind::Var && id.v == body.v) {     // a static data member's own `var`: builtStored's
+            } else if (readElided) {
                 elided.push_back(id.v);
             } else if (by != nullptr && by->unqualified()->isStructOrUnion() && (overRead(v->second) || overRead(s, v->second))) {
                 const auto dl = p_.declaredLocals_.find(id.v);
@@ -7030,8 +7031,8 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                     }
                     if (keep && pattern.functions.size() > fnsHad) keepRead(start, pattern.functions.back());
                     if (keep) outOfLineClass_[start] = made;
-                    for (std::size_t i = p_.syntaxTree_.size(); keep && o.isData && i > mark && readStatic_.count(start) == 0; i--)
-                        if (p_.syntaxTree_.node(syntax::NodeId(static_cast<std::uint32_t>(i))).kind == syntax::Kind::Var) readStatic_[start] = syntax::NodeId(static_cast<std::uint32_t>(i));
+                    for (std::size_t i = p_.syntaxTree_.size(); keep && o.isData && i > mark && readBody_.count(start) == 0; i--)
+                        if (p_.syntaxTree_.node(syntax::NodeId(static_cast<std::uint32_t>(i))).kind == syntax::Kind::Var) readBody_[start] = syntax::NodeId(static_cast<std::uint32_t>(i));
                 }
                 // Each held member body is a read of its own: one refused leaves the others read.
                 for (std::size_t b = 0; door != ReadOutOfLine && b < bodies.size(); b++) {
@@ -7281,16 +7282,15 @@ bool Templates::staticValue(syntax::NodeId id, const Specialization &cls, const 
 
 // R6: `template <class T> int Box<T>::count = 0;` made from its read, the class's binding in `given`; else why not.
 std::string Templates::madeStatic(const Specialization &cls, const TemplateDecl::OutOfLine &o, const Substituted &given) {
-    const std::map<std::size_t, syntax::NodeId>::const_iterator read = readStatic_.find(o.start);
+    const std::map<std::size_t, syntax::NodeId>::const_iterator read = readBody_.find(o.start);
     const std::string tag = cls.key + (o.nested.empty() ? "" : "::" + o.nested);
     const Type *owner = p_.lookup_.findTypedef(tag);
     const Type::StaticMember *m = owner != nullptr ? owner->findStaticMember(o.member) : nullptr;
-    if (read == readStatic_.end() || m == nullptr) return "not read";
+    if (read == readBody_.end() || m == nullptr) return "not read";
     if (p_.inClassConstexprStatics_.count(m->symbol) != 0) return std::string();
     if (m->isThreadLocal) return "a thread_local one";
     const Type *of = m->type->isArray() ? m->type->innermostElement() : m->type;
-    if (of->isReference()) return "a reference";
-    if (of->isStructOrUnion() && p_.hasConstructors(of->unqualified()->tag())) return "of a class with constructors";
+    if (of->isReference() || (of->isStructOrUnion() && p_.hasConstructors(of->unqualified()->tag()))) return madeStored(cls, o, given, tag, owner, *m);
     Substituted s = given;
     ownNested(tag, &s);
     const syntax::Tree &st = p_.syntaxTree_;
@@ -7302,13 +7302,112 @@ std::string Templates::madeStatic(const Specialization &cls, const TemplateDecl:
     init.pos = st.node(read->second).loc;
     for (std::uint32_t c = first; form != 0 && c < st.node(read->second).count; c++) {
         Init item;
-        if (!staticValue(st.child(read->second, c), cls, owner, s, o.start, &item)) return "its value not folded";
+        if (!staticValue(st.child(read->second, c), cls, owner, s, o.start, &item)) return madeStored(cls, o, given, tag, owner, *m);
         if (form == 1) init = std::move(item);
         else init.items.push_back(std::move(item));
     }
     if (form == 1 && init.value == nullptr) return "its value not folded";
     p_.defineStaticObject(tag + "::" + o.member, owner, *m, form == 0 ? nullptr : &init, st.node(read->second).loc, *p_.current_);
     return std::string();
+}
+
+// The same where the object is stored before main, [basic.start.init]/2: its `var` shaped as a member's body is and typed under the
+// binding its symbol keys - a reference bound, a class built by the constructor chosen, any other value assigned.
+std::string Templates::madeStored(const Specialization &cls, const TemplateDecl::OutOfLine &o, const Substituted &given, const std::string &tag,
+                                  const Type *owner, const Type::StaticMember &m) {
+    const syntax::NodeId var = readBody_.at(o.start);
+    const std::string full = tag + "::" + o.member;
+    const std::unordered_map<std::uint32_t, int>::const_iterator f = p_.varForms_.find(var.v);
+    const int form = f == p_.varForms_.end() ? 0 : f->second;
+    const Type *const type = m.type->unqualified();
+    if (type->isArray() || form >= 2) return "an array's or a braced list's value stored before main";
+    PendingBody init;
+    init.tag = tag, init.start = o.start, init.local = o.member, init.key = full;
+    init.which = PendingBody::npos();
+    Bound made;
+    const std::string shape = memberShape(cls, init, given, &made);
+    if (shape.compare(0, 8, "covered:") != 0) return shape.compare(0, 10, "replayed: ") == 0 ? shape.substr(10) : shape;
+    Parser::StaticGuard built;
+    const bool constructed = type->isStructOrUnion() && p_.hasConstructors(type->tag());
+    if (constructed) {
+        std::size_t chosen = 0;
+        const std::string why = builtStored(var, type, made.s, made.calls, &chosen);
+        if (!why.empty()) return why;
+        built.built = true;
+        built.copied = chosen == static_cast<std::size_t>(-1);
+        if (!built.copied) built.ctor = p_.lookup_.functions_[chosen].symbol, built.ctorSig = temporarySignature(chosen);
+        if (form == 0) p_.requireConstInitialised(m.type, full, p_.syntaxTree_.node(var).loc);
+    }
+    bound_[m.symbol] = made;
+    std::string address;
+    if (!constructed) {
+        const std::size_t strings = p_.current_->module.data.strings.size();
+        const int labels = p_.strings_;
+        const std::string why = storedValue(p_.syntaxTree_.child(var, p_.syntaxTree_.node(var).count - 1), m, &address);
+        if (!why.empty()) {     // the replay makes its own strings
+            p_.current_->module.data.strings.resize(strings), p_.strings_ = labels;
+            bound_.erase(m.symbol);
+            return why;
+        }
+    }
+    madeUses(m.symbol);
+    if (constructed) p_.staticGuards_[m.symbol] = built, symbolUsed(built.ctor);
+    if (address.empty()) p_.storeStaticObject(full, owner, m, var, *p_.current_);
+    else symbolUsed(address), p_.defineStaticAddress(full, owner, m, address, *p_.current_);
+    return std::string();
+}
+
+// The constructor that builds such a member of class `cls`, as a local's (ownedLocal), or by the copy or move of a `C(...)` of its own.
+std::string Templates::builtStored(syntax::NodeId var, const Type *cls, const Substituted &s,
+                                   const std::map<std::uint32_t, std::size_t> &calls, std::size_t *chosen) {
+    const syntax::NodeId value = p_.syntaxTree_.node(var).count == 1 ? p_.syntaxTree_.child(var, 0) : syntax::NodeId();
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(value.v);
+    const std::map<std::uint32_t, std::size_t>::const_iterator c = calls.find(value.v);
+    const Type *temporary = c != calls.end() ? boundTemporary(c->second) : nullptr;
+    if (value.valid() && c == calls.end() && r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Temporary) temporary = r->second.type;
+    *chosen = static_cast<std::size_t>(-1);
+    std::string why = ownedShape(var, cls, false, false);
+    if (why.empty() && temporary != nullptr && temporary->unqualified() == cls) {
+        const Signature *f = nullptr;
+        why = movedConstructor(cls, &f);
+        if (why.empty() && f != nullptr && (f->isExplicit || f->deleted || f->access != Access::Public)) why = "a copy or move not to be chosen";
+        if (f != nullptr) *chosen = static_cast<std::size_t>(f - &p_.lookup_.functions_[0]);
+    } else if (why.empty()) {
+        why = ownedLocal(var, s, calls, chosen);
+    }
+    return why;
+}
+
+// What keeps a value from what the parser would make of it: an address laid in the image, in `address`, else a store before main.
+std::string Templates::storedValue(syntax::NodeId value, const Type::StaticMember &m, std::string *address) {
+    const bool reference = m.type->isReference();
+    const Type *const type = (reference ? m.type->referent() : m.type)->unqualified();
+    sema::Typer typer(p_);
+    const sema::TypedId t = typer.typedUnder(value, m.symbol);
+    const Type *got = typer.tree().node(t).type;
+    if (got == nullptr) return "a value not typed";
+    const Type *const object = got->isReference() ? got->referent() : got;
+    got = object->unqualified();
+    if (type->isPointer() && !reference && (got->isArray() || got->isFunction()))
+        got = p_.types_.pointerTo(got->isArray() ? got->pointee() : got);
+    if (got != type && !(type->isPointer() && got->isPointer() && p_.types_.withConst(got->pointee()) == type->pointee()) &&
+        (reference || !(got->isArithmetic() && type->isArithmetic()))) return "a value of another type";
+    if (reference && object->isConst() && !m.type->referent()->isConst()) return "a reference that can write to a const";
+    const char *why = nullptr;
+    bool folded = false;
+    if (reference || type->isPointer()) {
+        if (p_.constant_.foldAddress(typer.tree(), t, reference, address, &why)) return std::string();
+        const Type *const f = why == nullptr && reference ? p_.types_.type(typer.tree().resolution(t).type) : nullptr;
+        if (f != nullptr && !(f->isFunction() && f->returns()->isReference() && !f->returns()->isRValueReference())) why = "a temporary";
+    } else if (type->isFloating()) {
+        long double d = 0;
+        bool past53 = false, x87 = false;
+        folded = p_.constant_.foldFloating(typer.tree(), t, &d, &past53, &x87, &why);
+    } else if (!type->isStructOrUnion()) {
+        long long v = 0;
+        folded = p_.constant_.fold(typer.tree(), t, &v, &why);
+    }
+    return folded ? "a constant" : why != nullptr ? std::string("a value not decided: ") + why : std::string();
 }
 
 // Where a specialization's read is kept: its pack's length's (readArity), else the template's one read.
@@ -10274,6 +10373,7 @@ std::string Templates::localClassesMade(syntax::NodeId body, std::size_t which, 
         const syntax::NodeId id = work.back();
         work.pop_back();
         const bool lambda = p_.syntaxTree_.node(id).kind == syntax::Kind::Lambda;     // its call operator is a body of its own
+        if (lambda && which >= p_.lookup_.functions_.size()) return "a lambda outside a function";
         if (lambda && p_.lambdaFacts_.count(id.v) == 0) return "a lambda whose captures the read did not record whole";
         for (std::uint32_t c = 0; !lambda && c < p_.syntaxTree_.node(id).count; c++) work.push_back(p_.syntaxTree_.child(id, c));
         if (p_.syntaxTree_.node(id).kind != syntax::Kind::Var) continue;
@@ -10296,6 +10396,7 @@ std::string Templates::localClassesMade(syntax::NodeId body, std::size_t which, 
             if (a.isType) dig.push_back(a.type);
     }
     std::sort(found.begin(), found.end(), [&](const Type *a, const Type *b) { return p_.localClassAt_[a->tag()] < p_.localClassAt_[b->tag()]; });
+    if (found.empty()) return std::string();
     const std::string &owner = p_.lookup_.functions_[which].symbol;
     // A made closure's call operator still to make: one the replay or an earlier asking defined is owed nothing.
     const auto owed = [&](const Type *read, const Type *made) {
@@ -12454,8 +12555,9 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     const std::map<std::size_t, syntax::NodeId>::const_iterator read = readBody_.find(readOf(body));
     if (read == readBody_.end()) return "replayed: no body read at the declaration";
     if (body.freeFunction) return "replayed: a friend defined in its class";
-    if (body.which >= p_.lookup_.functions_.size()) return "replayed: no overload of its own to key the binding by";
-    if (replayed_.count(p_.lookup_.functions_[body.which].symbol) != 0)
+    const bool data = p_.syntaxTree_.node(read->second).kind == syntax::Kind::Var;     // a static data member's definition (madeStored)
+    if (!data && body.which >= p_.lookup_.functions_.size()) return "replayed: no overload of its own to key the binding by";
+    if (!data && replayed_.count(p_.lookup_.functions_[body.which].symbol) != 0)
         return replayCensus_["member: replayed: its made body is outside the lowering"]++, "replayed: its made body is outside the lowering";
     // A folded static the binding gives another value is typed by the made class's (Typer::typeNode) where the body reads it at run
     // time. Any constant the read folded - a case label, a sizeof, an enumerator, an array's bound, `Tag<N>::v` - may hold the read's
@@ -12536,9 +12638,9 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     const std::string value = valueDependent ? valueShape(read->second, cls, &made->values, s.to.empty() ? nullptr : s.to.back()) : std::string();
     if (!value.empty()) return "replayed: " + value;
     std::vector<syntax::NodeId> requests;
-    readReturns_ = p_.lookup_.functions_[body.which].returns;
+    readReturns_ = data ? nullptr : p_.lookup_.functions_[body.which].returns;
     bodyReturns_ = readReturns_ != nullptr ? substitute(s, readReturns_).type : nullptr;
-    bodyThis_ = p_.lookup_.functions_[body.which].isStaticMember ? -1 : p_.lookup_.functions_[body.which].constThis ? 1 : 0;
+    bodyThis_ = data || p_.lookup_.functions_[body.which].isStaticMember ? -1 : p_.lookup_.functions_[body.which].constThis ? 1 : 0;
     struct CopiesBack { Copies *&at, *was; ~CopiesBack() { at = was; } } copiesBack = { copiesHeld_, copiesHeld_ };
     copiesHeld_ = &made->copies;
     std::vector<std::uint32_t> casts, *const outerCasts = castsHeld_;
@@ -12596,7 +12698,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     plainsHeld_ = outerPlains;
     if (!asked.empty()) return "replayed: under the class's binding, " + asked;
     // A noexcept member's requested call that may throw: the replay's [except.spec]/9 wrap, which madeWithoutReplay lays (Itanium).
-    for (std::size_t q = 0; q < requests.size() && p_.lookup_.functions_[body.which].isNoexcept; q++)
+    for (std::size_t q = 0; !data && q < requests.size() && p_.lookup_.functions_[body.which].isNoexcept; q++)
         if (made->calls.count(requests[q].v) != 0 && !p_.lookup_.functions_[made->calls.at(requests[q].v)].isNoexcept)
             made->throws = !p_.target_.microsoftNames();
     returnsConverted_ = &made->converts;

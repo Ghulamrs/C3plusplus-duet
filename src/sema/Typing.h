@@ -93,7 +93,7 @@ struct StaticGuard {
 };
 
 // One object of the init function (M3b.3): its `var` typed, its symbol, how it was built, and a template static's guard.
-struct DynamicInit { TypedId var; std::string symbol, once; StaticGuard built; };
+struct DynamicInit { TypedId var; std::string symbol, once, under; StaticGuard built; };     // under: the binding a made one's read is typed by
 
 // A `new` or `delete` as the parser built it (M3b.2): the global allocation function it called, the type made or freed,
 // the initialiser - 0 none, 1 value-initialised, 2 one value - and `why` where the SSA lowering may not take it.
@@ -236,6 +236,7 @@ public:
     void typeAggregateDefaults();   // what a braced list leaves to member initialisers ([dcl.init.aggr]/7, C++14)
     TypedId memberDefault(const std::string &ctor, const std::string &member) const;
     bool staticGuard(const std::string &symbol, StaticGuard &out) const;   // false where guardOnce built none
+    void loweringUnder(const std::string &binding) { lowered_ = binding; }
     bool dynamicInits(std::vector<DynamicInit> &out, bool tls);    // the init function's or __tls_init's, in order; false where one was not recorded whole
     bool guardedStatic(const std::string &symbol) const;  // a static local built at run time, under its guard   // a pack was expanded in the body: one node stands for its members   // Parser::scopedFunctions_'s bits, 0 for a body at file scope
     // The constructor the parser chose, in constructor `ctor`, for a member an entry at `pos` names (0: one the list leaves alone), and

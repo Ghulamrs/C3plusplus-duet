@@ -1584,7 +1584,7 @@ private:
     std::vector<int> dynInitGuards_;
     // The same statements as the SSA builder reads them (M3b.3): each object's, by its symbol, `var` node and count, in order;
     // a template static's weak guard by symbol; and the count finishDynamicInit made one function of.
-    struct DynamicInit { std::string symbol; syntax::NodeId var; std::size_t statements; bool tls; };
+    struct DynamicInit { std::string symbol; syntax::NodeId var; std::size_t statements; bool tls, made; };     // made: from a read, its binding by `symbol`
     std::vector<DynamicInit> dynInits_;
     std::map<std::string, std::string> dynInitOnce_;
     std::size_t dynInitStatements_ = 0, tlsInitStatements_ = 0, dynInitMark_ = 0;
@@ -1681,6 +1681,8 @@ private:
     void readStaticInitialiser(const Type *type);
     void defineStaticObject(const std::string &full, const Type *owner, const Type::StaticMember &member, Init *init, std::size_t pos,
                             Program &program);
+    void defineStaticAddress(const std::string &full, const Type *owner, const Type::StaticMember &member, const std::string &address, Program &program);
+    void storeStaticObject(const std::string &full, const Type *owner, const Type::StaticMember &member, syntax::NodeId var, Program &program);
     // **What a static member *defined* out of line is worth when read** - the
     // [expr.const]/3 read-back a namespace-scope const already makes.
     struct StaticConst {
@@ -2490,6 +2492,7 @@ private:
                                        Init &in, bool once);
     // The weak guard a template's static member is built under, so a second
     // unit's copy does not build it again; wraps `body` and returns the test.
+    std::string templateMemberGuard(const std::string &symbol);
     Kept guardTemplateMember(const std::string &symbol,
                                 std::vector<Kept> body);
     // The initialiser inside the parentheses of `int z(5);` - one expression, [dcl.init]/16.

@@ -905,7 +905,9 @@ bool Typer::dynamicInits(std::vector<DynamicInit> &out, bool tls) {
         if (d.tls != tls) continue;
         if (!d.var.valid() || d.symbol.empty()) return false;
         DynamicInit e;
+        if (d.made) e.under = binding_ = d.symbol;
         e.var = typeFunction(d.var);
+        binding_.clear();
         e.symbol = d.symbol;
         const auto once = p_.dynInitOnce_.find(d.symbol);
         if (once != p_.dynInitOnce_.end()) e.once = once->second;

@@ -70,6 +70,8 @@ public:
     bool fold(const TypedTree &t, TypedId id, long long *out, const char **why) const;
     // foldDouble's over a typed expression (3R-d, eighth lane): its own reader, foldDouble's arithmetic.
     bool foldFloating(const TypedTree &t, TypedId id, long double *out, bool *past53, bool *x87Rounded, const char **why) const;
+    bool foldAddress(const TypedTree &t, TypedId id, bool lvalue, std::string *symbol, const char **why) const;
+    bool runTimeCall(const TypedTree &t, TypedId call) const;
     bool foldObject(const TypedTree &t, TypedId id, ConstObject *out, const char **why) const;     // a typed `T(a, b)` (ninth lane)
     std::string foldReport(int *differ) const;
     long long narrowTo(long long v, const Type *t) const;
