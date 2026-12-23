@@ -1208,8 +1208,14 @@ static const char TemplateCallee[] =
     "a qualified or explicit-argument call a function template may answer, which the replay deduces or specializes";
 static const char DependentArgument[] = "a call with a type-dependent argument or a dependent-name callee, resolved at the instantiation";
 
+static bool holdsString(const syntax::Tree &st, syntax::NodeId id) {
+    bool held = st.node(id).kind == syntax::Kind::StringLit;
+    for (std::uint32_t c = 0; !held && c < st.node(id).count; c++) held = holdsString(st, st.child(id, c));
+    return held;
+}
+
 // [temp.nondep]: a call with no type-dependent part is bound at the definition, so the read's record is the replay's - here
-// a named function of scalars that is no specialization; the rest replays by name. The callee's use is made in callsUsed.
+// a named function that is no specialization; the rest replays by name. The callee's use is made in callsUsed.
 std::string Templates::nondependentCall(syntax::NodeId call) const {
     const syntax::Tree &st = p_.syntaxTree_;
     const auto templateCallee = [&]() -> bool {
@@ -1235,14 +1241,16 @@ std::string Templates::nondependentCall(syntax::NodeId call) const {
     if (r->second.indirect ? !viaMember : r->second.symbol.empty() || calleeKind == syntax::Kind::Member)
         return "a call through a value, a member or a class, or one the read did not resolve";
     const Type &f = *r->second.type;
-    bool scalars = f.returns()->isVoid() || f.returns()->isScalar(), byReference = false;     // R6: variadic too, its arguments the read's ([temp.nondep])
-    for (const Type *q : f.params()) {     // `std::remove(b, e, &r)`: a template's `const T &` of a scalar, deduced as it is requested
-        const bool held = q->isReference() && !q->isRValueReference() && q->referent()->isScalar();
-        scalars = scalars && (q->isScalar() || held), byReference = byReference || held;
-    }
+    bool scalars = f.returns()->isVoid() || f.returns()->isScalar();     // R6: variadic too, its arguments the read's ([temp.nondep])
+    for (const Type *q : f.params())     // `std::remove(b, e, &r)`: a template's `const T &` of a scalar, deduced as it is requested
+        scalars = scalars && (q->isScalar() || (q->isReference() && !q->isRValueReference() && q->referent()->isScalar()));
     std::vector<const Type *> fixed;
     if (!scalars && templateCallee() && fixedArguments(call, &fixed)) return TemplateCallee;
-    if (!scalars || (byReference && !templateCallee())) return "a call of a function over a class, a reference or variadic arguments";
+    if (!scalars && templateCallee()) return "a call of a function template over a class, a reference or variadic arguments";
+    for (std::uint32_t q = 0; q < f.params().size() && q + 1 < st.node(call).count; q++) {     // R6: over any other types, its record and temporaries the read's
+        const Type *p = f.params()[q]->isReference() ? f.params()[q]->referent() : f.params()[q];
+        if (p->unqualified()->isStructOrUnion() && holdsString(st, st.child(call, q + 1))) return "a call of a function over a class made of a string, whose label the replay gives it";
+    }
     for (std::size_t q = 0; !viaMember && q < specializations_.size(); q++)
         if (specializations_[q].symbol == r->second.symbol) return "a call of a specialization, which the replay asks for";
     // `value(&head_)`: a function template the read deduced is no specialization the read made - the replay asks for it.
@@ -2541,6 +2549,7 @@ void Templates::callsUsed(syntax::NodeId body, const std::map<std::uint32_t, std
         const syntax::NodeId id = work.back();
         work.pop_back();
         for (std::uint32_t c = 0; c < p_.syntaxTree_.node(id).count; c++) work.push_back(p_.syntaxTree_.child(id, c));
+        for (const std::string &read : readBuilt(id)) symbolUsed(read);
         const std::map<std::uint32_t, std::size_t>::const_iterator chosen = calls.find(id.v);
         const syntax::Kind k = p_.syntaxTree_.node(id).kind;     // a Binary's, a Unary's or a Postfix's: boundOperator's or boundUnary's
         if ((k == syntax::Kind::Call || k == syntax::Kind::Binary || k == syntax::Kind::Unary || k == syntax::Kind::Postfix ||
@@ -2598,6 +2607,30 @@ std::vector<std::string> Templates::readChosen(syntax::NodeId id) const {
     if (c != p_.conversionCalls_.end() && c->second < p_.resolvedTable_.size() && p_.resolvedTable_[c->second].what == Parser::Resolved::Call)
         chosen.push_back(p_.resolvedTable_[c->second].symbol);
     return chosen;
+}
+
+// What the read built at a construct: a temporary's constructor or a class argument's copy, and the destructor of each
+// and of what a call returns by value ([class.temporary]/4).
+std::vector<std::string> Templates::readBuilt(syntax::NodeId id) const {
+    std::vector<std::string> built;
+    const auto builds = [&](const std::string &ctor, const Type *cls) {
+        if (!ctor.empty()) built.push_back(ctor);
+        const Signature *d = cls != nullptr && !p_.dependentType(cls) && cls->unqualified()->isStructOrUnion() ? p_.destructorOf(cls->unqualified()) : nullptr;
+        if (d != nullptr) built.push_back(d->symbol);
+    };
+    const auto made = [&](const std::string &ctor, const Type *signature) {
+        if (signature != nullptr && signature->isFunction() && !signature->params().empty()) builds(ctor, signature->params()[0]->pointee());
+    };
+    const std::unordered_map<std::uint32_t, Parser::TemporaryBuilt>::const_iterator t = p_.temporaryBuilt_.find(id.v), v = p_.convertedBuilt_.find(id.v);
+    const std::unordered_map<std::uint64_t, Parser::ArgumentCopy>::const_iterator copy = p_.argumentCopies_.find(Parser::copyKey(id, TypeId()));
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
+    if (t != p_.temporaryBuilt_.end()) made(t->second.symbol, t->second.signature);
+    if (v != p_.convertedBuilt_.end()) made(v->second.symbol, v->second.signature);
+    if (copy != p_.argumentCopies_.end()) made(copy->second.symbol, copy->second.signature);
+    if (p_.syntaxTree_.node(id).kind == syntax::Kind::Call && r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Call &&
+        r->second.type != nullptr && r->second.type->isFunction())
+        builds(std::string(), r->second.type->returns());
+    return built;
 }
 
 void Templates::madeUses(const std::string &symbol) {
@@ -5285,7 +5318,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         if (n.kind == Kind::Var && p_.declaredLocals_.count(id.v) != 0 && !p_.declaredLocals_.at(id.v).staticName.empty())
             return "a static local, its object the read's under the pattern's name, which the replay defines under its own";     // [stmt.dcl]/4
         if (pass == 1 && (n.marks & (syntax::TypeDependent | syntax::DependentName)) == 0)
-            for (const std::string &read : readChosen(id))
+            for (const std::vector<std::string> &list : { readChosen(id), readBuilt(id) })
+            for (const std::string &read : list)
                 if (functionOf(read) == p_.lookup_.functions_.size()) return "a construct the read bound to a specialization not made, which the replay asks for";
         if (pass == 1) {
             // A bound class is reached, never copied: no operator, assignment or return over its object, no local of a class by value.
@@ -7774,9 +7808,17 @@ static const char *frameStepName(char kind) {
     return "a step the check does not know";
 }
 
-// The scalar or void a bound call returns by value, the value endFullExpression keeps for the read's dependent call (void: none); else null.
-const Type *Templates::keptValue(syntax::NodeId e, const Bound &b) const {
+// The scalar or void a full expression is under `b`, the value endFullExpression keeps for the read's dependent one (void: none):
+// what a bound call returns by value, an operator's as the Typer types it; else null.
+const Type *Templates::keptValue(syntax::NodeId e, const Bound &b) {
     const syntax::Tree &st = p_.syntaxTree_;
+    if (st.node(e).kind != syntax::Kind::Call && !holdsString(st, e)) {
+        bound_[" kept"] = b;
+        const Type *v = p_.types_.type(Typer(p_).typeUnder(e, " kept"));
+        bound_.erase(" kept");
+        if (v != nullptr && v->isReference()) v = v->referent();
+        return v != nullptr && v->isScalar() && !p_.dependentType(v) ? v->unqualified() : nullptr;
+    }
     std::map<std::uint32_t, const Type *>::const_iterator m = b.members.find(e.v);
     if (m == b.members.end() && st.node(e).kind == syntax::Kind::Call && st.node(e).count != 0) m = b.members.find(st.child(e, 0).v);     // `throws.push_back(t)`
     const std::map<std::uint32_t, std::size_t>::const_iterator c = b.calls.find(e.v);
@@ -8736,12 +8778,7 @@ std::string Templates::constexprMade(const PendingBody &body, const std::string 
     if (b == bound_.end() || cls == nullptr) return no + "no bound read";
     const Signature &f = p_.lookup_.functions_[body.which];
     const syntax::Tree &st = p_.syntaxTree_;
-    for (std::vector<syntax::NodeId> work(1, b->second.read); !work.empty(); ) {
-        const syntax::NodeId id = work.back();
-        work.pop_back();
-        if (st.node(id).kind == syntax::Kind::StringLit) return no + "a string";     // typed, it takes its label too soon
-        for (std::uint32_t c = 0; c < st.node(id).count; c++) work.push_back(st.child(id, c));
-    }
+    if (holdsString(st, b->second.read)) return no + "a string";     // typed, it takes its label too soon
     Typer typer(p_);
     const TypedId fn = typer.typedUnder(b->second.read, symbol);
     out->tree = typer.tree();

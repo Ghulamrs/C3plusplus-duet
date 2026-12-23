@@ -891,9 +891,36 @@ template-subst-move-read x86_64-windows 3 member: substituted with no replay
 template-subst-move-read x86_64-windows 4 substituted with no replay
 template-subst-move-read tms6747 3 member: substituted with no replay
 template-subst-move-read tms6747 4 substituted with no replay
-template-subst-xvalue-arg x86_64-linux 4 member: substituted with no replay
+template-subst-xvalue-arg x86_64-linux 7 member: substituted with no replay
 template-subst-xvalue-arg x86_64-linux 1 substituted with no replay
-template-subst-xvalue-arg x86_64-windows 4 member: substituted with no replay
+template-subst-xvalue-arg x86_64-windows 7 member: substituted with no replay
 template-subst-xvalue-arg x86_64-windows 1 substituted with no replay
-template-subst-xvalue-arg tms6747 4 member: substituted with no replay
+template-subst-xvalue-arg tms6747 7 member: substituted with no replay
 template-subst-xvalue-arg tms6747 1 substituted with no replay
+template-nondependent-call-types x86_64-linux 8 member: substituted with no replay
+template-nondependent-call-types x86_64-linux 2 substituted with no replay
+template-nondependent-call-types x86_64-windows 8 member: substituted with no replay
+template-nondependent-call-types x86_64-windows 2 substituted with no replay
+template-nondependent-call-types tms6747 8 member: substituted with no replay
+template-nondependent-call-types tms6747 2 substituted with no replay
+template-subst-depref x86_64-linux 19 member: substituted with no replay
+template-subst-depref x86_64-windows 19 member: substituted with no replay
+template-subst-depref tms6747 19 member: substituted with no replay
+template-subst-local-implicit-members x86_64-linux 40 member: substituted with no replay
+template-subst-local-implicit-members x86_64-linux 1 substituted with no replay
+template-subst-local-implicit-members x86_64-windows 40 member: substituted with no replay
+template-subst-local-implicit-members x86_64-windows 1 substituted with no replay
+template-subst-local-implicit-members tms6747 40 member: substituted with no replay
+template-subst-local-implicit-members tms6747 1 substituted with no replay
+template-subst-unaryderef x86_64-linux 2 member: substituted with no replay
+template-subst-unaryderef x86_64-linux 5 substituted with no replay
+template-subst-unaryderef x86_64-windows 2 member: substituted with no replay
+template-subst-unaryderef x86_64-windows 5 substituted with no replay
+template-subst-unaryderef tms6747 2 member: substituted with no replay
+template-subst-unaryderef tms6747 5 substituted with no replay
+two-phase-nondependent-bound x86_64-linux 1 member: substituted with no replay
+two-phase-nondependent-bound x86_64-linux 1 substituted with no replay
+two-phase-nondependent-bound x86_64-windows 1 member: substituted with no replay
+two-phase-nondependent-bound x86_64-windows 1 substituted with no replay
+two-phase-nondependent-bound tms6747 1 member: substituted with no replay
+two-phase-nondependent-bound tms6747 1 substituted with no replay

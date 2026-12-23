@@ -598,6 +598,7 @@ public:
     void symbolUsed(const std::string &read);     // the function of the read's symbol under the binding, marked used
     std::size_t functionOf(const std::string &read) const;     // the unit's function of the read's symbol under the binding, or its count
     std::vector<std::string> readChosen(syntax::NodeId id) const;     // the functions the read chose at a non-dependent operator, arrow or conversion
+    std::vector<std::string> readBuilt(syntax::NodeId id) const;      // the constructors and destructors of the class values the read made there
     std::map<std::size_t, syntax::NodeId> readBody_;            // a function template's read body, by its `afterParams`
     std::map<std::string, std::string> madeDisplay_;     // a made member template's specialization as a debugger names it, by its symbol
     std::map<std::size_t, const Type *> aliasRead_;             // an alias template's type-id as its read declares it, by its `aliasAt`
@@ -851,7 +852,7 @@ public:
     bool guardOwed(const Type *built, const Type *asRead) const;     // a pad the replay lays for it and the read did not
     std::size_t guardsOwed(const PendingBody &body, const Substituted &s) const;     // every such pad of a constructor, none stopping
     std::string memberConstructor(syntax::NodeId init, const Type *mc, const Substituted &s, const Bound &b, const Signature **chosen);
-    const Type *keptValue(syntax::NodeId e, const Bound &b) const;
+    const Type *keptValue(syntax::NodeId e, const Bound &b);
     bool boundByReference(syntax::NodeId arg, const Bound &b) const;
     std::string constructorFor(const Type *mc, const std::vector<const Type *> &argTypes, const std::string &what, const Signature **chosen,
                                const Ranking &how = Ranking());
