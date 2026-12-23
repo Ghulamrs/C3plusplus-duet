@@ -354,6 +354,10 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
         probe template-subst-shared-count-new $arch "-check=templates falling back=0 classes=0 functions=0 members=0 member-templates=0 sfinae-trials=0 constexpr-ahead=0 aliases=0 defaults=0"
         CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch $arch -templates=subst -S tests/cases/template-subst-sfinaemade.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-sfinaemade.$arch"
         probe template-subst-sfinaemade $arch "-check=templates falling back=1 classes=1 functions=0 members=0 member-templates=0 sfinae-trials=0 constexpr-ahead=0 aliases=0 defaults=0"
+        if [ "$arch" = x86_64-linux ]; then for c in member-template-bare-name member-template-out-of-line template-subst-scalar-from-class-result; do
+            $CXX1 -nologo -arch $arch -O0 -g -S tests/cases/$c.cpp -o "$OUT/$c.g.s" 2> /dev/null; $CXX1 -nologo -arch $arch -O0 -g -templates=subst -S tests/cases/$c.cpp -o "$OUT/$c.gs.s" 2> /dev/null
+            [ "$(grep -h '\.asciz' "$OUT/$c.g.s" | sort)" = "$(grep -h '\.asciz' "$OUT/$c.gs.s" | sort)" ] || { echo "FAIL $c: a made body's name under -g is not the replay's"; bad=$((bad + 1)); }
+        done; fi
         CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch $arch -templates=subst -S tests/cases/template-subst-make-shared-explicit.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-make-shared-explicit.$arch"
         probe template-subst-make-shared-explicit $arch "-check=templates falling back=0 classes=0 functions=0 members=0 member-templates=0 sfinae-trials=0 constexpr-ahead=0 aliases=0 defaults=0"
         CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch $arch -templates=subst -S tests/cases/template-subst-make-shared-moved.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-make-shared-moved.$arch"

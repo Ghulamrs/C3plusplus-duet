@@ -8301,6 +8301,8 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
     }
     g.setNoexcept(f->isNoexcept()); g.setExceptionSpec(f->exceptionSpec()); g.setHasLandingPads(pads);
     if (!sp.display.empty() && f->name() == sp.name) g.setDisplayName(Type::displaySpelling(sp.display));
+    const std::map<std::string, std::string>::const_iterator d = madeDisplay_.find(g.symbol());
+    if (d != madeDisplay_.end()) g.setDisplayName(Type::displaySpelling(d->second));
     g.setHasThis(f->hasThis());
     g.setInline(!internal);       // an instantiation replays inline: vague linkage unless internal
     return std::string();
@@ -9018,7 +9020,11 @@ std::string Templates::builtApart(const std::string &symbol, const Built &own) c
 // replay's definition path names it (a covered class has no base, so no virtual base splits it).
 void Templates::memberNamed(const PendingBody &body, Function *g) const {
     const Type *const cls = p_.lookup_.findTypedef(body.tag);
-    if (cls != nullptr) g->setDisplayName(Type::displaySpelling(cls->displayTag() + "::" + g->name()));
+    const std::map<std::string, std::string>::const_iterator d = madeDisplay_.find(g->symbol());     // a member template's, with its arguments
+    const std::string own = body.which < p_.lookup_.functions_.size() ? p_.lookup_.functions_[body.which].name : std::string();
+    if (d != madeDisplay_.end()) g->setDisplayName(Type::displaySpelling(d->second));
+    else if (cls != nullptr)     // `operator T`'s under the binding, as the made class declares it
+        g->setDisplayName(Type::displaySpelling(cls->displayTag() + "::" + (own.compare(0, 9, "operator ") == 0 ? own : g->name())));
     if (cls == nullptr || p_.target_.microsoftNames() || body.which >= p_.lookup_.functions_.size()) return;
     std::string alias, why;
     if (body.key == Parser::destructorKey(body.tag)) itaniumDestructorName(body.tag, cls, false, &alias);
@@ -13365,6 +13371,9 @@ std::string Templates::madeMemberTemplate(const TemplateDecl &mt, const Owed &w,
     if (why.compare(0, 8, "covered:") != 0) return why;
     bound_[p_.lookup_.functions_[at].symbol] = made;
     memberMade_[body.start] = std::make_pair(p_.lookup_.functions_[at].symbol, made.s);
+    const Type *const ownType = p_.lookup_.findTypedef(mt.ownerTag);     // as the replay's definition names it: its class's whole name too
+    if (ownType != nullptr)
+        madeDisplay_[p_.lookup_.functions_[at].symbol] = ownType->displayTag() + "::" + specializationKey(mt.isConstructor ? mt.ownerLocal : mt.name, w.args);
     memberTemplateWhich_ = at;
     return std::string();
 }
