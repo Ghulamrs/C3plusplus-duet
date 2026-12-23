@@ -11434,6 +11434,11 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         readStands(start, nullptr, &mapped);
         return std::find(mapped.from.begin(), mapped.from.end(), u) != mapped.from.end();
     };
+    for (const MemberRecord &m : orderOf(start))     // R6: a bound naming no non-type parameter, `unsigned char raw[sizeof(T)];`
+        for (const BoundPlace &b : m.bounds) {
+            long long v = 0;
+            if (s->bounds.count(b.name) == 0 && foldNode(b.node, &v) && v > 0) s->bounds[b.name] = v;
+        }
     std::vector<std::size_t> dataAt;     // the data members that want ids, where the body declares them
     for (const Member &m : read->members()) {
         if (m.isBitField() || m.anonUnion != nullptr) return "replayed: a bit-field or an anonymous union";
