@@ -7261,10 +7261,10 @@ bool Templates::staticValue(syntax::NodeId id, const Specialization &cls, const 
         return true;
     }
     for (std::vector<syntax::NodeId> work(1, id); !work.empty(); ) {     // a string typed is a string of the program's
-        const syntax::NodeId at = work.back();
+        const syntax::NodeId w = work.back();
         work.pop_back();
-        if (st.node(at).kind == syntax::Kind::StringLit) return false;
-        for (std::uint32_t c = 0; c < st.node(at).count; c++) work.push_back(st.child(at, c));
+        if (st.node(w).kind == syntax::Kind::StringLit) return false;
+        for (std::uint32_t c = 0; c < st.node(w).count; c++) work.push_back(st.child(w, c));
     }
     std::map<std::string, long long> named;
     for (std::size_t q = 0; q < cls.params.size() && q < cls.values.size(); q++)
