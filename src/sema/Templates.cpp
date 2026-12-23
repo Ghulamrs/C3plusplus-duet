@@ -11,6 +11,7 @@
 #include <cctype>
 #include <climits>
 #include <cstdlib>
+#include <cstring>
 #include <algorithm>
 
 namespace sema {
@@ -671,7 +672,15 @@ static bool foldArg(const DepExpr *e, const std::vector<long long> &values, long
     if (e->op == DepExpr::Literal)
         return !e->floating && e->type != nullptr && (e->type->kind() == Kind::Int || (wide != nullptr && e->type->isInteger())) &&
                (*out = e->value) >= 0;
-    if (wide != nullptr && (e->op == DepExpr::SizeofType || e->op == DepExpr::QualifiedParamName)) return wide->leaf(e, out);
+    if (wide != nullptr && (e->op == DepExpr::SizeofType || e->op == DepExpr::SizeofExpr || e->op == DepExpr::QualifiedParamName)) return wide->leaf(e, out);
+    if (wide != nullptr && e->op == DepExpr::Cast && e->kids.size() == 1 && e->type != nullptr && e->type->unqualified()->kind() == Kind::Int) {     // `(int)4.0`
+        double given = 0;
+        if (e->kids[0]->op == DepExpr::Literal && e->kids[0]->floating) std::memcpy(&given, &e->kids[0]->value, sizeof given), a = given < INT_MAX ? static_cast<long long>(given) : -1;
+        else if (!foldArg(e->kids[0], values, &a, wide)) return false;
+        return a >= 0 && a <= INT_MAX && ((*out = a), true);
+    }
+    if (wide != nullptr && e->op == DepExpr::Operator && e->code == "an" && e->kids.size() == 2 && e->kids[0]->op == DepExpr::Operator && e->kids[0]->code == "co")
+        return foldArg(e->kids[0]->kids[0], values, &a, wide) && foldArg(e->kids[1], values, &b, wide) && a >= 0 && b >= 0 && ((*out = ~a & b), true);
     if (e->op == DepExpr::TemplateParam)
         return e->index >= 0 && static_cast<std::size_t>(e->index) < values.size() && ((*out = values[static_cast<std::size_t>(e->index)]), true);
     if (e->op == DepExpr::Operator && e->code == "qu" && e->kids.size() == 3)
@@ -6229,12 +6238,12 @@ namespace {
 // 4d: a trial fold's leaf under the binding - `sizeof` a complete type, a class's static constant - its class made as the replay makes it.
 class TrialLeaf : public Templates::FoldLeaf {
 public:
-    TrialLeaf(Templates *t, const Templates::Substituted *s, std::size_t pos, const Target *target, const Lookup *lookup)
-        : why(nullptr), t_(t), s_(s), pos_(pos), target_(target), lookup_(lookup) {}
+    TrialLeaf(Templates *t, const Templates::Substituted *s, std::size_t pos, const Target *target, const Lookup *lookup, const Type *fn = nullptr)
+        : why(nullptr), t_(t), s_(s), pos_(pos), target_(target), lookup_(lookup), fn_(fn) {}
     bool leaf(const DepExpr *e, long long *out) const {
-        const bool size = e->op == DepExpr::SizeofType;
-        const Templates::Substitution r = t_->substitute(*s_, e->type, Templates::At{ pos_ });
-        const Type *u = r.carried() && r.type != nullptr ? r.type->unqualified() : nullptr;
+        const bool size = e->op != DepExpr::QualifiedParamName;
+        const Type *const read = e->op == DepExpr::SizeofExpr ? operand(e->kids[0]) : named(e->type);
+        const Type *u = read != nullptr ? read->unqualified() : nullptr;
         if (u != nullptr && u->isReference()) u = u->referent()->unqualified();
         const Type *el = u;     // R6: an array's size, its element scalar or a complete class and its bound known
         while (size && el != nullptr && el->isArray() && el->size(*target_) > 0) el = el->pointee()->unqualified();
@@ -6256,11 +6265,20 @@ public:
     }
     mutable const char *why;
 private:
+    const Type *named(const Type *read) const {
+        const Templates::Substitution r = t_->substitute(*s_, read, Templates::At{ pos_ });
+        return r.carried() ? r.type : nullptr;
+    }
+    const Type *operand(const DepExpr *e) const {     // of `sizeof(T(1))` in the signature `fn_`
+        Templates::Valued v;
+        return fn_ != nullptr && t_->valueOf(*s_, fn_, e, pos_, &v) == nullptr ? v.type : nullptr;
+    }
     Templates *t_;
     const Templates::Substituted *s_;
     std::size_t pos_;
     const Target *target_;
     const Lookup *lookup_;
+    const Type *fn_;
 };
 }
 
@@ -6730,7 +6748,7 @@ std::string Templates::sfinaeSubstituted(const TemplateDecl &decl, const std::ve
                                          const Type **formed) {
     Substituted s;     // R5 step 2: a member template's pattern not layered has its class bound already, its own parameters from 0
     const char *why = trialSubstituted(decl, binding, values, packs, &s, !decl.layered);
-    const TrialLeaf leaf(this, &s, pos, &p_.target_, &p_.lookup_);     // R6: `enable_if<sizeof(T) == 4>::type`, its value folded as a default's
+    const TrialLeaf leaf(this, &s, pos, &p_.target_, &p_.lookup_, decl.pattern);     // R6: `enable_if<sizeof(T) == 4>::type`, its value folded as a default's
     s.leaf = &leaf;
     std::string failed;
     const Type *at = nullptr;
@@ -6782,7 +6800,7 @@ void Templates::valueTrial(const TemplateDecl &decl, const std::vector<const Typ
     const char *why = trialSubstituted(decl, binding, values, packs, &s, !decl.layered);
     std::vector<const Type *> ids;
     if (why == nullptr) patternHolds(decl.pattern, 0, &ids);
-    const TrialLeaf leaf(this, &s, pos, &p_.target_, &p_.lookup_);
+    const TrialLeaf leaf(this, &s, pos, &p_.target_, &p_.lookup_, decl.pattern);
     try {
         for (std::size_t i = 0; why == nullptr && i < ids.size(); i++) {
             std::string name;

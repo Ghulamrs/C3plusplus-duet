@@ -864,3 +864,9 @@ template-value-param-own-type x86_64-windows 11 member: substituted with no repl
 template-value-param-own-type x86_64-windows 3 substituted with no replay
 template-value-param-own-type tms6747 11 member: substituted with no replay
 template-value-param-own-type tms6747 3 substituted with no replay
+template-sfinae-value-operands x86_64-linux 4 substituted with no replay
+template-sfinae-value-operands x86_64-windows 4 substituted with no replay
+template-sfinae-value-operands tms6747 4 substituted with no replay
+template-sfinae-expression x86_64-linux 37 substituted with no replay
+template-sfinae-expression x86_64-windows 37 substituted with no replay
+template-sfinae-expression tms6747 37 substituted with no replay
