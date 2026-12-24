@@ -1107,9 +1107,9 @@ template-subst-this-calls tms6747 22 member: substituted with no replay
 template-subst-member-copied x86_64-linux 5 member: substituted with no replay
 template-subst-member-copied x86_64-windows 5 member: substituted with no replay
 template-subst-member-copied tms6747 5 member: substituted with no replay
-template-subst-classreturn x86_64-linux 8 member: substituted with no replay
-template-subst-classreturn x86_64-windows 8 member: substituted with no replay
-template-subst-classreturn tms6747 8 member: substituted with no replay
+template-subst-classreturn x86_64-linux 9 member: substituted with no replay
+template-subst-classreturn x86_64-windows 9 member: substituted with no replay
+template-subst-classreturn tms6747 9 member: substituted with no replay
 template-subst-return-plain-member tms6747 19 member: substituted with no replay
 template-subst-returnclass x86_64-linux 6 member: substituted with no replay
 template-subst-returnclass x86_64-linux 10 substituted with no replay
@@ -1133,9 +1133,9 @@ template-subst-temporary-call-class-reference tms6747 35 member: substituted wit
 template-subst-thisclass x86_64-linux 6 member: substituted with no replay
 template-subst-thisclass x86_64-windows 6 member: substituted with no replay
 template-subst-thisclass tms6747 6 member: substituted with no replay
-template-subst-valueinit-class x86_64-linux 4 substituted with no replay
-template-subst-valueinit-class x86_64-windows 4 substituted with no replay
-template-subst-valueinit-class tms6747 4 substituted with no replay
+template-subst-valueinit-class x86_64-linux 7 substituted with no replay
+template-subst-valueinit-class x86_64-windows 7 substituted with no replay
+template-subst-valueinit-class tms6747 7 substituted with no replay
 template-subst-sizeof-members x86_64-linux 12 member: substituted with no replay
 template-subst-sizeof-members x86_64-windows 12 member: substituted with no replay
 template-subst-sizeof-members tms6747 12 member: substituted with no replay
@@ -1175,3 +1175,12 @@ template-subst-classlocal tms6747 6 member: substituted with no replay
 template-subst-delete-incomplete x86_64-linux 13 member: substituted with no replay
 template-subst-delete-incomplete x86_64-windows 13 member: substituted with no replay
 template-subst-delete-incomplete tms6747 13 member: substituted with no replay
+template-subst-returned-call x86_64-linux 5 substituted with no replay
+template-subst-returned-call x86_64-windows 5 substituted with no replay
+template-subst-returned-call tms6747 5 substituted with no replay
+value-init-member-defaults-template x86_64-linux 65 member: substituted with no replay
+value-init-member-defaults-template x86_64-linux 5 substituted with no replay
+value-init-member-defaults-template x86_64-windows 65 member: substituted with no replay
+value-init-member-defaults-template x86_64-windows 5 substituted with no replay
+value-init-member-defaults-template tms6747 65 member: substituted with no replay
+value-init-member-defaults-template tms6747 5 substituted with no replay

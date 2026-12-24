@@ -993,8 +993,6 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     if (!named.empty()) return *why = "replayed: " + named, false;
     for (const std::pair<const std::uint32_t, Named> &n : made.names)     // [temp.inst]/3
         if (n.second.offset < 0) p_.usedStaticMembers_.insert(n.second.symbol);
-    const std::string inPlace = inPlaceReturns(read->second, made.s, &made);     // m8r5e74: make_pair's `return pair<T1, T2>(a, b);`
-    if (!inPlace.empty()) return *why = "replayed: " + inPlace, false;
     const std::string ranged = rangesMade(read->second, made.s, &made);
     if (!ranged.empty()) return *why = "replayed: " + ranged, false;
     const std::string value = valueShape(read->second, sp, &made.values, &made.laid, made.s.lengthValues);
@@ -1038,6 +1036,8 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     if (!pass.empty()) return *why = "replayed: " + pass, false;
     const std::string through = pointerCallsBind(read->second, made.s, made.calls);
     if (!through.empty()) return *why = "replayed: " + through, false;
+    const std::string inPlace = inPlaceReturns(read->second, made.s, &made);     // m8r5e74: make_pair's `return pair<T1, T2>(a, b);`
+    if (!inPlace.empty()) return *why = "replayed: " + inPlace, false;
     for (std::uint32_t o : returnedOperators) {
         const std::map<std::uint32_t, std::size_t>::const_iterator c = made.calls.find(o);
         if (c == made.calls.end() || made.members.count(o) != 0 || p_.lookup_.functions_[c->second].returns->unqualified() != bodyReturns_->unqualified())
@@ -4677,10 +4677,15 @@ std::string Templates::returnsCopied(syntax::NodeId body, const Substituted &s, 
         while (e.valid() && st.node(e).kind == syntax::Kind::Paren && st.node(e).count == 1) e = st.child(e, 0);
         const Type *made = e.valid() ? classCastTarget(e, s) : nullptr;     // `return To(r);`: a prvalue of the returned class, copied as bytes
         if (made != nullptr && bodyReturns_ != nullptr && made == bodyReturns_->unqualified() && !made->hasDestructor()) { returnedCasts_.insert(e.v); continue; }
-        if (e.valid() && st.node(e).kind == syntax::Kind::Binary && bodyReturns_ != nullptr && !bodyReturns_->hasDestructor() && !bodyReturns_->nonTrivialCopy()) {
-            operators->push_back(e.v);     // `return a.f() - b.f();`: the chosen operator's class by bytes, asked once chosen
+        const syntax::Kind k = e.valid() ? st.node(e).kind : syntax::Kind::Null;
+        const bool bytes = bodyReturns_ != nullptr && !bodyReturns_->hasDestructor() && !bodyReturns_->nonTrivialCopy();
+        if ((k == syntax::Kind::Binary || k == syntax::Kind::Call) && bytes) {
+            operators->push_back(e.v);     // `return a.f() - b.f();`, `return copy(a, b, out);`: the chosen function's class by bytes, asked once chosen
             continue;
         }
+        if (k == syntax::Kind::Call && bodyReturns_ != nullptr) continue;     // inPlaceReturns'
+        if (k == syntax::Kind::Cast && st.node(e).count == 0 && p_.castTypes_.count(e.v) != 0 && p_.refCastTypes_.count(e.v) == 0 &&     // `return T();`
+            bodyReturns_ != nullptr && !plainTemporaryClass(bodyReturns_->unqualified())) continue;
         if (st.node(id).count != 1 || !boundObject(st.child(id, 0), s, classBound)) return "a bound class returned by value, which its copy would build";
     }
     return std::string();
@@ -13700,6 +13705,8 @@ std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s,
         while (o.valid() && st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
         bool temporary = false;
         const Type *t = o.valid() && st.node(o).kind == syntax::Kind::Call ? resultClass(o, o, s, made->calls, made->members, &temporary) : nullptr;
+        if (o.valid() && st.node(o).kind == syntax::Kind::Cast && st.node(o).count == 0 && made->calls.count(o.v) != 0)     // `return T();`
+            t = boundTemporary(made->calls.at(o.v)), temporary = true;
         if (t == nullptr || !temporary || t->unqualified() != rt->unqualified())
             return "a return of a class with a copy of its own the read recorded no form for, not by a call giving it";
         made->inPlace.insert(id.v);
