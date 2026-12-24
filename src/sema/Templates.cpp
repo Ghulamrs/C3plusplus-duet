@@ -1492,6 +1492,11 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
         }
         if (!f.params[q]->isReference()) continue;
         const syntax::NodeId arg = st.child(call, static_cast<std::uint32_t>(q + 1));
+        const std::pair<const Type *, bool> cast = refCastUnder(arg, s);     // `kind(static_cast<T &&>(x))`: a scalar's xvalue, bound as it is
+        if (cast.first != nullptr && cast.second && cast.first->isScalar() && st.node(st.child(arg, 0)).kind == syntax::Kind::Name &&
+            (f.params[q]->isRValueReference() || f.params[q]->referent()->isConst()) && cast.first->unqualified() == f.params[q]->referent()->unqualified() &&
+            (!cast.first->isConst() || f.params[q]->referent()->isConst()))
+            continue;
         const std::map<std::uint32_t, std::size_t>::const_iterator made = calls.find(arg.v);
         const Type *back = nullptr;
         if (st.node(arg).kind == syntax::Kind::Call && made != calls.end()) back = p_.lookup_.functions_[made->second].returns;
