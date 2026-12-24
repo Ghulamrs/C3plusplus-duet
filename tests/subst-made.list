@@ -1011,3 +1011,9 @@ two-phase-dependent-base-later-member tms6747 1 member: substituted with no repl
 template-subst-failed-typedef x86_64-linux 4 member: substituted with no replay
 template-subst-failed-typedef x86_64-windows 4 member: substituted with no replay
 template-subst-failed-typedef tms6747 4 member: substituted with no replay
+template-subst-nested-classes x86_64-linux 31 member: substituted with no replay
+template-subst-nested-classes x86_64-windows 31 member: substituted with no replay
+template-subst-nested-classes tms6747 31 member: substituted with no replay
+template-container x86_64-linux 21 member: substituted with no replay
+template-container x86_64-windows 21 member: substituted with no replay
+template-container tms6747 21 member: substituted with no replay

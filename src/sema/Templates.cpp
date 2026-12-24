@@ -11635,10 +11635,15 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
     // asks) is in its tag alone; a partial's scan from its record's bodyAt, past its written arguments (`is_function<R(A...)>`).
     std::vector<std::size_t> sized;
     std::map<std::size_t, std::size_t> heldBodies;     // 3R-k: each member function's body and mem-initialisers, as the read held them
-    for (const MemberRecord &r : orderOf(start))
-        if (r.bodyTo != 0) heldBodies[r.bodyFrom] = r.bodyTo;
+    std::vector<std::size_t> classes(1, start);     // R6: with the classes nested in it, whose members are asked as its own
+    for (std::size_t c = 0; c < classes.size(); c++) {
+        for (const MemberRecord &r : orderOf(classes[c]))
+            if (r.bodyTo != 0) heldBodies[r.bodyFrom] = r.bodyTo;
+        for (const std::pair<std::size_t, std::size_t> &n : nestedByPath(classes[c]))
+            if (readClass_.count(n.first) != 0 && readMembers_.count(n.first) != 0) classes.push_back(n.first);
+    }
     for (std::size_t t = start, depth = 0; t < p_.tokens_.size(); t++) {
-        const std::map<std::size_t, std::size_t>::const_iterator held = depth == 1 ? heldBodies.find(t) : heldBodies.end();
+        const std::map<std::size_t, std::size_t>::const_iterator held = depth != 0 ? heldBodies.find(t) : heldBodies.end();
         if (held != heldBodies.end()) { t = held->second - 1; continue; }
         const Token &n = p_.tokens_[t];
         if (n.is("{")) depth++;
@@ -11692,13 +11697,15 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
     std::map<std::string, long long> named;
     for (std::size_t q = 0; q < params.size() && q < s->values.size(); q++)
         if (params[q].type != nullptr) named[params[q].name] = s->values[q];
-    const auto foldNode = [&](std::uint32_t node, long long *v) {
-        if (node == 0 || readAt == readClass_.end()) return false;
-        std::map<std::string, std::size_t> whys;     // the static census's whys are not this fold's
-        whys.swap(staticWhy_);
-        const bool ok = staticFolded(syntax::NodeId(node), readAt->second, *s, params, named, readTag + "::", v);
-        whys.swap(staticWhy_);
-        return ok;
+    const auto foldNode = [&](std::uint32_t node, long long *v) { return readAt != readClass_.end() && boundFolds(node, readAt->second, *s, params, named, v); };
+    const auto inNested = [&](std::size_t t) {     // in a bound or a static's initialiser of a nested class, folded as its class is made
+        for (std::size_t c = 1; c < classes.size(); c++)
+            for (const MemberRecord &r : orderOf(classes[c])) {
+                for (const BoundPlace &b : r.bounds) if (t > b.open && t < b.close) return true;
+                for (const StaticPlace &p : r.placed) if (p.end != 0 && t > p.after && t < p.end) return true;
+                if (r.enumPlain && t > r.enumAt && t < r.enumEnd) return true;
+            }
+        return false;
     };
     const auto boundAt = [&](std::size_t t) {
         for (const MemberRecord &r : orderOf(start))
@@ -11762,7 +11769,7 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         const std::size_t t = at->first;
         const OutlineMark *k = at->second;
         if (depth == 1 && std::find(heads.begin(), heads.end(), t) != heads.end()) head = 1;
-        const std::map<std::size_t, std::size_t>::const_iterator held = depth == 1 ? heldBodies.find(t) : heldBodies.end();
+        const std::map<std::size_t, std::size_t>::const_iterator held = depth != 0 ? heldBodies.find(t) : heldBodies.end();
         if (held != heldBodies.end()) { at = walk.lower_bound(held->second), --at, head = 0; continue; }     // 3R-k: as held
         if (k != nullptr && (k->what == '{' || k->what == 'b')) depth++;
         else if (k != nullptr && k->what == '}' && --depth == 0) break;
@@ -11782,7 +11789,7 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         for (std::size_t q = 0; q < params.size() && ident; q++)
             if (params[q].type != nullptr && !params[q].name.empty() && k->text == params[q].name &&
                 !(k->boxed && q < s->values.size() && s->values[q] > 0) && !idArg(t) &&
-                !(depth == 1 && boundAt(t)) && !staticInit(t, depth) && !(depth == 1 && assertAt(t)))
+                !(depth == 1 && boundAt(t)) && !staticInit(t, depth) && !inNested(t) && !(depth == 1 && assertAt(t)))
                 return "replayed: a non-type parameter named outside its member bodies";
     }
     if (!sized.empty()) return "replayed: a pack or template parameter, bound by name";     // one the second scan did not reach
@@ -11876,8 +11883,8 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         else return "replayed: a base: a class template-id over its parameters";
     }
     // A data member's place in the body: its name before `;`, `,`, `[` or `=`, as the read recorded it (3R-l); 0 where none is.
-    const auto memberAt = [&](const std::string &n) -> std::size_t {
-        for (const MemberRecord &r : orderOf(start))
+    const auto memberAt = [&](std::size_t cls, const std::string &n) -> std::size_t {
+        for (const MemberRecord &r : orderOf(cls))
             for (const std::pair<std::string, std::size_t> &d : r.dataNames)
                 if (d.first == n) return d.second;
         return 0;
@@ -11890,7 +11897,8 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         readStands(start, nullptr, &own);
         return pointer && std::find(own.from.begin(), own.from.end(), t) != own.from.end();
     };
-    const auto ownEnum = [&](const Type *u) {     // slice 3r: a named member enumeration of its own, readStands maps it
+    const auto ownMember = [&](const Type *u) {     // slice 3r: a named member enumeration or a nested class of its own, readStands maps it
+        while (u->isPointer() || u->isReference() || u->isArray()) u = (u->isReference() ? u->referent() : u->pointee())->unqualified();
         Substituted mapped;
         readStands(start, nullptr, &mapped);
         return std::find(mapped.from.begin(), mapped.from.end(), u) != mapped.from.end();
@@ -11900,18 +11908,27 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
             long long v = 0;
             if (s->bounds.count(b.name) == 0 && foldNode(b.node, &v) && v > 0) s->bounds[b.name] = v;
         }
+    std::vector<std::map<std::string, long long> > nestedBounds(classes.size());
+    for (std::size_t c = 1; c < classes.size(); c++)
+        if (!memberBounds(classes[c], *s, params, s->values, &nestedBounds[c])) return "replayed: a nested class's bound the binding does not fold";
     std::vector<std::size_t> dataAt;     // the data members that want ids, where the body declares them
-    for (const Member &m : read->members()) {
+    for (std::size_t c = 0; c < classes.size(); c++)
+    for (const Member &m : readClass_.at(classes[c])->members()) {
+        const auto typed = [&]() {
+            Substituted within = *s;
+            if (c != 0) within.bounds = nestedBounds[c];
+            return dataUnder(within, m);
+        };
         if (m.isBitField() || m.anonUnion != nullptr) return "replayed: a bit-field or an anonymous union";
-        const Type *t = dataUnder(*s, m), *e = t;
+        const Type *t = typed(), *e = t;
         if (pointsAtOwn(m.type)) continue;     // `__hash_node *next`: a pointer, the made class once readStands maps it
-        if (ownEnum(m.type->unqualified())) continue;     // slice 3r: `Kind kind`, likewise
+        if (ownMember(m.type->unqualified())) continue;     // slice 3r: `Kind kind`, `Node *head`, likewise
         const Type *owner = m.type->unqualified()->kind() == Kind::DependentMember ? m.type->unqualified()->pointee()->unqualified() : nullptr;
         std::string on;     // 3s: `typename C<T>::type t`, its class made first, as the replay makes it reading the member
         std::vector<TemplateArg> oa;
         if (owner != nullptr && wanted != nullptr && p_.dependentType(t) && owner != read && readId(owner, nullptr, nullptr) &&
             (std::find(wanted->begin(), wanted->end(), owner) != wanted->end() || earlyArgs(*s, owner, read, &on, &oa, false, wanted))) {
-            if (std::find(wanted->begin(), wanted->end(), owner) == wanted->end()) dataAt.push_back(memberAt(m.name)), wanted->push_back(owner);
+            if (std::find(wanted->begin(), wanted->end(), owner) == wanted->end()) dataAt.push_back(memberAt(classes[c], m.name)), wanted->push_back(owner);
             continue;
         }
         int tt = -1;     // 3s: a stand-in id another read laid first stays a specialization of `$TT<i>`, dependent until mapped below
@@ -11930,11 +11947,11 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         const Type *real = over && u != read && readId(u, nullptr, nullptr) ? carriedId(*s, u, early) : nullptr;
         std::string name;     // `X<$T0> m`: the class the program declared under the binding, or one wanted, made first at Made
         std::vector<TemplateArg> args;
-        if (real != nullptr) s->from.push_back(u), s->to.push_back(real), t = dataUnder(*s, m);
+        if (real != nullptr) s->from.push_back(u), s->to.push_back(real), t = typed();
         else if (over) {
             if (wanted == nullptr || u == read || !readId(u, nullptr, nullptr) || !earlyArgs(*s, u, read, &name, &args, false, wanted, false, true))
                 return "replayed: a data member of a class the read named over its parameters";
-            dataAt.push_back(memberAt(m.name));     // where the replay makes them
+            dataAt.push_back(memberAt(classes[c], m.name));     // where the replay makes them
             wanted->push_back(u);
             continue;
         }
@@ -11977,7 +11994,8 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
     const std::size_t dataLo = dataAt.empty() ? 0 : *std::min_element(dataAt.begin(), dataAt.end());
     const std::size_t dataHi = dataAt.empty() ? 0 : *std::max_element(dataAt.begin(), dataAt.end());
     std::size_t sigAt = first;
-    for (const Signature &f : k->second.second) {
+    for (const std::size_t c : classes)
+    for (const Signature &f : readMembers_.at(c).second) {
         std::vector<const Type *> types(1, f.returns);     // in the order the replay reads a declaration: its return type first
         types.insert(types.end(), f.params.begin(), f.params.end());
         const bool ahead = dataIds != 0 && placed && f.pos < dataLo, behind = dataIds == 0 || (placed && f.pos > dataHi);
@@ -11986,6 +12004,7 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
             const Type *e = substitute(*s, t).type;
             while (e->isPointer() || e->isReference() || e->isArray()) e = e->isReference() ? e->referent() : e->pointee();
             e = e->unqualified();
+            if (e != read && e->isStructOrUnion() && ownMember(e)) continue;
             // `X<$T0>::m` whose X<U> the program had not declared: X<U> wanted first, the member found once it is made.
             std::string name;
             std::vector<TemplateArg> args;
@@ -12146,6 +12165,7 @@ const Type *Templates::classFromRead(const TemplateDecl &decl, const std::string
     p_.lookup_.declareTypeName(p_.tagKey(kind == Kind::Union ? "union" : "struct", tag), type);
     Substituted own = s;     // a pointer to the class itself, or a typedef of it, is one to the class being made
     readStands(start, type, &own);
+    if (enclosing == nullptr) declareNested(start, type);
     for (const std::pair<std::string, const Type *> &td : readTypedefs_.at(start))     // step (2): as the replay declares them
         if (typedefLate(start, s, td) == 0) p_.lookup_.declareTypeName(tag + "::" + td.first, need(own, td.second).type);
     p_.lookup_.declareTypeName(tag, type);
@@ -12501,7 +12521,11 @@ void Templates::staticsFromRead(std::size_t start, const TemplateDecl &decl, con
                 for (std::size_t i = 0; i < r.nested.size() && i < r.nestedNames.size(); i++) if (r.nested[i].first == o.first) pos = r.nestedNames[i].second;
             if (read == readClass_.end()) p_.src_.fail(pos, "a nested class of a class template, its read keeping no record of it, is not supported yet");
             std::vector<Parser::PendingBody> mine;
-            classFromRead(decl, tag + "::" + read->second->localName(), false, o.first, std::vector<TemplateArg>(), s, pos, &mine,
+            Substituted around = s;     // the class around it and those beside it, which its members may name
+            readStands(start, owner, &around);
+            around.bounds.clear();
+            memberBounds(o.first, around, params, values, &around.bounds);
+            classFromRead(decl, tag + "::" + read->second->localName(), false, o.first, std::vector<TemplateArg>(), around, pos, &mine,
                           params, binding, values, owner);
             mine.insert(mine.end(), p_.pendingBodies_.begin(), p_.pendingBodies_.end());
             std::vector<Parser::PendingBody>::iterator at = bodies->end();     // 3ac: before the class's bodies after its `}`, the replay's order
@@ -13021,13 +13045,31 @@ std::vector<std::size_t> Templates::enumsInOrder(std::size_t start, bool *other)
     return at;
 }
 
-// Slice 3v: each `struct N { ... };` staticsFromRead reads by the class body's path, as the replay reads it, by its key and `}`: in a struct
-// with no access label before it and no member template after it, N named nowhere else, no template in it (3ac: its members defined
-// out of line, its static data members and enumerations are the same path's).
+// Slice 3v: each `struct N { ... };` staticsFromRead reads by the class body's path, as the replay reads it, by its key and `}`: with no
+// member template after it and no template in it (3ac: its members defined out of line, its static data members and enumerations
+// are the same path's).
 std::vector<std::pair<std::size_t, std::size_t> > Templates::nestedByPath(std::size_t start) const {
     std::vector<std::pair<std::size_t, std::size_t> > at;     // R3 3R-c: as the read's order record took them (Parser::logNested)
     for (const MemberRecord &r : orderOf(start)) at.insert(at.end(), r.nested.begin(), r.nested.end());
     return at;
+}
+
+// The classes nested in `made` declared ahead of its members, whose signatures may name one before its body is made
+// ([basic.scope.class]/1); each is completed at its place among the statics.
+void Templates::declareNested(std::size_t start, const Type *made) {
+    for (const std::pair<std::size_t, std::size_t> &n : nestedByPath(start)) {
+        const std::map<std::size_t, const Type *>::const_iterator read = readClass_.find(n.first);
+        if (read == readClass_.end()) continue;
+        const std::string tag = made->tag() + "::" + read->second->localName();
+        Type *type = p_.types_.structType(read->second->kind(), tag);
+        type->setLocalName(read->second->localName());
+        type->setEnclosing(made);
+        type->setNestedAccess(read->second->nestedAccess());
+        type->setDeclaredClass(read->second->declaredClass());
+        p_.lookup_.declareTypeName(p_.tagKey("struct", tag), type);
+        p_.lookup_.declareTypeName(tag, type);
+        declareNested(n.first, type);
+    }
 }
 
 // R3 3R-g: each of nestedByPath's classes in `order` keeps the read's records by its key - its read Type `readTag::N`, its functions,
@@ -13079,11 +13121,42 @@ std::string Templates::classBefore(std::size_t start, const std::vector<Template
     return "made from the read: data members and implicit special members alone";
 }
 
+// Each data member's bound of the read class at `start`, folded under `s` from its record; false where one does not fold.
+bool Templates::memberBounds(std::size_t start, const Substituted &s, const std::vector<TemplateParam> &params, const std::vector<long long> &values,
+                             std::map<std::string, long long> *bounds) {
+    std::map<std::string, long long> named;
+    for (std::size_t q = 0; q < params.size() && q < values.size(); q++)
+        if (params[q].type != nullptr) named[params[q].name] = values[q];
+    for (const MemberRecord &r : orderOf(start))
+        for (const BoundPlace &b : r.bounds) {
+            long long v = 0;
+            if (!boundFolds(b.node, readClass_.at(start), s, params, named, &v) || v <= 0) return false;
+            (*bounds)[b.name] = v;
+        }
+    return true;
+}
+
+// A record's node folded by the kernel in the read class `in` or one around it, the static census's whys kept apart.
+bool Templates::boundFolds(std::uint32_t node, const Type *in, const Substituted &s, const std::vector<TemplateParam> &params,
+                           const std::map<std::string, long long> &named, long long *v) {
+    std::map<std::string, std::size_t> whys;
+    whys.swap(staticWhy_);
+    bool ok = false;
+    for (; node != 0 && in != nullptr && !ok; in = in->enclosing()) ok = staticFolded(syntax::NodeId(node), in, s, params, named, in->tag() + "::", v);
+    whys.swap(staticWhy_);
+    return ok;
+}
+
 // Step (2): each of the read's member typedefs and aliases names, under `s`, a type the binding carries; else why not.
 std::string Templates::typedefsCarried(std::size_t start, const Substituted &s, std::vector<const Type *> *wanted) {
     for (const std::pair<std::string, const Type *> &td : readTypedefs_.at(start))
         if (!recordCarried(start, s, td.second, wanted) && typedefLate(start, s, td) == 0)     // else declared by staticsFromRead
             return "replayed: a member typedef or alias over a type the binding does not carry";
+    for (const std::pair<std::size_t, std::size_t> &n : nestedByPath(start))
+        if (readTypedefs_.count(n.first) != 0) {
+            const std::string nested = typedefsCarried(n.first, s, wanted);
+            if (!nested.empty()) return nested;
+        }
     return std::string();
 }
 
@@ -13099,7 +13172,9 @@ static const Type *stopClass(const Templates::Substitution &u) {
 bool Templates::recordCarried(std::size_t start, const Substituted &s, const Type *read, const std::vector<const Type *> *wanted) const {
     const Substitution u = substitute(s, read);
     const Type *at = stopClass(u);
-    return u.carried() || at == readClass_.at(start) || (wanted != nullptr && std::find(wanted->begin(), wanted->end(), at) != wanted->end());
+    Substituted own;
+    readStands(start, nullptr, &own);
+    return u.carried() || (at != nullptr && at->isStructOrUnion() && std::find(own.from.begin(), own.from.end(), at) != own.from.end()) || (wanted != nullptr && std::find(wanted->begin(), wanted->end(), at) != wanted->end());
 }
 
 // R3 3R-f: where staticsFromRead declares a typedef from its record among the statics: its place of one declarator, in a class of
@@ -13476,6 +13551,16 @@ std::string Templates::staticUnder(const Substituted &s, const Type *read, const
     return std::string();
 }
 
+// The classes nested in the read class at `start`, at any depth, each standing for the one of its name in `made`.
+void Templates::nestedStand(std::size_t start, const Type *made, Substituted *s) const {
+    for (const std::pair<std::size_t, std::size_t> &n : nestedByPath(start)) {
+        const std::map<std::size_t, const Type *>::const_iterator read = readClass_.find(n.first);
+        if (read == readClass_.end()) continue;
+        const Type *mine = made != nullptr ? p_.lookup_.findTypedef(made->tag() + "::" + read->second->localName()) : nullptr;
+        if (made == nullptr || mine != nullptr) nestedStand(n.first, mine, s), s->from.push_back(read->second), s->to.push_back(mine);
+    }
+}
+
 // The read class standing for `made`, last in `s` (offsetUnder); before it the class the program declared under the read's own tag
 // (`inner<$T0>`, made inside `outer`'s read before `inner<int>`'s), which the read's records may name in its place - a partial's
 // own key, never the primary's id over its parameters (`pair<$T0,$T1>` in `pair<const T1, T2>` is another class).
@@ -13484,6 +13569,7 @@ void Templates::readStands(std::size_t start, const Type *made, Substituted *s) 
     const std::map<std::size_t, std::string>::const_iterator own = readOwn_.find(start);
     const Type *apart = own == readOwn_.end() || own->second.empty() ? nullptr : p_.lookup_.findTypedef(own->second);
     if (apart != nullptr && apart != readClass_.at(start) && apart->isStructOrUnion()) s->from.push_back(apart), s->to.push_back(made);
+    nestedStand(start, made, s);
     s->from.push_back(readClass_.at(start));
     s->to.push_back(made);
     for (const MemberRecord &r : orderOf(start)) {     // slice 3r: each named member enumeration the made class's (3R-k: its record's name)

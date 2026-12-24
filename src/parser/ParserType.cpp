@@ -224,15 +224,14 @@ void Parser::logOutline(std::vector<MemberRecord> &log, std::size_t end, std::si
         }
 }
 
-// R3 3R-c: at the read's `}`, each `struct N { ... };` staticsFromRead reads by path, on the record that holds its key: in a struct
-// with no access label before it and no member template after it, N named nowhere else, no template in it.
+// R3 3R-c: at the read's `}`, each `struct N { ... };` staticsFromRead reads by path, on the record that holds its key: with no
+// member template after it and no template in it.
 void Parser::logNested(std::vector<MemberRecord> &log, std::size_t start) const {
     std::size_t open = start, end = start;
     while (open < tokens_.size() && !tokens_[open].is("{") && !tokens_[open].is(";")) open++;
-    if (!tokens_[start].is("struct") || open >= tokens_.size() || !tokens_[open].is("{")) return;
+    if (!(tokens_[start].is("struct") || tokens_[start].is("class")) || open >= tokens_.size() || !tokens_[open].is("{")) return;
     for (int depth = 0; end < tokens_.size(); end++)
         if ((depth += tokens_[end].is("{") ? 1 : tokens_[end].is("}") ? -1 : 0) == 0 && end > open) break;
-    bool label = false;
     for (std::size_t t = open + 1; t < end; t++) {
         const Token &k = tokens_[t];
         if (k.is("{") || k.is("(") || k.is("[")) {     // a member function's body or an initialiser: not this level
@@ -241,8 +240,7 @@ void Parser::logNested(std::vector<MemberRecord> &log, std::size_t start) const 
                               tokens_[t].is("}") || tokens_[t].is(")") || tokens_[t].is("]") ? -1 : 0) == 0) break;
             continue;
         }
-        label = label || k.is("public") || k.is("private") || k.is("protected");
-        if (!(k.is("struct") || k.is("class")) || label || tokens_[t + 1].kind != TokenKind::Ident || !tokens_[t + 2].is("{")) continue;
+        if (!(k.is("struct") || k.is("class")) || tokens_[t + 1].kind != TokenKind::Ident || !tokens_[t + 2].is("{")) continue;
         std::size_t close = t + 2;
         for (int inner = 0; close < end; close++)
             if ((inner += tokens_[close].is("{") ? 1 : tokens_[close].is("}") ? -1 : 0) == 0) break;
@@ -253,8 +251,6 @@ void Parser::logNested(std::vector<MemberRecord> &log, std::size_t start) const 
                       n.is("delete") || n.is("constexpr") ||
                       ((n.is("struct") || n.is("class")) && !(tokens_[i + 1].kind == TokenKind::Ident && tokens_[i + 2].is("{"))));
         }
-        for (std::size_t i = open + 1; i < end && plain && !nestedLogging_; i++)     // 3R-g: in a nested body, made with it, named anywhere
-            plain = (i > t && i <= close) || tokens_[i].text != tokens_[t + 1].text;
         for (std::size_t i = close + 2; i < end && plain; i++) plain = !tokens_[i].is("template");     // 3ac: a function after it, held in place
         MemberRecord *on = nullptr;
         for (MemberRecord &r : log) if (r.start <= t) on = &r;

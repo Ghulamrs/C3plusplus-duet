@@ -667,6 +667,12 @@ public:
     const std::string &symbolUnder(const std::string &symbol) const;     // readSymbol_'s for a read member's, else `symbol`
     bool overRead(const Substituted &s, const Type *t) const;     // a class the read named over its parameter, the map lacks
     const Type *nestedUnder(const Substituted &s, const Type *t) const;
+    void nestedStand(std::size_t start, const Type *made, Substituted *s) const;
+    void declareNested(std::size_t start, const Type *made);
+    bool memberBounds(std::size_t start, const Substituted &s, const std::vector<TemplateParam> &params, const std::vector<long long> &values,
+                      std::map<std::string, long long> *bounds);
+    bool boundFolds(std::uint32_t node, const Type *in, const Substituted &s, const std::vector<TemplateParam> &params,
+                    const std::map<std::string, long long> &named, long long *v);
     void ownNested(const std::string &tag, Substituted *s) const;
     void readStands(std::size_t start, const Type *made, Substituted *s) const;     // the read class, and one declared apart, for `made`
     int offsetUnder(const Substituted &s, const Type *owner, const std::string &spelled, int offset) const;     // a read member's in `s`'s class
