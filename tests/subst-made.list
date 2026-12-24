@@ -1220,3 +1220,15 @@ template-subst-lvalue-conditional tms6747 4 substituted with no replay
 template-subst-conditional x86_64-linux 18 member: substituted with no replay
 template-subst-conditional x86_64-windows 18 member: substituted with no replay
 template-subst-conditional tms6747 18 member: substituted with no replay
+template-subst-base-arguments x86_64-linux 1 member: substituted with no replay
+template-subst-base-arguments x86_64-linux 2 substituted with no replay
+template-subst-base-arguments x86_64-windows 1 member: substituted with no replay
+template-subst-base-arguments x86_64-windows 2 substituted with no replay
+template-subst-base-arguments tms6747 1 member: substituted with no replay
+template-subst-base-arguments tms6747 2 substituted with no replay
+template-subst-baseref x86_64-linux 2 member: substituted with no replay
+template-subst-baseref x86_64-linux 1 substituted with no replay
+template-subst-baseref x86_64-windows 2 member: substituted with no replay
+template-subst-baseref x86_64-windows 1 substituted with no replay
+template-subst-baseref tms6747 2 member: substituted with no replay
+template-subst-baseref tms6747 1 substituted with no replay

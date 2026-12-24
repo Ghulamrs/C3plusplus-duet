@@ -491,6 +491,8 @@ public:
     std::vector<std::uint32_t> *casesHeld_ = nullptr;     // R6: a function body's `case` over a parameter, folded once valueShape ran
     std::map<std::uint32_t, const Type *> *plainsHeld_ = nullptr;     // and its Bound::plains
     Copies *copiesHeld_ = nullptr;     // and its Bound::copies
+    std::set<std::uint32_t> *stepsHeld_ = nullptr;     // and its Bound::steps
+    bool basedOn(const Type *from, const Type *to) const;
     bool plainTemporaryClass(const Type *cls) const;     // `C()` its zeroed bytes, the parser's plain temporary
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *convertsHeld_ = nullptr;     // m8r5k29: the function door's Bound::converts
     std::unordered_map<std::uint32_t, const Type *> operandTypes_;     // `s[j].label == t`: an operand typed after the walk
@@ -706,7 +708,8 @@ public:
                    std::map<std::uint32_t, std::pair<std::size_t, const Type *> > converts;     // m8r5k29: a cast's class operand's conversion
                    std::map<std::uint32_t, std::pair<std::size_t, const Type *> > arrows;     // `it->m`: the operand's operator->
                    std::map<std::uint32_t, std::pair<long long, const Type *> > enumerators;     // `T::e`: an enumerator of the bound class
-                   std::map<std::uint32_t, Named> names;     // `T::s`, `B<T>::m`: a name the read left to the binding
+                     std::map<std::uint32_t, Named> names;     // `T::s`, `B<T>::m`: a name the read left to the binding
+                     std::set<std::uint32_t> steps;     // a call's argument converted to a base's pointer or reference at a nonzero offset
                    std::set<std::uint32_t> inPlace;     // m8r5k46: `return f(...);` the read recorded no form for - buildReturned's form 2
                    std::set<std::uint32_t> named;     // namedReturn's local, by its `var`, and each `return` of it - buildReturned's form 1
                    std::map<std::uint32_t, std::size_t> addresses;     // `&C<T>::f`: the static member function named, by the name and its `&`

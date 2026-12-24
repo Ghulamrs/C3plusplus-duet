@@ -954,6 +954,8 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     bodyThis_ = -1;
     struct CopiesBack { Copies *&at, *was; ~CopiesBack() { at = was; } } copiesBack = { copiesHeld_, copiesHeld_ };
     copiesHeld_ = &made.copies;
+    struct StepsBack { std::set<std::uint32_t> *&at, *was; ~StepsBack() { at = was; } } stepsBack = { stepsHeld_, stepsHeld_ };
+    stepsHeld_ = &made.steps;
     bool trailing = false;
     const std::size_t bodyAt = bodyBrace(sp.start, &trailing);     // where the replay's nrvoNamed reads from
     std::vector<std::uint32_t> returnedOperators;
@@ -1386,6 +1388,15 @@ std::size_t Templates::plainRecord(syntax::NodeId call) const {
     return Parser::PendingBody::npos();
 }
 
+// Whether class `from` has `to` a base by one public path, no virtual base on the way: where a pointer to it steps by a constant.
+bool Templates::basedOn(const Type *from, const Type *to) const {
+    const Type *d = from->unqualified(), *b = to->unqualified();
+    int paths = 0;
+    if (!d->isStructOrUnion() || !d->isComplete() || !b->isStructOrUnion() || d->hasVirtualBase()) return false;
+    for (const Type::BaseSpec &q : d->bases()) paths += q.type->unqualified() != b ? 0 : q.access == Access::Public && !q.isVirtual ? 1 : 2;
+    return paths == 1 && p_.accessibleBaseOffset(d, b) >= 0;
+}
+
 // [temp.dep.candidate]: an unqualified dependent-name call is resolved at the instantiation over what the definition's lookup
 // found and ADL's, which an arithmetic argument has none of ([basic.lookup.argdep]/2), ranked as any call (Overload::bestViable).
 std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -1497,15 +1508,17 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
             viaCall = !own && (calls.count(id.v) != 0 || st.node(id).kind == syntax::Kind::Call);
             for (std::uint32_t k = own ? 1 : 0; k < st.node(id).count; k++) work.push_back(st.child(id, k));
         }
-        if (viaCall || (!passed && (!argTypes[q]->isReference() || argTypes[q]->referent()->unqualified() != f.params[q]->referent()->unqualified() ||
+        const bool based = argTypes[q]->isReference() && !f.params[q]->isRValueReference() && basedOn(argTypes[q]->referent(), f.params[q]->referent());     // `g(d)`, to a base's reference
+        if (viaCall || (!passed && (!argTypes[q]->isReference() || (!based && argTypes[q]->referent()->unqualified() != f.params[q]->referent()->unqualified()) ||
                                     (argTypes[q]->referent()->isConst() && !f.params[q]->referent()->isConst()))))
             return "a dependent-name call of a function over a class or a reference";
     }
     for (std::size_t q = 0; searched && q < given.size() && q < f.params.size(); q++) {     // `h(&t)` to a base at an offset: the replay's slot
         const Type *from = given[q]->isPointer() ? given[q]->pointee()->unqualified() : given[q];
         const Type *to = f.params[q]->isReference() ? f.params[q]->referent() : f.params[q]->isPointer() ? f.params[q]->pointee() : nullptr;
-        if (to != nullptr && to->unqualified()->isStructOrUnion() && from->isStructOrUnion() && p_.accessibleBaseOffset(from, to->unqualified()) != 0)
-            return "a reference or pointer to a bound class's base at a nonzero offset, whose conversion the replay lays a slot for";
+        if (to == nullptr || !to->unqualified()->isStructOrUnion() || !from->isStructOrUnion() || from == to->unqualified()) continue;
+        if (!basedOn(from, to) || stepsHeld_ == nullptr) return "a reference or pointer to a bound class's base the binding does not reach by one public path";
+        if (p_.accessibleBaseOffset(from, to->unqualified()) != 0) stepsHeld_->insert(st.child(call, static_cast<std::uint32_t>(q + 1)).v);
     }
     return std::string();
 }
@@ -8353,6 +8366,8 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
                 const syntax::NodeId call = callOf(callee, *b);     // or a `V()` bound by reference, in order
                 for (std::size_t q = 0; q < ps.size(); q++)
                     if (ps[q]->isStructOrUnion()) bound.push_back(ps[q]);
+                    else if (call.valid() && q + 1 < p_.syntaxTree_.node(call).count && b->steps.count(p_.syntaxTree_.child(call, static_cast<std::uint32_t>(q + 1)).v) != 0)
+                        bound.push_back(p_.types_.pointerTo(p_.types_.get(Kind::Char)));     // a base's address, stepped to from convert's slot
                     else if (call.valid() && q + 1 < p_.syntaxTree_.node(call).count &&
                              valueInitBound(p_.syntaxTree_.child(call, static_cast<std::uint32_t>(q + 1)), ps[q])) {
                         if (p_.destructorOf(ps[q]->referent()->unqualified()) != nullptr) return "a `V()` argument with a destructor bound by reference: the replay's";
@@ -13597,6 +13612,8 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     bodyThis_ = data || p_.lookup_.functions_[body.which].isStaticMember ? -1 : p_.lookup_.functions_[body.which].constThis ? 1 : 0;
     struct CopiesBack { Copies *&at, *was; ~CopiesBack() { at = was; } } copiesBack = { copiesHeld_, copiesHeld_ };
     copiesHeld_ = &made->copies;
+    struct StepsBack { std::set<std::uint32_t> *&at, *was; ~StepsBack() { at = was; } } stepsBack = { stepsHeld_, stepsHeld_ };
+    stepsHeld_ = &made->steps;
     std::vector<std::uint32_t> casts, *const outerCasts = castsHeld_;
     castsHeld_ = &casts;
     std::vector<Passed> passes, *const outerPassed = passedHeld_;
