@@ -5345,6 +5345,7 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
         if (op == "<<" || op == ">>") return a->isInteger() && b->isInteger() ? p_.promote(a) : nullptr;
         if (a->isArithmetic() && b->isArithmetic()) return p_.usualArithmetic(a, b);
         if ((op == "+" || op == "-") && a->isPointer() && b->isInteger()) return a->unqualified();
+        if (op == "-" && a->isPointer() && b->isPointer() && a->pointee()->unqualified() == b->pointee()->unqualified()) return p_.ptrdiffType();
         return op == "+" && a->isInteger() && b->isPointer() ? b->unqualified() : nullptr;
     case SK::Cast: {
         const std::unordered_map<std::uint32_t, const Type *>::const_iterator c = p_.castTypes_.find(arm.v);

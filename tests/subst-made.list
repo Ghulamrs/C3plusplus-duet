@@ -1238,3 +1238,6 @@ template-read-comma tms6747 2 substituted with no replay
 template-subst-condnull x86_64-linux 6 member: substituted with no replay
 template-subst-condnull x86_64-windows 6 member: substituted with no replay
 template-subst-condnull tms6747 6 member: substituted with no replay
+template-subst-cond-pointer-difference x86_64-linux 6 member: substituted with no replay
+template-subst-cond-pointer-difference x86_64-windows 6 member: substituted with no replay
+template-subst-cond-pointer-difference tms6747 6 member: substituted with no replay
