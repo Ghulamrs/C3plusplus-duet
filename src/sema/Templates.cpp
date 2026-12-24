@@ -5329,6 +5329,22 @@ bool Templates::scalarOperator(syntax::NodeId op, const Substituted &s, const st
     return true;
 }
 
+// Whether `e.m` or `e->m` at `id` is a scalar data member, or an array of them, of the class of an lvalue `e` typed under `s`.
+bool Templates::scalarMember(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                             const std::map<std::uint32_t, const Type *> &members, const Type *from) {
+    const std::string &op = p_.syntaxTree_.text(id);
+    const bool arrow = op.compare(0, 2, "->") == 0;
+    bool lvalue = false;
+    const Type *c = armUnder(p_.syntaxTree_.child(id, 0), s, calls, members, &lvalue);
+    if (arrow) c = c != nullptr && c->isPointer() ? c->pointee() : nullptr;
+    if (c == nullptr || (!arrow && !lvalue) || p_.dependentType(c) || !c->unqualified()->isStructOrUnion() || !c->unqualified()->isComplete()) return false;
+    const Member *m = c->unqualified()->findMember(op.substr(arrow ? 2 : 1));
+    const Type *e = m != nullptr ? m->type : nullptr;
+    while (e != nullptr && e->isArray()) e = e->pointee();
+    return e != nullptr && e->isScalar() && !m->isBitField() && !m->isVolatile && m->inVirtualBase == nullptr && m->anonUnion == nullptr && !m->ambiguous &&
+           (m->access == Access::Public || p_.accessibleIn(from, std::string(), c, *m));
+}
+
 // R5-g: why `c ? a : b` replays, or empty with `shape` its kind - [expr.cond] over its two arms typed under `s`, as the Typer
 // and the lowering make it with no slot of the replay's: void, arithmetic, pointer arms of one type or a composite one.
 std::string Templates::conditionalShape(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -5508,6 +5524,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     std::vector<std::uint32_t> resultMembers;  // R5-b: `f().m` or `f()->m` of a data member, asked once f() is chosen
     std::vector<std::uint32_t> memberOperators;     // `s[j].label == t`: its operator asked once `s[j]` is chosen
     std::vector<std::uint32_t> resultAssigns;     // `e.s = r.v[i].s`: its operator= asked once `r.v[i]` is chosen
+    std::vector<LateOperand> lateMembers;     // `static_cast<N *>(x)->value.v`: a scalar data member, its object typed once the walk ends
     std::vector<LateOperand> lateOperands;     // `*(*q) + 1`: a scalar's operator, its operand typed once each operator* is chosen
     std::vector<std::uint32_t> elementOperators;    // `a[i] == b[i]` of a struct: its operator asked once each operator[] is chosen
     const auto resultOf = [&](syntax::NodeId member) {     // `f().m`'s `f()`, past parentheses
@@ -5733,6 +5750,13 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 if (c == nullptr) c = namedObjectClass(id, s);
                 if (c == nullptr) c = arrowObjectClass(id, s);
                 if (c == nullptr && resultOf(id).valid()) { resultMembers.push_back(id.v); continue; }
+                if (c == nullptr && n.count == 1 && !name.empty() && name.find_first_of(":~< ") == std::string::npos) {
+                    lateMembers.push_back(LateOperand{ id, std::string("a member that is no data member of a bound class reached by name; its object ") + memberObjectShape(id, s) });
+                    syntax::NodeId o = p_.syntaxTree_.child(id, 0);
+                    while (p_.syntaxTree_.node(o).kind == Kind::Paren && p_.syntaxTree_.node(o).count == 1) o = p_.syntaxTree_.child(o, 0);
+                    assigned.push_back(o.v);     // reached, not copied
+                    continue;
+                }
                 if (c == nullptr || name.empty() || name.find_first_of(":~< ") != std::string::npos || c->unqualified()->findMember(name) == nullptr)
                     return std::string("a member that is no data member of a bound class reached by name; its object ") + memberObjectShape(id, s);
                 const Member &m = *c->unqualified()->findMember(name);
@@ -6508,6 +6532,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const std::string why = passedFits(*calls, held);
         if (!why.empty()) return why;
     }
+    for (const LateOperand &l : lateMembers)
+        if (!scalarMember(l.op, s, *calls, *members, madeClass)) return l.why;
     for (const LateOperand &l : lateOperands)
         if (!scalarOperator(l.op, s, *calls, *members)) return l.why;
     for (std::size_t q = 0; q < conditionals.size(); q++) conditionalCensus_[conditionals[q]]++;
@@ -8544,7 +8570,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
         // A parameter the Microsoft ABI's callee destroys is alive_ as such a local is.
         const bool calleeOwned = r.param && byValue != nullptr && Abi::calleeDestroys(*byValue, p_.target_);
         const Type *ownedType = calleeOwned ? byValue : t;     // an `auto` local's is the class it deduced
-        if (r.kind == 'd' && (!r.param || calleeOwned) && t != nullptr && (t->isStructOrUnion() || calleeOwned) && p_.dependentType(r.type) &&
+        if (r.kind == 'd' && (!r.param || calleeOwned) && t != nullptr && (t->isStructOrUnion() || calleeOwned) && overRead(r.type) &&
             p_.destructorOf(ownedType->unqualified()) != nullptr) owned.back().insert(r.serial), ownedPads_ = ownedPads_ || saved.empty();
         if (r.kind == 'f') owned.back().erase(r.serial);
         laid[k] = at;

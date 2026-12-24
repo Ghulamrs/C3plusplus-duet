@@ -526,9 +526,9 @@ template-subst-depref-member tms6747 14 member: substituted with no replay
 template-subst-memberarg x86_64-linux 4 member: substituted with no replay
 template-subst-memberarg x86_64-windows 4 member: substituted with no replay
 template-subst-memberarg tms6747 4 member: substituted with no replay
-template-template-deduction x86_64-linux 8 substituted with no replay
-template-template-deduction x86_64-windows 8 substituted with no replay
-template-template-deduction tms6747 8 substituted with no replay
+template-template-deduction x86_64-linux 10 substituted with no replay
+template-template-deduction x86_64-windows 10 substituted with no replay
+template-template-deduction tms6747 10 substituted with no replay
 template-subst-ttbound x86_64-linux 2 substituted with no replay
 template-subst-ttbound x86_64-windows 2 substituted with no replay
 template-subst-ttbound tms6747 2 substituted with no replay
@@ -1163,3 +1163,15 @@ template-subst-constfind tms6747 16 member: substituted with no replay
 template-subst-memberend x86_64-linux 13 member: substituted with no replay
 template-subst-memberend x86_64-windows 13 member: substituted with no replay
 template-subst-memberend tms6747 13 member: substituted with no replay
+template-subst-member-of-result x86_64-linux 2 member: substituted with no replay
+template-subst-member-of-result x86_64-linux 8 substituted with no replay
+template-subst-member-of-result x86_64-windows 2 member: substituted with no replay
+template-subst-member-of-result x86_64-windows 8 substituted with no replay
+template-subst-member-of-result tms6747 2 member: substituted with no replay
+template-subst-member-of-result tms6747 8 substituted with no replay
+template-subst-classlocal x86_64-linux 6 member: substituted with no replay
+template-subst-classlocal x86_64-windows 6 member: substituted with no replay
+template-subst-classlocal tms6747 6 member: substituted with no replay
+template-subst-delete-incomplete x86_64-linux 13 member: substituted with no replay
+template-subst-delete-incomplete x86_64-windows 13 member: substituted with no replay
+template-subst-delete-incomplete tms6747 13 member: substituted with no replay

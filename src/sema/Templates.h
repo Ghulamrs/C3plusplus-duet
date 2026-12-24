@@ -508,6 +508,8 @@ public:
     std::string passedAfter(const std::map<std::uint32_t, std::size_t> &calls, const std::vector<Passed> &held) const;
     std::string pointerCallsBind(syntax::NodeId body, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls);
     struct LateOperand { syntax::NodeId op; std::string why; };     // an operator over it, and its refusal where it is a class's
+    bool scalarMember(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                      const std::map<std::uint32_t, const Type *> &members, const Type *from);
     bool scalarOperator(syntax::NodeId op, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                         const std::map<std::uint32_t, const Type *> &members);
     const Type *armUnder(syntax::NodeId arm, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
