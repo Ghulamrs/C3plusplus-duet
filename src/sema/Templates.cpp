@@ -7219,7 +7219,7 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                 const std::size_t key = decl.afterParams + readShift_;
                 if (substitute_ && outermost) { readFrames_[key].clear(); p_.frameLog_ = &readFrames_[key]; }
                 p_.topLevel(pattern);
-                if (substitute_ && outermost && !pattern.functions.empty()) keepRead(key, pattern.functions.back());     // the definition: what else the read writes is data
+                if (substitute_ && outermost && !pattern.functions.empty()) keepRead(key, definedBy(pattern.functions));     // the definition: what else the read writes is data
             } else if (door == ReadMember) {
                 const std::vector<TemplateArg> args = argumentsFromBinding(params, binding, values, arity_ != nullptr ? *arity_ : Packs(params.size()));
                 const std::string display = specializationKey(decl.isConstructor ? decl.ownerLocal : decl.name, args);
@@ -7230,7 +7230,7 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                 else if (keep) { readFrames_[decl.afterParams].clear(); p_.bodyFrames_ = &readFrames_; }
                 const std::size_t fnsHad = pattern.functions.size();
                 replayMemberTemplate(decl, display, decl.ownerTag + "::" + display, args, nullptr, false);
-                if (keep && pattern.functions.size() > fnsHad) keepRead(decl.afterParams + readShift_, pattern.functions.back());
+                if (keep && pattern.functions.size() > fnsHad) keepRead(decl.afterParams + readShift_, definedBy(pattern.functions));
                 if (keep && readShift_ != 0) readFrames_[decl.afterParams + readShift_].swap(shifted[decl.afterParams]);
             } else if (door == ReadAlias) {
                 p_.at_ = decl.aliasAt;
@@ -7331,7 +7331,7 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                         for (std::size_t q = 0; keep && set != nullptr && pattern.functions.size() > fnsHad && q < set->size(); q++)
                             if (p_.lookup_.functions_[(*set)[q]].symbol == pattern.functions.back().symbol()) outOfLineOverload_[start] = q;
                     }
-                    if (keep && pattern.functions.size() > fnsHad) keepRead(start, pattern.functions.back());
+                    if (keep && pattern.functions.size() > fnsHad) keepRead(start, definedBy(pattern.functions));
                     if (keep) outOfLineClass_[start] = made;
                     for (std::size_t i = p_.syntaxTree_.size(); keep && o.isData && i > mark && readBody_.count(start) == 0; i--)
                         if (p_.syntaxTree_.node(syntax::NodeId(static_cast<std::uint32_t>(i))).kind == syntax::Kind::Var) readBody_[start] = syntax::NodeId(static_cast<std::uint32_t>(i));
@@ -7349,7 +7349,7 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                     try {
                         Parser::Trial one(&p_);
                         p_.replayInlineBodies(std::vector<Parser::PendingBody>(1, bodies[b]));
-                        if (substitute_ && outermost && pattern.functions.size() > fnsHad) keepRead(bodies[b].start + readShift_, pattern.functions.back());
+                        if (substitute_ && outermost && pattern.functions.size() > fnsHad) keepRead(bodies[b].start + readShift_, definedBy(pattern.functions));
                     } catch (const SubstitutionFailure &f) {
                         refused = f.why;
                         if (f.lookup && !raise.lookup) raise = f;
@@ -7836,7 +7836,7 @@ void Templates::readMemberTemplate(const TemplateDecl &mt, std::size_t outer, Pr
         bindTemplateParameters(mt.params, binding, values, packs, &bound.undo);
         const std::string display = specializationKey(mt.isConstructor ? mt.ownerLocal : mt.name, args);
         replayMemberTemplate(mt, display, mt.ownerTag + "::" + display, args, nullptr, false);
-        if (keep && pattern->functions.size() > fnsHad) keepRead(key, pattern->functions.back());
+        if (keep && pattern->functions.size() > fnsHad) keepRead(key, definedBy(pattern->functions));
     } catch (const SubstitutionFailure &f) {
         refused = f.why;
     }
@@ -8443,6 +8443,19 @@ std::string Templates::bodyNamed(std::size_t start, const std::string &symbol) c
            " mayThrow=" + std::to_string(p_.mayThrow_) + ": " + apartAt_;
 }
 
+const Signature *Templates::virtualDestructor(const std::string &symbol) const {
+    for (const Signature &f : p_.lookup_.functions_)
+        if (f.symbol == symbol && f.isVirtual && f.name[0] == '~') return &f;
+    return nullptr;
+}
+
+// The function a read's definition pushed: the destructor, not the deleting form a virtual one's definition pushes beside it.
+const Function &Templates::definedBy(const std::vector<Function> &fns) {
+    std::size_t k = fns.size() - 1;
+    while (k > 0 && fns[k].synthesised() == "deleting destructor") k--;
+    return fns[k];
+}
+
 // Step 2's end: the function a read made at its declaration, kept by `at` beside its steps - its records, no body.
 void Templates::keepRead(std::size_t at, const Function &f) {
     readFnAt_[at] = readFns_.size();
@@ -8570,7 +8583,8 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
     out->push_back(Function(name, returns, params, p_.oneStatement({}), size, internal, sret,
                             f != nullptr && f->isVariadic(), save, f != nullptr ? f->pos() : 0, locals));
     Function &g = out->back();
-    g.setBlocks(blocks, opens);
+    // A virtual destructor's definition hands its block table to the deleting form it pushes beside it, and keeps none.
+    if (virtualDestructor(sp.symbol) == nullptr) g.setBlocks(blocks, opens);
     g.setSymbol(sp.symbol);
     if (f == nullptr) return "no function read";
     const Type *r = returnLeaf(f->returns());
@@ -8728,8 +8742,15 @@ void Templates::constantsHeld(const std::string &symbol, syntax::NodeId replay, 
 // read alone; false - and replayed - where the read leaves what the made function does not carry.
 bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s, int startAlign, int alignHad, std::string *why, const PendingBody *member,
                                   const std::vector<std::string> *guards) {
-    for (const Signature &f : p_.lookup_.functions_)     // slice 3w: its read kept the deleting form pushed beside it
-        if (f.symbol == sp.symbol && f.isVirtual && f.name[0] == '~') return *why = "a virtual destructor, whose deleting form the replay emits", false;
+    const Signature *const deleted = virtualDestructor(sp.symbol);     // its deleting form is made beside it, as its definition makes it
+    const bool destructor = member != nullptr && member->key == Parser::destructorKey(member->tag);
+    const Type *const owner = destructor ? p_.lookup_.findTypedef(member->tag) : nullptr;
+    if (deleted != nullptr && (owner == nullptr || owner->hasVirtualBase())) return *why = "a virtual destructor, whose deleting form the replay emits", false;
+    if (owner != nullptr && owner->hasVptr() && !owner->hasVirtualBase() && p_.vptrStores_.count(sp.symbol) == 0) {     // its vptrs stored first, as a constructor's (basesBuilt)
+        std::vector<sema::VptrStore> stores;
+        p_.classes_.storeVptrs(member->tag, owner, 0, &stores);
+        p_.vptrStores_[sp.symbol] = stores;
+    }
     int raised = 0;
     std::vector<int> laid;
     const bool guarded = guards != nullptr && !guards->empty();
@@ -8771,6 +8792,7 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
     if (member != nullptr && own.back().hasLandingPads()) p_.mayThrow_++;     // step 33: its pads' call, which the replay counted
     if (wraps) p_.typeIndexFor(std::string()), p_.noexceptWraps_.insert(sp.symbol), p_.wrappedBodies_.insert(sp.symbol);
     p_.current_->functions.push_back(std::move(own.back()));
+    if (deleted != nullptr) p_.classes_.synthesizeDeleting(member->tag, owner, deleted->access, p_.current_->functions.back().pos());
     for (std::size_t q = 0; q < p_.lookup_.functions_.size(); q++)
         if (p_.lookup_.functions_[q].symbol == sp.symbol) p_.lookup_.functions_[q].defined = true;
     if (member == nullptr) p_.discardableInline_.insert(sp.symbol);     // a specialization's member is not discardable

@@ -812,6 +812,8 @@ public:
     std::vector<Function> readFns_;
     std::map<std::size_t, std::size_t> readFnAt_;
     void keepRead(std::size_t at, const Function &f);
+    static const Function &definedBy(const std::vector<Function> &fns);
+    const Signature *virtualDestructor(const std::string &symbol) const;     // the virtual destructor of that symbol, or null
     // A read's capturing closure (Parser::lambdaExpression): its call operator's function, body and frame steps, by its first token.
     bool keepsClosures() const { return substitute_; }
     void keepClosure(std::size_t start, const Function &f, syntax::NodeId body, const std::vector<FrameEvent> &steps) {
