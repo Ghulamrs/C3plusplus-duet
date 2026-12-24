@@ -4646,20 +4646,14 @@ std::string Templates::returnCopy(const Type *obj, int what, int serial, const T
                              p_.nrvoNamed(bodyOpen_) != name;
     if (!copiedLocal && readReturns_ != nullptr && readReturns_->unqualified()->isStructOrUnion() && overRead(readReturns_))
         return "by value, a class the read named over its parameters, whose read lays locals the replay does not";
-    // m8r5f5: the member door's own class (the read class, which the binding maps) copied from `*this` or a reference: its read
-    // lays a local the replay does not (Box<int>::self, from - frame differ); a parameter by value is the replay's frame.
-    if (readReturns_ != nullptr && readReturns_->unqualified()->isStructOrUnion() && readReturns_->unqualified() != cls &&
-        (deref || declared == nullptr || declared->isReference()))
-        return "by value, the read's own class copied from `*this` or a reference, whose read lays a local the replay does not";
-    const bool member = what == Parser::Resolved::Member && !deref && declared != nullptr && !declared->isReference() && !cls->nonTrivialCopy() &&
-                        !cls->hasDestructor();     // `return d_;`: its bytes
+    const bool member = what == Parser::Resolved::Member && declared != nullptr;     // `return d_;`, `return p_[i];`: an lvalue copied
     if (what != Parser::Resolved::Local && what != Parser::Resolved::This && !member) return "by value, of what is no local, parameter or `this`";
     const bool readBuilt = readReturns_ != nullptr && readReturns_->unqualified() == cls;     // the read chose as the replay chooses
-    if (!param && !copiedLocal && readBuilt && cls->nonTrivialCopy()) return std::string();
-    if (!param && !copiedLocal && cls->nonTrivialCopy())     // nrvoCandidate's: a class copied by bytes is never built in place
+    if (!param && !member && !copiedLocal && readBuilt && cls->nonTrivialCopy()) return std::string();
+    if (!param && !member && !copiedLocal && cls->nonTrivialCopy())     // nrvoCandidate's: a class copied by bytes is never built in place
         return "by value, a local by name, which the replay may build in the caller's object (NRVO)";
     if (!cls->nonTrivialCopy()) return cls->hasDestructor() ? "by value, a class with a destructor copied by its bytes" : std::string();
-    const bool xvalue = !deref && declared != nullptr && !declared->isReference() && !obj->isConst();     // [class.copy]/32
+    const bool xvalue = !deref && !member && declared != nullptr && !declared->isReference() && !obj->isConst();     // [class.copy]/32
     const Signature *mv = p_.classes_.moveConstructorOf(cls), *use = xvalue && mv != nullptr ? mv : p_.classes_.copyConstructorOf(cls);
     if (use == nullptr || use->deleted || use->isExplicit || use->fromTemplate || use->access != Access::Public || use->params.size() != 1 ||
         !use->params[0]->isReference())
@@ -13561,8 +13555,6 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
         if (r != p_.resolutions_.end() && (unmade(r->second.owner) || unmade(r->second.type)))
             return "replayed: a member of a class the read named over its parameter, which the walk did not make";
     }
-    if (!made->returns.empty())     // m8r5f5: Box<int>::self/from - the read lays a local for the copy the replay builds in place
-        return "replayed: a return by value of a class with a copy of its own, whose read lays a local the replay does not";
     // R5: the class's binding the outer layer, each call's deduction the inner, asked in the class's context as its replay asks.
     const Type *own = bodyOwner_ != nullptr ? bodyOwner_ : !s.to.empty() ? boundTo(s.to.back()) : nullptr;     // an ordinary class's: itself
     for (std::size_t q = 0; q < requests.size(); q++)

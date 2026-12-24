@@ -2442,7 +2442,8 @@ Kept Parser::statementBody() {
         // constructor**, and nothing did: the byte move let the destructor's elision
         // stand in. The copy is built into a slot of this frame, and that is elided.
         std::vector<Kept> before;
-        if (returnType_->isStructOrUnion() && !elidable && !ownedTemporary && !builtInPlace &&
+        const bool inPlaceLater = patternBody_ && dependentType(returnType_) && returnType_->unqualified()->nonTrivialCopy();     // built in the caller's object
+        if (returnType_->isStructOrUnion() && !elidable && !ownedTemporary && !builtInPlace && !inPlaceLater &&
             value->type() != nullptr &&
             value->type()->unqualified() == returnType_->unqualified() &&
             isGlvalue(*value) &&

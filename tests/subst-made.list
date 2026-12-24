@@ -186,9 +186,9 @@ template-subst-return-plain-local x86_64-linux 26 class: made from the read with
 template-subst-return-plain-local x86_64-linux 62 member: substituted with no replay
 template-subst-return-plain-local x86_64-windows 26 class: made from the read with no replay
 template-subst-return-plain-local x86_64-windows 62 member: substituted with no replay
-template-subst-return-plain-member x86_64-linux 17 member: substituted with no replay
+template-subst-return-plain-member x86_64-linux 19 member: substituted with no replay
 template-subst-return-plain-member x86_64-linux 55 class: made from the read with no replay
-template-subst-return-plain-member x86_64-windows 17 member: substituted with no replay
+template-subst-return-plain-member x86_64-windows 19 member: substituted with no replay
 template-subst-return-plain-member x86_64-windows 55 class: made from the read with no replay
 template-subst-scalar-element-operator x86_64-linux 3 substituted with no replay
 template-subst-scalar-element-operator x86_64-windows 3 substituted with no replay
@@ -1104,3 +1104,16 @@ template-subst-subscript-nondependent tms6747 1 substituted with no replay
 template-subst-this-calls x86_64-linux 22 member: substituted with no replay
 template-subst-this-calls x86_64-windows 22 member: substituted with no replay
 template-subst-this-calls tms6747 22 member: substituted with no replay
+template-subst-member-copied x86_64-linux 5 member: substituted with no replay
+template-subst-member-copied x86_64-windows 5 member: substituted with no replay
+template-subst-member-copied tms6747 5 member: substituted with no replay
+template-subst-classreturn x86_64-linux 7 member: substituted with no replay
+template-subst-classreturn x86_64-windows 7 member: substituted with no replay
+template-subst-classreturn tms6747 7 member: substituted with no replay
+template-subst-return-plain-member tms6747 19 member: substituted with no replay
+template-subst-returnclass x86_64-linux 6 member: substituted with no replay
+template-subst-returnclass x86_64-linux 8 substituted with no replay
+template-subst-returnclass x86_64-windows 6 member: substituted with no replay
+template-subst-returnclass x86_64-windows 8 substituted with no replay
+template-subst-returnclass tms6747 6 member: substituted with no replay
+template-subst-returnclass tms6747 8 substituted with no replay
