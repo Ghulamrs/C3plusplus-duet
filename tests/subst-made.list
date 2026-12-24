@@ -9,9 +9,9 @@ template-subst-base-member-through-this x86_64-linux 8 class: made from the read
 template-subst-base-member-through-this x86_64-windows 6 member: substituted with no replay
 template-subst-base-member-through-this x86_64-windows 8 class: made from the read with no replay
 template-subst-bound-enumerator x86_64-linux 2 class: made from the read with no replay
-template-subst-bound-enumerator x86_64-linux 2 member: substituted with no replay
+template-subst-bound-enumerator x86_64-linux 4 member: substituted with no replay
 template-subst-bound-enumerator x86_64-windows 2 class: made from the read with no replay
-template-subst-bound-enumerator x86_64-windows 2 member: substituted with no replay
+template-subst-bound-enumerator x86_64-windows 4 member: substituted with no replay
 template-subst-cast-after-call x86_64-linux 1 substituted with no replay
 template-subst-cast-after-call x86_64-linux 25 class: made from the read with no replay
 template-subst-cast-after-call x86_64-linux 36 member: substituted with no replay
@@ -1241,3 +1241,4 @@ template-subst-condnull tms6747 6 member: substituted with no replay
 template-subst-cond-pointer-difference x86_64-linux 6 member: substituted with no replay
 template-subst-cond-pointer-difference x86_64-windows 6 member: substituted with no replay
 template-subst-cond-pointer-difference tms6747 6 member: substituted with no replay
+template-subst-bound-enumerator tms6747 4 member: substituted with no replay

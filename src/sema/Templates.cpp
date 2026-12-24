@@ -5311,6 +5311,13 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
             *lvalue = true;
             return c->isConst() ? p_.types_.withConst(m->type) : m->type;
         }
+        const auto scope = n.kind == SK::Name && r == p_.resolutions_.end() ? p_.scopedStatics_.find(arm.v) : p_.scopedStatics_.end();
+        if (scope != p_.scopedStatics_.end() && scope->second.first != nullptr) {     // `T::e`: the bound class's enumerator, as the walk records it
+            const Type *in = need(s, scope->second.first).type;
+            const EnumConst *e = in != nullptr && !p_.dependentType(in) && in->unqualified()->isStructOrUnion()
+                                 ? p_.lookup_.enumInClass(in->unqualified(), scope->second.second) : nullptr;
+            return e != nullptr && !e->valueDependent ? (e->type != nullptr ? e->type : p_.types_.intType()) : nullptr;
+        }
         typedef Parser::Resolved R;
         if (read == nullptr || !(r->second.what == R::Local || r->second.what == R::Global || r->second.what == R::Member ||
                                  r->second.what == R::StaticMember || r->second.what == R::Enumerator || r->second.what == R::This)) return nullptr;
