@@ -3414,7 +3414,11 @@ std::string Templates::operatorChosen(const std::string &name, const Type *l, co
     for (std::size_t q = 0; exact && q < f.params.size(); q++) {
         const Type *o = *member ? r : q == 0 ? l : r;
         if (scalarArray(o->unqualified())) { exact = !f.params[q]->isReference() && f.params[q]->unqualified() == p_.types_.pointerTo(o->pointee()); continue; }     // decayed
-        if (!o->isStructOrUnion()) { exact = !f.params[q]->isReference() && f.params[q]->unqualified() == o->unqualified(); continue; }     // by value
+        if (!o->isStructOrUnion()) {     // by value, or an lvalue by a reference to const
+            const Type *p = f.params[q]->isReference() && !f.params[q]->isRValueReference() && f.params[q]->referent()->isConst() ? f.params[q]->referent() : f.params[q];
+            exact = !p->isReference() && p->unqualified() == o->unqualified();
+            continue;
+        }
         exact = f.params[q]->isReference() && !f.params[q]->isRValueReference() && f.params[q]->referent()->unqualified() == o->unqualified() &&
                 (f.params[q]->referent()->isConst() || !o->isConst());
     }
@@ -5334,6 +5338,22 @@ bool Templates::scalarOperator(syntax::NodeId op, const Substituted &s, const st
     return true;
 }
 
+// `*out = v` where `*out` is a class's lvalue its operator* gives: that class's operator=, chosen once the walk has chosen the
+// operands' - a copy of its own class (assignOperator), else as any binary operator's member (boundOperator).
+bool Templates::lateAssign(syntax::NodeId id, const Substituted &s, bool classBound, std::map<std::uint32_t, std::size_t> *calls,
+                           std::map<std::uint32_t, const Type *> *members, std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns) {
+    const syntax::Tree &st = p_.syntaxTree_;
+    if (st.node(id).kind != syntax::Kind::Assign || st.text(id) != "=" || st.node(id).count != 2) return false;
+    bool to = false, from = false;
+    const Type *l = armUnder(st.child(id, 0), s, *calls, *members, &to), *r = armUnder(st.child(id, 1), s, *calls, *members, &from);
+    if (l == nullptr || r == nullptr || !to || !from || l->isConst() || p_.dependentType(l) || p_.dependentType(r) || !l->unqualified()->isStructOrUnion() ||
+        !l->unqualified()->isComplete()) return false;
+    if (l->unqualified() == r->unqualified()) return assignOperator(l->unqualified(), false, st.child(id, 1), assigns).empty();
+    if (!r->isScalar()) return false;
+    operandTypes_[st.child(id, 0).v] = l, operandTypes_[st.child(id, 1).v] = r;
+    return boundOperator(id, s, classBound, calls, members).empty();
+}
+
 // Whether `e.m` or `e->m` at `id` is a scalar data member, or an array of them, of the class of an lvalue `e` typed under `s`.
 bool Templates::scalarMember(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                              const std::map<std::uint32_t, const Type *> &members, const Type *from) {
@@ -6540,7 +6560,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     for (const LateOperand &l : lateMembers)
         if (!scalarMember(l.op, s, *calls, *members, madeClass)) return l.why;
     for (const LateOperand &l : lateOperands)
-        if (!scalarOperator(l.op, s, *calls, *members)) return l.why;
+        if (!scalarOperator(l.op, s, *calls, *members) && !lateAssign(l.op, s, classBound, calls, members, assigns)) return l.why;
     for (std::size_t q = 0; q < conditionals.size(); q++) conditionalCensus_[conditionals[q]]++;
     return std::string();
 }
