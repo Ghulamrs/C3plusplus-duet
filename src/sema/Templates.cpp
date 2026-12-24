@@ -11873,7 +11873,7 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         const Type *real = carriedId(*s, u, early);
         std::string name;
         std::vector<TemplateArg> args;
-        if (real != nullptr && (real->kind() != Kind::Struct || !real->isComplete() || real->polymorphic() || real->hasVirtualBase() || real->isFinal()))
+        if (real != nullptr && (real->kind() != Kind::Struct || !real->isComplete() || (real->polymorphic() && !tableFrom(start, real)) || real->hasVirtualBase() || real->isFinal()))
             return "replayed: a base over its parameters: a polymorphic, final, incomplete or union class, or one of a virtual base";
         if (read->polymorphic() && (real == nullptr || !real->members().empty()))     // its own vptr leads and the base follows it
             return "replayed: a base over its parameters that holds data, in a class with a vptr of its own";
@@ -12038,6 +12038,16 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
     return std::string();
 }
 
+// Whether the class read at `start`, no virtual or destructor written in it, may take its table from `base` under a binding: its
+// one base, each member function that overrides a slot known by its signature ([class.virtual]/2).
+bool Templates::tableFrom(std::size_t start, const Type *base) const {
+    const Type *const read = readClass_.at(start);
+    const std::map<const Type *, std::vector<Parser::BaseToLay> >::const_iterator kept = p_.readBases_.find(read);
+    if (read->hasVptr() || base->bases().size() > 1 || !base->polymorphic() || (read->dependentBase() ? kept == p_.readBases_.end() || kept->second.size() != 1 : read->bases().size() != 1)) return false;
+    for (const Signature &f : readMembers_.at(start).second) if (!f.implicit && f.name[0] == '~') return false;
+    return true;
+}
+
 // The made class's bases, laid by layBases as the parser lays them (classShape's: non-virtual, direct, a vptr only the first's):
 // the read's, or (slice 3j) each base over the parameters the read kept (Parser::readBases_) under `s`; `seed` takes its table.
 std::vector<Type::BaseSpec> Templates::basesUnder(const Type *read, const Substituted &s, BasesLaid *bases, const std::string &seed) const {
@@ -12160,8 +12170,9 @@ const Type *Templates::classFromRead(const TemplateDecl &decl, const std::string
     }
     Parser::BasesLaid laidBases;
     for (const Type::BaseSpec &b : basesUnder(read, s, &laidBases, tag)) type->addBase(b.type, b.offset, b.access, b.isVirtual, b.direct, b.written);
-    if (read->polymorphic()) type->setPolymorphic(true);     // slice 3v: a polymorphic base's, as the parser's class tail says,
-    type->setPrimaryBase(read->primaryBase());                 // and Itanium's primary base, the one the read's body chose
+    const Type *const table = type->bases().empty() || !type->bases()[0].type->polymorphic() ? nullptr : type->bases()[0].type;
+    if (read->polymorphic() || table != nullptr) type->setPolymorphic(true);     // slice 3v: a polymorphic base's, as the parser's class tail
+    type->setPrimaryBase(read->polymorphic() || table == nullptr || p_.target_.microsoftNames() ? read->primaryBase() : table);     // says, and Itanium's primary base
     p_.lookup_.declareTypeName(p_.tagKey(kind == Kind::Union ? "union" : "struct", tag), type);
     Substituted own = s;     // a pointer to the class itself, or a typedef of it, is one to the class being made
     readStands(start, type, &own);
@@ -12677,6 +12688,17 @@ void Templates::idsInside(std::size_t start, const Signature &a, std::size_t pos
     }
 }
 
+// The slot of `tag`'s table, as its base handed it down, that member function `f` overrides; null for none.
+VSlot *Templates::slotTaken(const std::string &tag, const Signature &f) {
+    for (VSlot &v : p_.classes_.vtables_[tag])
+        if (p_.classes_.overrides(v, f.name, f.params, f.constThis, f.refThis)) {
+            p_.classes_.checkOverrideReturn(v, f.returns, tag, f.name, f.pos);
+            p_.checkNotFinal(v, tag, f.name, f.pos);
+            return &v;
+        }
+    return nullptr;
+}
+
 // Step (1): the read's written member functions declared under the real tag where the replay's class body declares them, and
 // its held bodies keyed to them (classSkip's records); the implicit specials are completeClass's.
 void Templates::membersFromRead(std::size_t start, const std::string &tag, Substituted s, const Type *made, std::vector<Parser::PendingBody> *bodies,
@@ -12687,6 +12709,7 @@ void Templates::membersFromRead(std::size_t start, const std::string &tag, Subst
     std::map<std::string, std::size_t> at;     // the read's symbol, its function here
     const bool own = made->polymorphic() && made->bases().empty();     // slice 3w: a table of its own, seeded from the read's
     if (own) p_.classes_.vtables_[tag] = p_.classes_.vtables_[r.first];
+    const bool seeded = !own && made->polymorphic() && !readClass_.at(start)->polymorphic();
     std::vector<VSlot> none;
     for (const Signature &a : r.second) {
         if (a.implicit) continue;
@@ -12697,7 +12720,10 @@ void Templates::membersFromRead(std::size_t start, const std::string &tag, Subst
         f.returns = need(s, a.returns).type;
         f.params = need(s, a.params).types;
         f.written = need(s, a.written).types;
+        VSlot *const taken = seeded && !f.isStaticMember ? slotTaken(tag, f) : nullptr;     // R6: a virtual of the base the binding gives
+        f.isVirtual = f.isVirtual || taken != nullptr;
         f.symbol = memberSymbol(a, f.name, f, tag);
+        if (taken != nullptr) taken->symbol = f.symbol, taken->pure = false, taken->returns = f.returns;
         if (p_.defaultArgs_.count(a.symbol) != 0)     // its defaults' tokens, kept by the read's symbol as declareMember keeps them
             p_.defaultArgs_[f.symbol] = p_.defaultArgs_.at(a.symbol), p_.defaultArgNamespace_[f.symbol] = p_.defaultArgNamespace_[a.symbol];
         f.defined = f.used = false;
@@ -12706,7 +12732,7 @@ void Templates::membersFromRead(std::size_t start, const std::string &tag, Subst
         at[a.symbol] = p_.lookup_.functions_.size();
         p_.lookup_.functionIndex_[key].push_back(p_.lookup_.functions_.size());
         p_.lookup_.functions_.push_back(f);
-        if (!f.isVirtual) continue;
+        if (!f.isVirtual || taken != nullptr) continue;
         const std::vector<VSlot> &readSlots = p_.classes_.vtables_[r.first];     // slice 3v: the slot the read's override took,
         std::vector<VSlot> &slots = p_.classes_.vtables_[tag];                     // in the table layBases seeded from the base
         for (std::size_t i = 0; i < readSlots.size() && i < slots.size(); i++)
@@ -12924,9 +12950,12 @@ std::string Templates::classMembers(std::size_t start, Substituted s, const Type
         if (p_.lookup_.functions_[f].owner == tag && (specials || !p_.lookup_.functions_[f].implicit)) theirs.push_back(&p_.lookup_.functions_[f]);
     for (const Signature &a : r->second.second) if (specials || !a.implicit) mine.push_back(&a);
     const std::string &readTag = r->second.first;
+    const bool seeded = made->polymorphic() && !readClass_.at(start)->polymorphic();     // its table the bound base's: a function virtual by it
     if (mine.size() != theirs.size()) return "differ: the number of member functions";
     for (std::size_t i = 0; i < mine.size(); i++) {
-        const Signature &a = *mine[i], &b = *theirs[i];
+        Signature a = *mine[i];
+        const Signature &b = *theirs[i];
+        a.isVirtual = a.isVirtual || (seeded && b.isVirtual);
         const std::string name = memberName(a, readTag, tag, s);
         if (name != b.name) return "differ: a member function's name: " + name + " for " + b.name;
         if (substitute(s, a.returns).type != b.returns || substitute(s, a.params).types.size() != b.params.size()) return "differ: a member function's return type or arity";
@@ -12942,7 +12971,7 @@ std::string Templates::classMembers(std::size_t start, Substituted s, const Type
             return "differ: a member function's default arguments or the scope they are read in";
         (*symbols)[a.symbol] = b.symbol;
     }
-    const std::string table = vtableHeld(readTag, tag, *symbols);
+    const std::string table = seeded ? std::string() : vtableHeld(readTag, tag, *symbols);
     if (!table.empty()) return table;
     const std::string templates = templatesHeld(readTag, s, tag);
     if (!templates.empty()) return templates;
@@ -12984,17 +13013,17 @@ std::string Templates::memberSymbol(const Signature &a, const std::string &name,
         if (!p_.target_.microsoftNames()) {
             if (name == tag) itaniumConstructorName(tag, cls, fn, true, &symbol, &why);
             else if (name[0] == '~') itaniumDestructorName(tag, cls, true, &symbol);
-            else symbol = p_.linkage_.memberSymbol(tag, name, fn, a.access, a.constThis, a.refThis, a.pos, a.isVirtual, a.isStaticMember);
+            else symbol = p_.linkage_.memberSymbol(tag, name, fn, a.access, a.constThis, a.refThis, a.pos, under.isVirtual, a.isStaticMember);
         } else {
             // The written parameters under the binding stand where manglingType reads them; Classes names an implicit one public.
             const std::vector<const Type *> keptWritten = p_.writtenParams_, keptFor = p_.writtenFor_;
             p_.writtenParams_ = under.written;
             p_.writtenFor_ = a.written.empty() ? std::vector<const Type *>() : params;
-            const char code = a.isVirtual ? 'U' : a.implicit ? 'Q' : a.access == Access::Public ? 'Q' : a.access == Access::Protected ? 'I' : 'A';
+            const char code = under.isVirtual ? 'U' : a.implicit ? 'Q' : a.access == Access::Public ? 'Q' : a.access == Access::Protected ? 'I' : 'A';
             if (name == tag) microsoftConstructorName(tag, cls, p_.linkage_.manglingType(fn), code, &symbol, &why);
             else if (name[0] == '~') symbol = microsoftDestructorName(tag, cls, code);
             else if (a.implicit && name == "operator=") microsoftCopyAssignName(tag, cls, fn, 'Q', &symbol, &why);
-            else symbol = p_.linkage_.memberSymbol(tag, name, fn, a.access, a.constThis, a.refThis, a.pos, a.isVirtual, a.isStaticMember);
+            else symbol = p_.linkage_.memberSymbol(tag, name, fn, a.access, a.constThis, a.refThis, a.pos, under.isVirtual, a.isStaticMember);
             p_.writtenParams_ = keptWritten;
             p_.writtenFor_ = keptFor;
         }

@@ -1023,3 +1023,9 @@ template-subst-member-enumerations x86_64-windows 8 member: substituted with no 
 template-subst-member-enumerations x86_64-windows 2 substituted with no replay
 template-subst-member-enumerations tms6747 8 member: substituted with no replay
 template-subst-member-enumerations tms6747 2 substituted with no replay
+template-subst-virtual-base-class x86_64-linux 20 member: substituted with no replay
+template-subst-virtual-base-class x86_64-windows 20 member: substituted with no replay
+template-subst-virtual-base-class tms6747 20 member: substituted with no replay
+template-id-qualified-base-call x86_64-linux 4 member: substituted with no replay
+template-id-qualified-base-call x86_64-windows 4 member: substituted with no replay
+template-id-qualified-base-call tms6747 4 member: substituted with no replay
