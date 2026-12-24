@@ -535,9 +535,9 @@ template-subst-ttbound tms6747 2 substituted with no replay
 ref-qualifier-template x86_64-linux 6 member: substituted with no replay
 ref-qualifier-template x86_64-windows 6 member: substituted with no replay
 ref-qualifier-template tms6747 6 member: substituted with no replay
-template-subst-valuebound x86_64-linux 4 member: substituted with no replay
-template-subst-valuebound x86_64-windows 4 member: substituted with no replay
-template-subst-valuebound tms6747 4 member: substituted with no replay
+template-subst-valuebound x86_64-linux 6 member: substituted with no replay
+template-subst-valuebound x86_64-windows 6 member: substituted with no replay
+template-subst-valuebound tms6747 6 member: substituted with no replay
 alias-template x86_64-linux 1 member: substituted with no replay
 alias-template x86_64-windows 1 member: substituted with no replay
 alias-template tms6747 1 member: substituted with no replay
@@ -1136,3 +1136,12 @@ template-subst-thisclass tms6747 5 member: substituted with no replay
 template-subst-valueinit-class x86_64-linux 4 substituted with no replay
 template-subst-valueinit-class x86_64-windows 4 substituted with no replay
 template-subst-valueinit-class tms6747 4 substituted with no replay
+template-subst-sizeof-members x86_64-linux 12 member: substituted with no replay
+template-subst-sizeof-members x86_64-windows 12 member: substituted with no replay
+template-subst-sizeof-members tms6747 12 member: substituted with no replay
+template-subst-literalarms x86_64-linux 11 member: substituted with no replay
+template-subst-literalarms x86_64-windows 11 member: substituted with no replay
+template-subst-literalarms tms6747 11 member: substituted with no replay
+template-subst-sizeof x86_64-linux 4 member: substituted with no replay
+template-subst-sizeof x86_64-windows 4 member: substituted with no replay
+template-subst-sizeof tms6747 4 member: substituted with no replay

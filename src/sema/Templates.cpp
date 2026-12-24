@@ -5406,9 +5406,12 @@ std::string Templates::literalShape(syntax::NodeId id) const {
 const Type *Templates::sizedUnder(const Substituted &s, syntax::NodeId id) const {
     const std::unordered_map<std::uint32_t, const Type *>::const_iterator z = p_.sizeofTypes_.find(id.v);
     if (z == p_.sizeofTypes_.end() || p_.syntaxTree_.text(id).compare(0, 9, "sizeof...") == 0) return nullptr;
-    for (const Type *a = z->second; a != nullptr && (a->isArray() || a->isReference()); a = a->isArray() ? a->pointee() : a->referent())
+    syntax::NodeId o = p_.syntaxTree_.node(id).count == 1 ? p_.syntaxTree_.child(id, 0) : syntax::NodeId();
+    while (o.valid() && p_.syntaxTree_.node(o).kind == syntax::Kind::Paren && p_.syntaxTree_.node(o).count == 1) o = p_.syntaxTree_.child(o, 0);
+    const Type *m = o.valid() && p_.syntaxTree_.node(o).kind == syntax::Kind::Name ? operandUnder(s, o) : nullptr;     // `sizeof buf_`: as the made class has it
+    for (const Type *a = z->second; m == nullptr && a != nullptr && (a->isArray() || a->isReference()); a = a->isArray() ? a->pointee() : a->referent())
         if (a->isArray() && a->boundExpr() < 0) return nullptr;     // a bound the read may hold as a value, not as the parameter's
-    const Type *m = substitute(s, z->second, Keyed).type;
+    if (m == nullptr) m = substitute(s, z->second, Keyed).type;
     if (m != nullptr && p_.dependentType(m) && p_.syntaxTree_.node(id).count == 1) m = operandUnder(s, p_.syntaxTree_.child(id, 0));
     for (const Type *a = m; a != nullptr && a->unqualified()->isArray(); a = a->unqualified()->pointee())
         if (a->unqualified()->boundParam() >= 0) return nullptr;
@@ -5429,8 +5432,10 @@ const Type *Templates::operandUnder(const Substituted &s, syntax::NodeId e) cons
     case SK::IntLit: case SK::CharLit: case SK::FloatLit: return p_.literalType(e);
     case SK::Name: {
         const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(e.v);
-        if (r == p_.resolutions_.end() || r->second.what != Parser::Resolved::Local || r->second.type == nullptr) return nullptr;
-        const Type *t = substitute(s, r->second.type).type;
+        if (r == p_.resolutions_.end() || r->second.type == nullptr) return nullptr;
+        const bool local = r->second.what == Parser::Resolved::Local;
+        if (!local && r->second.what != Parser::Resolved::Member) return nullptr;
+        const Type *t = local ? substitute(s, r->second.type).type : memberUnder(s, r->second.owner, op);
         if (t == nullptr || p_.dependentType(t)) return nullptr;
         return t->isReference() ? t->referent() : t;
     }
@@ -5440,6 +5445,13 @@ const Type *Templates::operandUnder(const Substituted &s, syntax::NodeId e) cons
         if (b != nullptr && b->isReference()) b = b->referent();
         const bool arith = op == "+" || op == "-" || op == "*" || op == "/";
         return arith && a != nullptr && b != nullptr && a->isArithmetic() && b->isArithmetic() ? p_.usualArithmetic(a->unqualified(), b->unqualified()) : nullptr;
+    }
+    case SK::Conditional: {
+        const Type *b = n.count == 3 ? operandUnder(s, st.child(e, 1)) : nullptr, *c = b != nullptr ? operandUnder(s, st.child(e, 2)) : nullptr;
+        if (b != nullptr && b->isReference()) b = b->referent();
+        if (c != nullptr && c->isReference()) c = c->referent();
+        return c != nullptr && b->isArithmetic() && c->isArithmetic() ? b->unqualified() == c->unqualified() ? b->unqualified()
+                                                                                                        : p_.usualArithmetic(b->unqualified(), c->unqualified()) : nullptr;
     }
     case SK::Member: {
         const bool arrow = op.compare(0, 2, "->") == 0;
