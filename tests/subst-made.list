@@ -224,9 +224,9 @@ template-subst-temporary-beside-converting-template x86_64-linux 94 member: subs
 template-subst-temporary-beside-converting-template x86_64-windows 4 substituted with no replay
 template-subst-temporary-beside-converting-template x86_64-windows 45 class: made from the read with no replay
 template-subst-temporary-beside-converting-template x86_64-windows 94 member: substituted with no replay
-template-subst-temporary-call-class-reference x86_64-linux 34 member: substituted with no replay
+template-subst-temporary-call-class-reference x86_64-linux 35 member: substituted with no replay
 template-subst-temporary-call-class-reference x86_64-linux 7 class: made from the read with no replay
-template-subst-temporary-call-class-reference x86_64-windows 34 member: substituted with no replay
+template-subst-temporary-call-class-reference x86_64-windows 35 member: substituted with no replay
 template-subst-temporary-call-class-reference x86_64-windows 7 class: made from the read with no replay
 template-subst-this-call-returns-reference x86_64-linux 1 substituted with no replay
 template-subst-this-call-returns-reference x86_64-linux 17 class: made from the read with no replay
@@ -1107,13 +1107,32 @@ template-subst-this-calls tms6747 22 member: substituted with no replay
 template-subst-member-copied x86_64-linux 5 member: substituted with no replay
 template-subst-member-copied x86_64-windows 5 member: substituted with no replay
 template-subst-member-copied tms6747 5 member: substituted with no replay
-template-subst-classreturn x86_64-linux 7 member: substituted with no replay
-template-subst-classreturn x86_64-windows 7 member: substituted with no replay
-template-subst-classreturn tms6747 7 member: substituted with no replay
+template-subst-classreturn x86_64-linux 8 member: substituted with no replay
+template-subst-classreturn x86_64-windows 8 member: substituted with no replay
+template-subst-classreturn tms6747 8 member: substituted with no replay
 template-subst-return-plain-member tms6747 19 member: substituted with no replay
 template-subst-returnclass x86_64-linux 6 member: substituted with no replay
-template-subst-returnclass x86_64-linux 8 substituted with no replay
+template-subst-returnclass x86_64-linux 10 substituted with no replay
 template-subst-returnclass x86_64-windows 6 member: substituted with no replay
-template-subst-returnclass x86_64-windows 8 substituted with no replay
+template-subst-returnclass x86_64-windows 10 substituted with no replay
 template-subst-returnclass tms6747 6 member: substituted with no replay
-template-subst-returnclass tms6747 8 substituted with no replay
+template-subst-returnclass tms6747 10 substituted with no replay
+template-subst-named-return x86_64-linux 2 member: substituted with no replay
+template-subst-named-return x86_64-linux 3 substituted with no replay
+template-subst-named-return x86_64-windows 2 member: substituted with no replay
+template-subst-named-return x86_64-windows 3 substituted with no replay
+template-subst-named-return tms6747 2 member: substituted with no replay
+template-subst-named-return tms6747 3 substituted with no replay
+template-subst-callresult x86_64-linux 16 member: substituted with no replay
+template-subst-callresult x86_64-windows 16 member: substituted with no replay
+template-subst-callresult tms6747 16 member: substituted with no replay
+template-subst-staticret x86_64-linux 16 member: substituted with no replay
+template-subst-staticret x86_64-windows 16 member: substituted with no replay
+template-subst-staticret tms6747 16 member: substituted with no replay
+template-subst-temporary-call-class-reference tms6747 35 member: substituted with no replay
+template-subst-thisclass x86_64-linux 5 member: substituted with no replay
+template-subst-thisclass x86_64-windows 5 member: substituted with no replay
+template-subst-thisclass tms6747 5 member: substituted with no replay
+template-subst-valueinit-class x86_64-linux 4 substituted with no replay
+template-subst-valueinit-class x86_64-windows 4 substituted with no replay
+template-subst-valueinit-class tms6747 4 substituted with no replay

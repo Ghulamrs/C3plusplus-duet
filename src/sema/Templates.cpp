@@ -954,13 +954,8 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     bodyThis_ = -1;
     struct CopiesBack { Copies *&at, *was; ~CopiesBack() { at = was; } } copiesBack = { copiesHeld_, copiesHeld_ };
     copiesHeld_ = &made.copies;
-    int depth = 0;
     bool trailing = false;
-    std::size_t bodyAt = sp.start;     // the body's `{`, where the replay's nrvoNamed reads from
-    for (; bodyAt < p_.tokens_.size() && !(depth == 0 && (p_.tokens_[bodyAt].is("{") || p_.tokens_[bodyAt].is(";"))); bodyAt++) {
-        depth += p_.tokens_[bodyAt].is("(") ? 1 : p_.tokens_[bodyAt].is(")") ? -1 : 0;
-        trailing = trailing || (depth == 0 && p_.tokens_[bodyAt].is("->"));
-    }
+    const std::size_t bodyAt = bodyBrace(sp.start, &trailing);     // where the replay's nrvoNamed reads from
     std::vector<std::uint32_t> returnedOperators;
     const std::string copies = classByValue ? returnsCopied(read->second, made.s, &returnedOperators) : std::string();
     if (!copies.empty()) return needing_ = outerNeeding, *why = "replayed: " + copies, false;
@@ -994,6 +989,8 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     convertsHeld_ = outerConverts, returnsConverted_ = outerReturned, arrowsHeld_ = outerArrows, enumeratorsHeld_ = outerEnumerators, plainsHeld_ = outerPlains;
     needing_ = outerNeeding;
     if (!shape.empty()) return *why = "replayed: " + shape, false;
+    const std::string named = namedReturn(read->second, bodyAt, made.s, &made);
+    if (!named.empty()) return *why = "replayed: " + named, false;
     for (const std::pair<const std::uint32_t, Named> &n : made.names)     // [temp.inst]/3
         if (n.second.offset < 0) p_.usedStaticMembers_.insert(n.second.symbol);
     const std::string inPlace = inPlaceReturns(read->second, made.s, &made);     // m8r5e74: make_pair's `return pair<T1, T2>(a, b);`
@@ -4650,6 +4647,9 @@ std::string Templates::returnCopy(const Type *obj, int what, int serial, const T
     if (what != Parser::Resolved::Local && what != Parser::Resolved::This && !member) return "by value, of what is no local, parameter or `this`";
     const bool readBuilt = readReturns_ != nullptr && readReturns_->unqualified() == cls;     // the read chose as the replay chooses
     if (!param && !member && !copiedLocal && readBuilt && cls->nonTrivialCopy()) return std::string();
+    if (!param && !member && what == Parser::Resolved::Local && !name.empty() && bodyOpen_ != static_cast<std::size_t>(-1) && cls->nonTrivialCopy() &&
+        p_.nrvoNamed(bodyOpen_) == name)
+        return std::string();     // namedReturn's
     if (!param && !member && !copiedLocal && cls->nonTrivialCopy())     // nrvoCandidate's: a class copied by bytes is never built in place
         return "by value, a local by name, which the replay may build in the caller's object (NRVO)";
     if (!cls->nonTrivialCopy()) return cls->hasDestructor() ? "by value, a class with a destructor copied by its bytes" : std::string();
@@ -13517,7 +13517,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     passedHeld_ = &passes;
     std::map<std::uint32_t, std::pair<std::string, const Type *> > *const outerReturns = returnsHeld_;
     const std::vector<FrameEvent> *const outerFrames = returnFrames_;
-    returnsHeld_ = &made->returns, returnFrames_ = &steps;
+    returnsHeld_ = &made->returns, returnFrames_ = &steps, bodyOpen_ = data ? bodyOpen_ : bodyBrace(body.start);
     needing_ = &needing;
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *const outerReturned = returnsConverted_;
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *const outerArrows = arrowsHeld_;
@@ -13533,7 +13533,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     if (usesOuter != nullptr) usesOuter->insert(usesOuter->end(), shaped.begin(), shaped.end());
     for (const std::pair<std::string, std::size_t> &u : shaped) made->shapeUses.push_back(u.second);
     castsHeld_ = outerCasts, passedHeld_ = outerPassed, returnsHeld_ = outerReturns, returnFrames_ = outerFrames, needing_ = outerNeeding,
-    returnsConverted_ = outerReturned;
+    bodyOpen_ = static_cast<std::size_t>(-1), returnsConverted_ = outerReturned;
     arrowsHeld_ = outerArrows, enumeratorsHeld_ = outerEnumerators, plainsHeld_ = outerPlains;
     if (!shape.empty()) return "replayed: " + shape;
     const std::string ranged = rangesMade(read->second, s, made);
@@ -13583,6 +13583,8 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     if (!pass.empty()) return "replayed: " + pass;
     const std::string through = pointerCallsBind(read->second, s, made->calls);
     if (!through.empty()) return "replayed: " + through;
+    const std::string named = data ? std::string() : namedReturn(read->second, bodyBrace(body.start), s, made);
+    if (!named.empty()) return "replayed: " + named;
     const std::string inPlace = inPlaceReturns(read->second, s, made);     // after castsAfter: a held call's choice made
     if (!inPlace.empty()) return "replayed: " + inPlace;
     made->s.needed.insert(made->s.needed.end(), needing.made.begin(), needing.made.end());     // the made classes the body is typed and checked by, as the function door's
@@ -13591,6 +13593,54 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     for (const std::pair<const std::uint32_t, Named> &n : made->names)
         if (n.second.offset < 0) p_.usedStaticMembers_.insert(n.second.symbol);
     return "covered: typed under the class's binding beside the replay";
+}
+
+// The `{` of the body whose declarator starts at token `at`, or its `;`; `*trailing` set where a trailing return type stands before it.
+std::size_t Templates::bodyBrace(std::size_t at, bool *trailing) const {
+    for (int depth = 0; at < p_.tokens_.size() && !(depth == 0 && (p_.tokens_[at].is("{") || p_.tokens_[at].is(";"))); at++) {
+        depth += p_.tokens_[at].is("(") ? 1 : p_.tokens_[at].is(")") ? -1 : 0;
+        if (trailing != nullptr) *trailing = *trailing || (depth == 0 && p_.tokens_[at].is("->"));
+    }
+    return at;
+}
+
+// [class.copy]/31: the local every `return` of the body opened at `open` names, as nrvoCandidate chooses it where the binding
+// makes the returned class one with a copy of its own - built in the caller's object, and each such return (form 1) nothing.
+std::string Templates::namedReturn(syntax::NodeId body, std::size_t open, const Substituted &s, Bound *made) {
+    const syntax::Tree &st = p_.syntaxTree_;
+    const Type *rt = bodyReturns_;
+    if (rt == nullptr || !rt->unqualified()->isStructOrUnion() || !rt->unqualified()->isComplete() || !rt->unqualified()->nonTrivialCopy()) return std::string();
+    bool declaredConstexpr = false;
+    const std::string name = p_.nrvoNamed(open, &declaredConstexpr);
+    if (name.empty()) return std::string();
+    syntax::NodeId var;
+    std::vector<syntax::NodeId> returns;
+    for (std::vector<syntax::NodeId> work(1, body); !work.empty(); ) {
+        const syntax::NodeId id = work.back();
+        work.pop_back();
+        for (std::uint32_t c = 0; c < st.node(id).count; c++) work.push_back(st.child(id, c));
+        const std::unordered_map<std::uint32_t, Local>::const_iterator l =
+            st.node(id).kind == syntax::Kind::Var ? p_.declaredLocals_.find(id.v) : p_.declaredLocals_.end();
+        if (l != p_.declaredLocals_.end() && l->second.name == name && !l->second.isParameter) var = id;
+        if (st.node(id).kind == syntax::Kind::Return && st.node(id).count == 1 && st.node(st.child(id, 0)).kind == syntax::Kind::Name &&
+            st.text(st.child(id, 0)) == name) returns.push_back(id);
+    }
+    if (!var.valid() || p_.declaredLocals_.at(var.v).byValueByAddress) return std::string();     // a parameter's, or the read's own
+    const Type *t = need(s, p_.declaredLocals_.at(var.v).type).type;
+    if (t == nullptr || t->unqualified() != rt->unqualified()) return std::string();
+    bool own = made->calls.count(var.v) != 0 || p_.localBuilt_.count(var.v) != 0;     // built by a constructor, named in no initialiser of its own
+    own = own && p_.declaredLocals_.at(var.v).staticName.empty() && made->plains.count(var.v) == 0;
+    for (std::vector<syntax::NodeId> work(1, var); !work.empty(); ) {
+        const syntax::NodeId id = work.back();
+        work.pop_back();
+        for (std::uint32_t c = 0; c < st.node(id).count; c++) work.push_back(st.child(id, c));
+        own = own && !(st.node(id).kind == syntax::Kind::Name && st.text(id) == name);
+    }
+    own = own && !declaredConstexpr;
+    if (!own) return "a return by value of a local by name, built other than by a constructor in the caller's object (NRVO)";
+    made->named.insert(var.v);
+    for (const syntax::NodeId r : returns) made->named.insert(r.v);
+    return std::string();
 }
 
 // m8r5k46: `return substr(pos, npos);` - a return of a class with a copy of its own the read left unrecorded (Lowering::returnCopied):
@@ -13607,7 +13657,7 @@ std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s,
         for (std::uint32_t c = 0; c < st.node(id).count; c++) work.push_back(st.child(id, c));
         if (st.node(id).kind != syntax::Kind::Return) continue;
         const std::unordered_map<std::uint32_t, Parser::ReturnBuilt>::const_iterator b = p_.returnBuilt_.find(id.v);
-        if ((b != p_.returnBuilt_.end() && b->second.form != 0) || made->returns.count(id.v) != 0) continue;
+        if ((b != p_.returnBuilt_.end() && b->second.form != 0) || made->returns.count(id.v) != 0 || made->named.count(id.v) != 0) continue;
         syntax::NodeId o = st.node(id).count == 1 ? st.child(id, 0) : syntax::NodeId();
         while (o.valid() && st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
         bool temporary = false;

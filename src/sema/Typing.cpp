@@ -1115,6 +1115,7 @@ bool Typer::returnBuilt(syntax::NodeId ret, int &form, std::string &symbol, Type
         const auto &r = p_.tmpl_.bound_.at(under).returns.at(ret.v);
         return form = 4, symbol = r.first, signature = TypeTable::id(r.second), true;
     }
+    if (!under.empty() && p_.tmpl_.bound_.at(under).named.count(ret.v) != 0) return form = 1, true;     // Templates::namedReturn's
     if (!under.empty() && p_.tmpl_.bound_.at(under).inPlace.count(ret.v) != 0) {     // m8r5k46: Templates::inPlaceReturns
         const syntax::Tree &st = p_.syntaxTree_;     // m8r5k48: `return T(...);` a constructor builds there, form 3, else a call's, form 2
         syntax::NodeId v = st.node(ret).count == 1 ? st.child(ret, 0) : syntax::NodeId();
@@ -1133,6 +1134,8 @@ bool Typer::returnBuilt(syntax::NodeId ret, int &form, std::string &symbol, Type
 
 // A by-value parameter is the only other local that reads through its slot's address.
 bool Typer::namedReturnLocal(syntax::NodeId var) const {
+    const std::map<std::string, Templates::Bound>::const_iterator b = p_.tmpl_.bound_.find(binding_.empty() ? lowered_ : binding_);
+    if (b != p_.tmpl_.bound_.end() && b->second.named.count(var.v) != 0) return true;
     const std::unordered_map<std::uint32_t, Local>::const_iterator i = p_.declaredLocals_.find(var.v);
     return i != p_.declaredLocals_.end() && i->second.byValueByAddress && !i->second.isParameter;
 }

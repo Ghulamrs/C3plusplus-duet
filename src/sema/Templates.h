@@ -433,7 +433,7 @@ public:
     // R5-f (m8r5f4): a copied return's constructor and its type, `T *` first, by the `return` node; the read's frame it asks.
     std::map<std::uint32_t, std::pair<std::string, const Type *> > *returnsHeld_ = nullptr;
     const std::vector<FrameEvent> *returnFrames_ = nullptr;
-    std::size_t bodyOpen_ = static_cast<std::size_t>(-1);     // the function door's body `{` while its walk runs, else -1
+    std::size_t bodyOpen_ = static_cast<std::size_t>(-1);     // the body's `{` while its walk runs, else -1
     const Type *readReturns_ = nullptr;     // that body's return type as the read declared it, before the binding
     std::string returnsCopied(syntax::NodeId body, const Substituted &s, std::vector<std::uint32_t> *operators);     // the function door's: why a by-value class replays
     std::set<std::uint32_t> returnedCasts_;     // `return To(r)`'s casts returnsCopied let through: layFrame's 'P' lays their temporaries
@@ -704,11 +704,14 @@ public:
                    std::map<std::uint32_t, std::pair<long long, const Type *> > enumerators;     // `T::e`: an enumerator of the bound class
                    std::map<std::uint32_t, Named> names;     // `T::s`, `B<T>::m`: a name the read left to the binding
                    std::set<std::uint32_t> inPlace;     // m8r5k46: `return f(...);` the read recorded no form for - buildReturned's form 2
+                   std::set<std::uint32_t> named;     // namedReturn's local, by its `var`, and each `return` of it - buildReturned's form 1
                    std::map<std::uint32_t, std::size_t> addresses;     // `&C<T>::f`: the static member function named, by the name and its `&`
                    std::map<std::uint32_t, const Type *> plains;     // `C<T>()` of a class no constructor builds, by the call and its callee
                    std::map<std::uint32_t, RangeMade> ranges;     // a range-for over a dependent range, by its `for`
                    std::map<std::string, long long> laid;     // a static const int local's value over the parameters, by the read's symbol
                    std::vector<PendingBody> closures; };     // each lambda's call operator, made before the body (madeMember)
+    std::size_t bodyBrace(std::size_t at, bool *trailing = nullptr) const;
+    std::string namedReturn(syntax::NodeId body, std::size_t open, const Substituted &s, Bound *made);
     std::string inPlaceReturns(syntax::NodeId body, const Substituted &s, Bound *made) const;
     std::string rangesMade(syntax::NodeId body, const Substituted &s, Bound *made);
     bool inPlaceCallee(const Bound *b, std::uint32_t callee) const;

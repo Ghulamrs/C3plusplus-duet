@@ -2616,7 +2616,7 @@ std::string Parser::nrvoCandidate() const {
 }
 
 // nrvoCandidate's choice off the tokens of the body opened at `open`, its return type not asked.
-std::string Parser::nrvoNamed(std::size_t open) const {
+std::string Parser::nrvoNamed(std::size_t open, bool *declaredConstexpr) const {
     if (open >= tokens_.size() || !tokens_[open].is("{")) return std::string();
     std::size_t end = open;
     for (int depth = 0; end < tokens_.size(); end++) {
@@ -2628,9 +2628,9 @@ std::string Parser::nrvoNamed(std::size_t open) const {
         if (tokens_[i].is("return")) returns.push_back(i);
     std::string found;
     for (std::size_t r = 0; r < returns.size(); r++) {
-        const std::size_t at = returns[r];
-        if (tokens_[at + 1].kind != TokenKind::Ident || !tokens_[at + 2].is(";")) continue;
-        const std::string &name = tokens_[at + 1].text;
+        const std::size_t ret = returns[r];
+        if (tokens_[ret + 1].kind != TokenKind::Ident || !tokens_[ret + 2].is(";")) continue;
+        const std::string &name = tokens_[ret + 1].text;
         if (name == found) continue;
         int maybeDeclared = 0, afterType = 0;
         std::size_t declaredAt = 0;
@@ -2656,6 +2656,8 @@ std::string Parser::nrvoNamed(std::size_t open) const {
         if (!every) continue;
         if (!found.empty()) return std::string();
         found = name;
+        for (std::size_t i = declaredAt; declaredConstexpr != nullptr && i > open && !tokens_[i].is(";") && !tokens_[i].is("{") && !tokens_[i].is("}"); i--)
+            *declaredConstexpr = *declaredConstexpr || tokens_[i].is("constexpr");
     }
     return found;
 }
