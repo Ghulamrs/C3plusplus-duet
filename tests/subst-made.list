@@ -588,9 +588,9 @@ template-id-qualified-and-deduced x86_64-linux 2 substituted: formed, declared f
 template-id-qualified-and-deduced x86_64-windows 2 substituted: formed, declared from the substituted signature
 template-id-qualified-and-deduced tms6747 2 substituted: formed, declared from the substituted signature
 template-subst-switch-over-enum tms6747 7 substituted with no replay
-template-subst-value x86_64-linux 2 substituted with no replay
-template-subst-value x86_64-windows 2 substituted with no replay
-template-subst-value tms6747 2 substituted with no replay
+template-subst-value x86_64-linux 4 substituted with no replay
+template-subst-value x86_64-windows 4 substituted with no replay
+template-subst-value tms6747 4 substituted with no replay
 template-member-partial-order x86_64-linux 12 member template: substituted with no replay
 template-subst-partialorder x86_64-linux 5 member template: substituted with no replay
 template-member-partial-order x86_64-windows 12 member template: substituted with no replay

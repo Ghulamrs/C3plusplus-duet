@@ -518,7 +518,7 @@ public:
     const Type *arrayLocal(syntax::NodeId id, const Substituted &s);     // a scalar local by name (operatorOperands)
     bool overRead(const Type *read) const;     // a read type over the parameters: a class it names comes from the binding
     // Slice 2f: each value-dependent name of a read worth its value under `values`, by node; why it is not, or empty.
-    std::string valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values, int lengths,
+    std::string valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values, std::map<std::string, long long> *laid, int lengths,
                            const Type *own = nullptr) const;
     bool foldUnder(syntax::NodeId id, const std::map<std::string, int> &params, const std::map<std::string, int> &consts,
                    int depth, long long *out, const Substituted *sized = nullptr) const;
@@ -686,6 +686,7 @@ public:
                    std::map<std::uint32_t, std::size_t> addresses;     // `&C<T>::f`: the static member function named, by the name and its `&`
                    std::map<std::uint32_t, const Type *> plains;     // `C<T>()` of a class no constructor builds, by the call and its callee
                    std::map<std::uint32_t, RangeMade> ranges;     // a range-for over a dependent range, by its `for`
+                   std::map<std::string, long long> laid;     // a static const int local's value over the parameters, by the read's symbol
                    std::vector<PendingBody> closures; };     // each lambda's call operator, made before the body (madeMember)
     std::string inPlaceReturns(syntax::NodeId body, const Substituted &s, Bound *made) const;
     std::string rangesMade(syntax::NodeId body, const Substituted &s, Bound *made);
@@ -813,11 +814,11 @@ public:
     std::map<std::size_t, std::size_t> readFnAt_;
     void keepRead(std::size_t at, const Function &f);
     // A read's static local: what named it (Linkage::staticSymbolIn's) and, laid as data, its object - a made function's own by them.
-    struct ReadStatic { std::string symbol, name; int block; bool typed, data, threadLocal; Global laid; };
+    struct ReadStatic { std::string symbol, name; int block; bool typed, data, threadLocal, valued; Global laid; };     // valued: a const int over the parameters
     std::vector<ReadStatic> readStatics_;
     void staticNamed(const std::string &symbol, const std::string &name, int block, bool typed);
     int staticAt(const std::string &symbol) const;     // its place in readStatics_ from 1; 0 where the read named none
-    void staticLaid(const Global &g);
+    void staticLaid(const Global &g, bool valued);
     bool staticMakes(syntax::NodeId var) const;
     std::vector<std::pair<std::string, std::string> > staticsUnder(const std::vector<FrameEvent> &read, const std::string &owner, bool shared, const Substituted &s);
     std::map<std::string, std::map<std::string, std::string> > madeStatics_;     // a made function's: each one's own symbol, by the read's
