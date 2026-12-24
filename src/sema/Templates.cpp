@@ -3232,6 +3232,9 @@ std::string Templates::boundUnary(syntax::NodeId id, const Substituted &s, bool 
     const syntax::Tree &st = p_.syntaxTree_;
     bool unnamed = false;
     const Type *l = st.node(id).count == 1 ? boundObjectType(st.child(id, 0), s, classBound, &unnamed) : nullptr;
+    syntax::NodeId o = st.node(id).count == 1 ? st.child(id, 0) : syntax::NodeId();
+    while (l == nullptr && o.valid() && st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
+    if (l == nullptr && o.valid() && st.node(o).kind == syntax::Kind::Unary && st.text(o) == "*" && st.node(o).count == 1) l = thisClass(st.child(o, 0), s);     // `**this`
     if (l == nullptr || !l->unqualified()->isComplete()) return "a unary operator over a class's object other than of a class lvalue by name, `*p` or `p[i]`";
     const std::string name = "operator" + st.text(id);
     const bool postfix = st.node(id).kind == syntax::Kind::Postfix;
@@ -5201,8 +5204,17 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
     const Type *read = r != p_.resolutions_.end() ? r->second.type : nullptr;
     *lvalue = false;
     bool la = false, lb = false;
+    if (n.kind != SK::Call && (n.marks & (syntax::TypeDependent | syntax::DependentName)) == 0 && read != nullptr && r->second.what == Parser::Resolved::Call &&
+        read->isFunction() && !p_.dependentType(read)) {     // ... or by the read ([temp.nondep]): `hits[k] += 1`
+        const Type *t = read->returns();
+        return t->isReference() ? (*lvalue = !t->isRValueReference(), t->referent()) : t;
+    }
     const Type *a = n.count > 0 && n.kind != SK::Call ? armUnder(st.child(arm, 0), s, calls, members, &la) : nullptr;
     const Type *b = n.count > 1 && n.kind != SK::Call ? armUnder(st.child(arm, 1), s, calls, members, &lb) : nullptr;
+    if (n.kind != SK::Call && calls.count(arm.v) != 0) {     // a class's operator, chosen under the binding
+        const Type *t = p_.lookup_.functions_[calls.at(arm.v)].returns;
+        return t->isReference() ? (*lvalue = !t->isRValueReference(), t->referent()) : t;
+    }
     if (r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Call && n.kind != SK::Call) return nullptr;     // a class's operator
     if (n.kind == SK::Conditional) {     // a nested `?:` (string's compare): scalar arms of one type, or arithmetic by the usual conversions
         bool lc = false;
@@ -5227,7 +5239,8 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
         if (read == nullptr && n.kind == SK::Member) {
             const Type *c = boundObjectClass(arm, s);
             if (c == nullptr) c = thisObjectClass(arm, s);
-            const Member *m = c != nullptr ? c->unqualified()->findMember(op.substr(op.compare(0, 2, "->") == 0 ? 2 : 1)) : nullptr;
+            if (c == nullptr && a != nullptr) c = op.compare(0, 2, "->") != 0 ? (la ? a : nullptr) : a->isPointer() ? a->pointee() : nullptr;     // `from(x)->v`
+            const Member *m = c != nullptr && c->isStructOrUnion() ? c->unqualified()->findMember(op.substr(op.compare(0, 2, "->") == 0 ? 2 : 1)) : nullptr;
             if (m == nullptr || m->type->isReference()) return nullptr;
             *lvalue = true;
             return c->isConst() ? p_.types_.withConst(m->type) : m->type;
@@ -5274,6 +5287,23 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
     }
     default: return nullptr;
     }
+}
+
+// Whether the operator, assignment or return at `op` is a built-in one under `s`: each operand a scalar once its calls are chosen.
+bool Templates::scalarOperator(syntax::NodeId op, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                               const std::map<std::uint32_t, const Type *> &members) {
+    const syntax::Node n = p_.syntaxTree_.node(op);
+    for (std::uint32_t c = 0; c < n.count; c++) {
+        bool lvalue = false;
+        const Type *t = armUnder(p_.syntaxTree_.child(op, c), s, calls, members, &lvalue);
+        if (t == nullptr || p_.dependentType(t) || !t->isScalar()) return false;
+        if (c == 0 && n.kind == syntax::Kind::Assign && (!lvalue || t->isConst())) return false;
+        const Type *r = n.kind == syntax::Kind::Return ? bodyReturns_ : nullptr;
+        if (n.kind == syntax::Kind::Return && (r == nullptr || p_.dependentType(r) || !(r->isReference() ? r->referent() : r)->isScalar())) return false;
+        if (r != nullptr && r->isReference() && (r->isRValueReference() || !lvalue || r->referent()->unqualified() != t->unqualified() ||
+                                                 (t->isConst() && !r->referent()->isConst()))) return false;
+    }
+    return true;
 }
 
 // R5-g: why `c ? a : b` replays, or empty with `shape` its kind - [expr.cond] over its two arms typed under `s`, as the Typer
@@ -5443,6 +5473,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     std::vector<std::uint32_t> resultMembers;  // R5-b: `f().m` or `f()->m` of a data member, asked once f() is chosen
     std::vector<std::uint32_t> memberOperators;     // `s[j].label == t`: its operator asked once `s[j]` is chosen
     std::vector<std::uint32_t> resultAssigns;     // `e.s = r.v[i].s`: its operator= asked once `r.v[i]` is chosen
+    std::vector<LateOperand> lateOperands;     // `*(*q) + 1`: a scalar's operator, its operand typed once each operator* is chosen
     std::vector<std::uint32_t> elementOperators;    // `a[i] == b[i]` of a struct: its operator asked once each operator[] is chosen
     const auto resultOf = [&](syntax::NodeId member) {     // `f().m`'s `f()`, past parentheses
         syntax::NodeId o = p_.syntaxTree_.node(member).count == 1 ? p_.syntaxTree_.child(member, 0) : syntax::NodeId();
@@ -5451,6 +5482,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                              ((needing_ != nullptr && overReadObject(o, s) != nullptr) ||     // `r.v[i].m`: the operator[] memberOperand's
                               (p_.syntaxTree_.node(o).count == 2 && p_.resolutions_.count(o.v) == 0 && memberOperand(p_.syntaxTree_.child(o, 0), s) != nullptr));
         return o.valid() && (p_.syntaxTree_.node(o).kind == Kind::Call || element) ? o : syntax::NodeId();
+    };
+    const auto classDereferenced = [&](syntax::NodeId at) {     // `(*p)`
+        while (p_.syntaxTree_.node(at).kind == Kind::Paren && p_.syntaxTree_.node(at).count == 1) at = p_.syntaxTree_.child(at, 0);
+        return p_.syntaxTree_.node(at).kind == Kind::Unary && p_.syntaxTree_.text(at) == "*" && p_.syntaxTree_.node(at).count == 1;
     };
     const auto resultMember = [&](syntax::NodeId at) {     // `s[j].label`: a data member of resultOf's object, by `.`
         while (p_.syntaxTree_.node(at).kind == Kind::Paren && p_.syntaxTree_.node(at).count == 1) at = p_.syntaxTree_.child(at, 0);
@@ -5574,8 +5609,12 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             if ((deref || pair || compound || negated) && !why.empty()) return "an operator, an assignment or a return over a class's object; " + why;     // their own
             for (std::uint32_t c = 0; op && !why.empty() && c < n.count; c++)
                 if (boundObject(p_.syntaxTree_.child(id, c), s, classBound) ||
-                    (classDeref(p_.syntaxTree_.child(id, c), s) && !scalarElement(p_.syntaxTree_.child(id, c), s, *calls)))
-                    return "an operator, an assignment or a return over a class's object; " + operatorShape(id, p_.syntaxTree_.child(id, c), s);
+                    (classDeref(p_.syntaxTree_.child(id, c), s) && !scalarElement(p_.syntaxTree_.child(id, c), s, *calls))) {
+                    bool unnamed = false;
+                    const std::string shape = "an operator, an assignment or a return over a class's object; " + operatorShape(id, p_.syntaxTree_.child(id, c), s);
+                    if (n.kind == Kind::Unary || n.kind == Kind::Postfix || boundObjectType(p_.syntaxTree_.child(id, c), s, classBound, &unnamed) != nullptr) return shape;
+                    lateOperands.push_back(LateOperand{ id, shape });
+                }
             const std::unordered_map<std::uint32_t, const Type *>::const_iterator v =
                 n.kind == Kind::Var ? p_.declaredTypes_.find(id.v) : p_.declaredTypes_.end();
             const Type *by = v != p_.declaredTypes_.end() ? need(s, v->second).type : nullptr;
@@ -5733,6 +5772,9 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     over = localSubscriptObject(id);
                 if (over == nullptr && n.kind == Kind::Subscript && n.count == 2 && p_.resolutions_.count(id.v) == 0)
                     over = memberOperand(p_.syntaxTree_.child(id, 0), s);     // `f.effects[k]`: a bound class's member, its operator[]'s this
+                bool unnamed = false;
+                if (over == nullptr && n.kind == Kind::Subscript && n.count == 2 && p_.resolutions_.count(id.v) == 0 && classDereferenced(p_.syntaxTree_.child(id, 0)))
+                    over = boundObjectType(p_.syntaxTree_.child(id, 0), s, classBound, &unnamed);     // `(*d_)[i]`
                 if (over != nullptr) {     // [over.sub]: `a.operator[](i)`, as memberCallOn ranks `a.size()`
                     const Type *full = nullptr;
                     std::size_t chosen = 0;
@@ -6445,6 +6487,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const std::string why = passedFits(*calls, held);
         if (!why.empty()) return why;
     }
+    for (const LateOperand &l : lateOperands)
+        if (!scalarOperator(l.op, s, *calls, *members)) return l.why;
     for (std::size_t q = 0; q < conditionals.size(); q++) conditionalCensus_[conditionals[q]]++;
     return std::string();
 }
