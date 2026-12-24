@@ -966,3 +966,9 @@ template-read-shapes tms6747 6 substituted with no replay
 read-dependent-bound x86_64-linux 2 substituted with no replay
 read-dependent-bound x86_64-windows 2 substituted with no replay
 read-dependent-bound tms6747 2 substituted with no replay
+function-template-default-argument x86_64-linux 14 substituted with no replay
+function-template-default-argument x86_64-windows 14 substituted with no replay
+function-template-default-argument tms6747 14 substituted with no replay
+template-subst-sizeof x86_64-linux 12 substituted with no replay
+template-subst-sizeof x86_64-windows 12 substituted with no replay
+template-subst-sizeof tms6747 12 substituted with no replay

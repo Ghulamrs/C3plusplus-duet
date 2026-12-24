@@ -368,6 +368,7 @@ public:
     std::string literalShape(syntax::NodeId id) const;     // R5-l's census: a refused sizeof's or literal's form
     const Type *sizedUnder(const Substituted &s, syntax::NodeId id) const;     // R5-l: a dependent sizeof's type, or null
     long long measuredUnder(const Substituted &s, syntax::NodeId id) const;
+    const Type *operandUnder(const Substituted &s, syntax::NodeId e) const;
     // The first thing a read body holds apart, or empty; `calls` takes each dependent-name call's function, by its node.
     std::string substShape(syntax::NodeId body, const Substituted &s, std::map<std::uint32_t, std::size_t> *calls,
                            std::map<std::uint32_t, const Type *> *members, std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns,

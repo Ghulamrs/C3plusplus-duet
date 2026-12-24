@@ -5278,9 +5278,47 @@ const Type *Templates::sizedUnder(const Substituted &s, syntax::NodeId id) const
     for (const Type *a = z->second; a != nullptr && (a->isArray() || a->isReference()); a = a->isArray() ? a->pointee() : a->referent())
         if (a->isArray() && a->boundExpr() < 0) return nullptr;     // a bound the read may hold as a value, not as the parameter's
     const Type *m = substitute(s, z->second, Keyed).type;
+    if (m != nullptr && p_.dependentType(m) && p_.syntaxTree_.node(id).count == 1) m = operandUnder(s, p_.syntaxTree_.child(id, 0));
     for (const Type *a = m; a != nullptr && a->unqualified()->isArray(); a = a->unqualified()->pointee())
         if (a->unqualified()->boundParam() >= 0) return nullptr;
     return m == nullptr || p_.dependentType(m) || !m->isComplete() || m->isFunction() || m->isVoid() ? nullptr : m;
+}
+
+// R6: a `sizeof`'s operand the read types as a dependent expression, typed under `s`: a parameter or a local, `*`, the
+// arithmetic operators by the usual conversions, a member of a complete class; null where none of these answers.
+const Type *Templates::operandUnder(const Substituted &s, syntax::NodeId e) const {
+    typedef syntax::Kind SK;
+    const syntax::Tree &st = p_.syntaxTree_;
+    const syntax::Node n = st.node(e);
+    const std::string &op = st.text(e);
+    const Type *a = n.count > 0 && n.kind != SK::Name ? operandUnder(s, st.child(e, 0)) : nullptr;
+    if (a != nullptr && a->isReference()) a = a->referent();
+    switch (n.kind) {
+    case SK::Paren: return n.count == 1 ? a : nullptr;
+    case SK::IntLit: case SK::CharLit: case SK::FloatLit: return p_.literalType(e);
+    case SK::Name: {
+        const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(e.v);
+        if (r == p_.resolutions_.end() || r->second.what != Parser::Resolved::Local || r->second.type == nullptr) return nullptr;
+        const Type *t = substitute(s, r->second.type).type;
+        if (t == nullptr || p_.dependentType(t)) return nullptr;
+        return t->isReference() ? t->referent() : t;
+    }
+    case SK::Unary: return op == "*" && a != nullptr && a->unqualified()->isPointer() ? a->unqualified()->pointee() : nullptr;
+    case SK::Binary: {
+        const Type *b = n.count == 2 ? operandUnder(s, st.child(e, 1)) : nullptr;
+        if (b != nullptr && b->isReference()) b = b->referent();
+        const bool arith = op == "+" || op == "-" || op == "*" || op == "/";
+        return arith && a != nullptr && b != nullptr && a->isArithmetic() && b->isArithmetic() ? p_.usualArithmetic(a->unqualified(), b->unqualified()) : nullptr;
+    }
+    case SK::Member: {
+        const bool arrow = op.compare(0, 2, "->") == 0;
+        const Type *c = a == nullptr ? nullptr : arrow ? (a->unqualified()->isPointer() ? a->unqualified()->pointee() : nullptr) : a;
+        if (c == nullptr || !c->unqualified()->isStructOrUnion() || !c->unqualified()->isComplete()) return nullptr;
+        const Member *m = c->unqualified()->findMember(op.substr(arrow ? 2 : 1));
+        return m != nullptr && m->type != nullptr && !p_.dependentType(m->type) ? m->type : nullptr;
+    }
+    default: return nullptr;
+    }
 }
 
 // What sizedUnder's type measures at the node: its size, or its alignment for a read's `alignof(T)`.
