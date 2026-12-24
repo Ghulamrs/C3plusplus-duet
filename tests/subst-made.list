@@ -999,3 +999,12 @@ template-subst-implicitcall tms6747 18 member: substituted with no replay
 template-subst-byvalparam x86_64-linux 4 substituted with no replay
 template-subst-byvalparam x86_64-windows 4 substituted with no replay
 template-subst-byvalparam tms6747 4 substituted with no replay
+template-left-out-base-qualified x86_64-linux 2 member: substituted with no replay
+template-left-out-base-qualified x86_64-windows 2 member: substituted with no replay
+template-left-out-base-qualified tms6747 2 member: substituted with no replay
+two-phase-dependent-base-global x86_64-linux 4 member: substituted with no replay
+two-phase-dependent-base-global x86_64-windows 4 member: substituted with no replay
+two-phase-dependent-base-global tms6747 4 member: substituted with no replay
+two-phase-dependent-base-later-member x86_64-linux 1 member: substituted with no replay
+two-phase-dependent-base-later-member x86_64-windows 1 member: substituted with no replay
+two-phase-dependent-base-later-member tms6747 1 member: substituted with no replay

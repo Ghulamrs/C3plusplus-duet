@@ -994,7 +994,8 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     convertsHeld_ = outerConverts, returnsConverted_ = outerReturned, arrowsHeld_ = outerArrows, enumeratorsHeld_ = outerEnumerators, plainsHeld_ = outerPlains;
     needing_ = outerNeeding;
     if (!shape.empty()) return *why = "replayed: " + shape, false;
-    for (const std::pair<const std::uint32_t, Named> &n : made.names) p_.usedStaticMembers_.insert(n.second.symbol);     // [temp.inst]/3
+    for (const std::pair<const std::uint32_t, Named> &n : made.names)     // [temp.inst]/3
+        if (n.second.offset < 0) p_.usedStaticMembers_.insert(n.second.symbol);
     const std::string inPlace = inPlaceReturns(read->second, made.s, &made);     // m8r5e74: make_pair's `return pair<T1, T2>(a, b);`
     if (!inPlace.empty()) return *why = "replayed: " + inPlace, false;
     const std::string ranged = rangesMade(read->second, made.s, &made);
@@ -6166,7 +6167,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         }
         if (named == Parser::PendingBody::npos() && sm != nullptr && namesHeld_ != nullptr && !sm->folded && !sm->isThreadLocal &&
             sm->access == Access::Public && sm->type != nullptr && !sm->type->isReference()) {     // `T::s`: the bound class's one object
-            (*namesHeld_)[id.v] = Named{ sm->type, in->unqualified(), sm->symbol, sm->isVolatile };
+            (*namesHeld_)[id.v] = Named{ sm->type, in->unqualified(), sm->symbol, sm->isVolatile, -1 };
             continue;
         }
         if (named != Parser::PendingBody::npos()) {
@@ -6176,6 +6177,9 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 (*addresses)[u->second.v] = named;
             continue;
         }
+        const std::unordered_map<std::uint32_t, syntax::NodeId>::const_iterator over = up.find(id.v);     // `&B<T>::m` is a pointer to member
+        const bool addressed = over != up.end() && p_.syntaxTree_.node(over->second).kind == Kind::Unary && p_.syntaxTree_.text(over->second) == "&";
+        if (scope != p_.scopedStatics_.end() && namesHeld_ != nullptr && !addressed && baseMemberNamed(madeClass, in, scope->second.second, id)) continue;
         // A member door's, or a free template's dependent one (`T::s;`, `2 * X::value` beside a by-value parameter of a class).
         if ((madeClass != nullptr || (n.marks & (syntax::DependentName | syntax::TypeDependent)) != 0) && n.kind == Kind::Name &&
             r == p_.resolutions_.end() && p_.syntaxTree_.text(id).find("::") != std::string::npos)
@@ -13385,7 +13389,8 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     made->s.needed.insert(made->s.needed.end(), needing.made.begin(), needing.made.end());     // the made classes the body is typed and checked by, as the function door's
     for (const std::pair<const std::uint32_t, Type::StaticMember> &m : made->statics)     // [temp.inst]/3: defined where it is named
         if (!m.second.folded) p_.usedStaticMembers_.insert(m.second.symbol);
-    for (const std::pair<const std::uint32_t, Named> &n : made->names) p_.usedStaticMembers_.insert(n.second.symbol);
+    for (const std::pair<const std::uint32_t, Named> &n : made->names)
+        if (n.second.offset < 0) p_.usedStaticMembers_.insert(n.second.symbol);
     return "covered: typed under the class's binding beside the replay";
 }
 
@@ -13424,6 +13429,31 @@ bool Templates::inPlaceCallee(const Bound *b, std::uint32_t callee) const {
         if (o.valid() && st.node(o).kind == syntax::Kind::Call && st.node(o).count != 0 && st.child(o, 0).v == callee) return true;
     }
     return false;
+}
+
+// `B<T>::m` in a member's body: a scalar data member a base of the made class declares, read through `this` as `this->m` is.
+bool Templates::baseMemberNamed(const Type *made, const Type *in, const std::string &name, syntax::NodeId id) {
+    const Type *c = made != nullptr ? made->unqualified() : nullptr, *b = in != nullptr ? in->unqualified() : nullptr;
+    const Member *m = c != nullptr && bodyThis_ >= 0 && b != nullptr && c->isStructOrUnion() && b->isStructOrUnion() ? c->findMember(name) : nullptr;
+    const Member *theirs = m != nullptr ? b->findMember(name) : nullptr;
+    const Type *e = m != nullptr ? m->type : nullptr;
+    while (e != nullptr && e->isArray()) e = e->pointee();
+    if (e == nullptr || !e->isScalar() || m->ambiguous || m->inVirtualBase != nullptr || m->anonUnion != nullptr || m->isBitField() || m->isVolatile ||
+        m->access == Access::Private || m->declaredIn == nullptr || theirs == nullptr)
+        return false;
+    int paths = 0;     // the named class at the object's own address, by one path
+    for (std::vector<const Type *> open(1, c); !open.empty();) {
+        const Type *at = open.back();
+        open.pop_back();
+        paths += at == b ? 1 : 0;
+        for (const Type::BaseSpec &base : at->bases())
+            if (!base.isVirtual && base.offset == 0) open.push_back(base.type->unqualified());
+    }
+    if (paths != 1 || (theirs->declaredIn != nullptr ? theirs->declaredIn : b) != m->declaredIn || theirs->offset != m->offset) return false;
+    if (m->declaredIn->findMember(name)->offset != m->offset) return false;     // a base at a nonzero offset: the replay's slot
+    const Type *t = bodyThis_ == 1 && !m->isMutable ? p_.types_.withConst(m->type) : m->type;
+    (*namesHeld_)[id.v] = Named{ t, b, name, false, m->offset };
+    return true;
 }
 
 // m8r5e14: a static data member a held body names, as the class `s` makes of its owner declares it, found by the read's name for it.
