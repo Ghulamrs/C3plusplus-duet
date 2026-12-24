@@ -1726,6 +1726,17 @@ std::string Templates::callArgTypes(syntax::NodeId call, const Substituted &s, c
             }
             const std::pair<const Type *, bool> ref = refCastUnder(a, s);     // `static_cast<T &&>(x)`: an lvalue, or a scalar's xvalue as T
             if (lvalue < 0 && ref.first != nullptr && (!ref.second || ref.first->unqualified()->isScalar())) lvalue = ref.second ? 0 : 1;
+            syntax::NodeId inner = a;
+            while (st.node(inner).kind == syntax::Kind::Paren && st.node(inner).count == 1) inner = st.child(inner, 0);
+            if (lvalue < 0 && st.node(inner).kind == syntax::Kind::Comma && st.node(inner).count == 2) {     // [expr.comma]/1: its right operand's
+                syntax::NodeId right = st.child(inner, 1);
+                while (st.node(right).kind == syntax::Kind::Paren && st.node(right).count == 1) right = st.child(right, 0);
+                const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator named = p_.resolutions_.find(right.v);
+                const bool object = st.node(right).kind == syntax::Kind::Name && named != p_.resolutions_.end() &&
+                                    (named->second.what == Parser::Resolved::Local || named->second.what == Parser::Resolved::Global);
+                lvalue = object ? 1 : argumentCategory(st, right);
+                if (lvalue < 0) lvalue = objectCategory(right);
+            }
             if (lvalue < 0) {
                 restore();
                 return std::string("a call a function template may answer over an argument whose value category the read does not decide here: a ") +
