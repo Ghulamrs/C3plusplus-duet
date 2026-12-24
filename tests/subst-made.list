@@ -1048,3 +1048,9 @@ template-subst-folded-static-constants tms6747 6 member: substituted with no rep
 template-subst-staticvalue x86_64-linux 5 member: substituted with no replay
 template-subst-staticvalue x86_64-windows 5 member: substituted with no replay
 template-subst-staticvalue tms6747 5 member: substituted with no replay
+template-subst-base-from-derived x86_64-linux 4 substituted with no replay
+template-subst-base-from-derived x86_64-windows 4 substituted with no replay
+template-subst-base-from-derived tms6747 4 substituted with no replay
+template-subst-downcast x86_64-linux 11 member: substituted with no replay
+template-subst-downcast x86_64-windows 11 member: substituted with no replay
+template-subst-downcast tms6747 11 member: substituted with no replay
