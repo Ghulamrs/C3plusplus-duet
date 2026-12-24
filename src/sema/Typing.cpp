@@ -574,7 +574,9 @@ const Type *Typer::expression(syntax::NodeId id, const std::vector<const Type *>
             return types.get(Kind::Void);        // [expr.throw]/1, [expr.delete]/1
         case syntax::Kind::Member:
             // An explicit destructor call or a pseudo-destructor, `p->~T()`, is void; any other member has a record.
-            return op.find("~") != std::string::npos ? types.get(Kind::Void) : types.type(boundMember(id, TypeTable::id(a)));
+            if (op.find("~") != std::string::npos) return types.get(Kind::Void);
+            if (!binding_.empty() && p_.tmpl_.bound_.at(binding_).names.count(id.v) != 0) return resolvedType(id, syntax::Kind::Member);     // `o.s`
+            return types.type(boundMember(id, TypeTable::id(a)));
 
         case syntax::Kind::Cast: {
             std::unordered_map<std::uint32_t, const Type *>::const_iterator to = p_.castTypes_.find(id.v);

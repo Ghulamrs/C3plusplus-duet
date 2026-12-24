@@ -5837,6 +5837,12 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     assigned.push_back(o.v);     // reached, not copied
                     continue;
                 }
+                const Type::StaticMember *sm = c != nullptr && namesHeld_ != nullptr && n.count == 1 && !name.empty() && name.find_first_of(":~< ") == std::string::npos &&
+                                               c->unqualified()->findMember(name) == nullptr ? c->unqualified()->findStaticMember(name) : nullptr;
+                if (sm != nullptr && !sm->folded && !sm->isThreadLocal && sm->access == Access::Public && sm->type != nullptr && !sm->type->isReference()) {
+                    (*namesHeld_)[id.v] = Named{ sm->type, c, sm->symbol, sm->isVolatile, -1 };     // `o.s`: its class's one object ([class.static]/1)
+                    continue;
+                }
                 if (c == nullptr || name.empty() || name.find_first_of(":~< ") != std::string::npos || c->unqualified()->findMember(name) == nullptr)
                     return std::string("a member that is no data member of a bound class reached by name; its object ") + memberObjectShape(id, s);
                 const Member &m = *c->unqualified()->findMember(name);
