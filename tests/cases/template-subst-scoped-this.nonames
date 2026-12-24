@@ -1,0 +1,2 @@
+x86_64-linux  cxx1 emits the C1 and D1 forms of constructors and destructors beside the C2 and D2, where clang emits those it calls: the difference implicit-move.nonames records (8 names, `_ZN4PartILi3EEC1Ev` and 7 more).
+arm64-darwin  cxx1 emits the C1 and D1 forms of constructors and destructors beside the C2 and D2, where clang emits those it calls: the difference implicit-move.nonames records (2 names, `__ZN4PartILi3EEC1Ev` and 1 more).

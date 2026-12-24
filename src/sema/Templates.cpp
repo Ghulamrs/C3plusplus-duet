@@ -2305,10 +2305,19 @@ std::string Templates::adlOnlyCall(syntax::NodeId call, const Substituted &s, co
     return std::string();
 }
 
+// Whether `cls` is `into` itself or its one public direct base at offset zero, `this` its address as the lowering's toBase gives it.
+static bool reachedAtZero(const Type *into, const Type *cls) {
+    int paths = into == cls ? 1 : 0;
+    for (const Type::BaseSpec &b : into->bases())
+        if (b.type->unqualified() == cls) paths += b.direct && !b.isVirtual && b.access == Access::Public && !into->hasVirtualBase() && b.offset == 0 ? 1 : 2;
+    return paths == 1;
+}
+
 // [temp.dep.type]: `order::less(x)` or `KeyOf::get(x)`, a scope the read waited for (Parser::scopedCallees_) made under the binding;
 // its static members of the name ranked over the bound argument types (rankedBest), a reference returned an lvalue (R5-c).
+// A member with a `this` is called on the body's own, `V<I>::sum()`, never dispatched ([class.virtual]/15): `*full` its full type.
 std::string Templates::scopedCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
-                                  std::size_t *chosen) {
+                                  std::size_t *chosen, const Type **full) {
     const std::pair<const Type *, std::string> &w = p_.scopedCallees_.at(p_.syntaxTree_.child(call, 0).v);
     const Type *cls = w.first != nullptr ? need(s, w.first).type : nullptr;
     cls = cls == nullptr ? nullptr : (cls->isReference() ? cls->referent() : cls)->unqualified();
@@ -2316,8 +2325,10 @@ std::string Templates::scopedCall(syntax::NodeId call, const Substituted &s, con
         return "a static call through a scope the binding makes no complete class of";
     const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(cls->tag() + "::" + w.second);
     if (set == nullptr) return "a static call through a scope the binding makes, whose class declares no function of the name";
-    for (std::size_t k = 0; k < set->size(); k++)
-        if (!p_.lookup_.functions_[(*set)[k]].isStaticMember) return "a call through a scope the binding makes of a member other than static";
+    const Type *const into = madeIn(s.from, s.to);
+    bool onThis = false, mixed = false;
+    for (std::size_t k = 0; k < set->size(); k++) onThis = onThis || !p_.lookup_.functions_[(*set)[k]].isStaticMember, mixed = mixed || p_.lookup_.functions_[(*set)[k]].isStaticMember;
+    if (onThis && (mixed || bodyThis_ < 0 || into == nullptr || !reachedAtZero(into, cls))) return "a call through a scope the binding makes of a member other than static";
     std::vector<const Type *> argTypes;
     const std::string why = callArgTypes(call, s, &calls, &argTypes);
     if (!why.empty()) return "a static call through a scope the binding makes: " + why;
@@ -2325,9 +2336,17 @@ std::string Templates::scopedCall(syntax::NodeId call, const Substituted &s, con
     const std::string ranked = rankedBest(*set, argTypes, "a static call through a scope the binding makes", &best);
     if (!ranked.empty()) return ranked;
     const Signature &f = p_.lookup_.functions_[best];
-    if (f.deleted || f.variadic || f.access != Access::Public || p_.overload_.leastArguments(f) != f.params.size() ||
-        f.returns->isRValueReference() || !(f.returns->isVoid() || f.returns->isScalar() || f.returns->isReference()) || !bindsAsItIs(f, argTypes))
+    const Type *const made = f.returns->unqualified();
+    const bool byValue = onThis && made->kind() == Kind::Struct && made->isComplete() && !p_.dependentType(made);     // the call's temporary
+    if (f.deleted || f.variadic || f.access != Access::Public || p_.overload_.leastArguments(f) != f.params.size() || (onThis && bodyThis_ == 1 && !f.constThis) ||
+        f.returns->isRValueReference() || !(f.returns->isVoid() || f.returns->isScalar() || f.returns->isReference() || byValue) || !bindsAsItIs(f, argTypes))
         return "a static call through a scope the binding makes of a function not public, over a default or a class by value, or returning a class";
+    if (const Signature *d = byValue ? p_.destructorOf(made) : nullptr) p_.noteUsed(static_cast<std::size_t>(d - &p_.lookup_.functions_[0]));
+    if (onThis) {
+        std::vector<const Type *> params(1, p_.types_.pointerTo(f.constThis ? p_.types_.withConst(cls) : cls));
+        params.insert(params.end(), f.params.begin(), f.params.end());
+        *full = p_.types_.functionType(f.returns, params, f.variadic);
+    }
     *chosen = best;
     return std::string();
 }
@@ -6212,8 +6231,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     std::sort(scoped.begin(), scoped.end());     // an argument's call before the call it is passed to, as requestAll orders
     for (std::size_t q = 0; q < scoped.size(); q++) {
         std::size_t chosen = 0;
-        const std::string why = scopedCall(syntax::NodeId(scoped[q]), s, *calls, &chosen);
+        const Type *full = nullptr;
+        const std::string why = scopedCall(syntax::NodeId(scoped[q]), s, *calls, &chosen, &full);
         if (!why.empty()) return why + "; its callee " + calleeShape(syntax::NodeId(scoped[q]), s);
+        if (full != nullptr) (*members)[scoped[q]] = full;
         (*calls)[scoped[q]] = (*calls)[p_.syntaxTree_.child(syntax::NodeId(scoped[q]), 0).v] = chosen;
     }
     std::sort(functors.begin(), functors.end());
