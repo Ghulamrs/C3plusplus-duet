@@ -5800,6 +5800,16 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     if (viaThis || p_.resolutions_.count(callee.v) != 0) (*calls)[callee.v] = chosen, (*members)[callee.v] = full;
                     continue;
                 }
+                if (viaThis && (self == p_.resolutions_.end() || !self->second.hasThis)) {
+                    const Type *full = nullptr;     // `this->size()` of a base over the parameters: ranked on the made class
+                    const std::string &t = p_.syntaxTree_.text(callee);
+                    const std::string why = memberCallOn(id, s, *calls, thisObjectClass(callee, s), t.substr(t.compare(0, 2, "->") == 0 ? 2 : 1), &chosen, &full);
+                    if (!why.empty() && why.back() == ')' && heldUnchosen(id, why.substr(0, why.size() - 1))) continue;
+                    if (!why.empty()) return why + "; its callee " + calleeShape(id, s);
+                    (*calls)[id.v] = (*calls)[callee.v] = chosen;
+                    if (full != nullptr) (*members)[id.v] = (*members)[callee.v] = full;
+                    continue;
+                }
                 if (callee.valid() && p_.syntaxTree_.node(callee).kind == Kind::Member && boundObjectClass(callee, s) != nullptr) {
                     const Type *full = nullptr;
                     const std::string why = boundMemberCall(id, s, *calls, &chosen, &full);
