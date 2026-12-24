@@ -669,6 +669,7 @@ public:
     const Type *nestedUnder(const Substituted &s, const Type *t) const;
     void nestedStand(std::size_t start, const Type *made, Substituted *s) const;
     void declareNested(std::size_t start, const Type *made);
+    Type *namedEnum(const Type *within, const std::string &tag);
     bool memberBounds(std::size_t start, const Substituted &s, const std::vector<TemplateParam> &params, const std::vector<long long> &values,
                       std::map<std::string, long long> *bounds);
     bool boundFolds(std::uint32_t node, const Type *in, const Substituted &s, const std::vector<TemplateParam> &params,

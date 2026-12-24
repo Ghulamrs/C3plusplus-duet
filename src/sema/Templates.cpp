@@ -12459,10 +12459,7 @@ bool Templates::enumFromRecord(const MemberRecord &r, const Type *owner, const T
         next = next + 1;
     }
     if (r.enumTag.empty()) return true;
-    Type *self = p_.types_.enumType(prefix + r.enumTag, Kind::Int);
-    self->setDisplayTag(within->displayTag() + "::" + r.enumTag);
-    self->setEnumScope(within);
-    p_.lookup_.declareTypeName(p_.tagKey("enum", prefix + r.enumTag), self);
+    Type *self = namedEnum(within, r.enumTag);
     self->setEnumDefined();
     for (std::size_t i = first; i < p_.lookup_.enums_.size(); i++) {     // C++11's `E::a` too, [dcl.enum]/11
         EnumConst &e = p_.lookup_.enums_[i];
@@ -13019,11 +13016,6 @@ std::string Templates::beyondInOrder(std::size_t start) const {
     bool other = false;
     enumsInOrder(start, &other);
     if (other) return "replayed: a member enumeration with a base or a declarator, or a named one not ended by its braces";
-    const std::map<std::size_t, std::pair<std::string, std::vector<Signature> > >::const_iterator own = readMembers_.find(start);
-    bool written = own == readMembers_.end() || !templatesOf(own->second.first).empty();     // slice 3r: a named one's type, mapped late
-    for (std::size_t f = 0; own != readMembers_.end() && f < own->second.second.size(); f++) written = written || !own->second.second[f].implicit;
-    for (const MemberRecord &r : order)
-        if (written && r.enumPlain && r.enumNamed) return "replayed: a member enumeration with a name, beside a member function";
     const std::vector<std::pair<std::size_t, std::size_t> > nested = nestedByPath(start);
     for (const MemberRecord &r : order)     // a static_assert is classShape's: kept when its condition folds true under the values
         if (r.kind == MemberRecord::Using) return "replayed: a using-declaration";     // a member typedef or alias is the read's
@@ -13054,8 +13046,8 @@ std::vector<std::pair<std::size_t, std::size_t> > Templates::nestedByPath(std::s
     return at;
 }
 
-// The classes nested in `made` declared ahead of its members, whose signatures may name one before its body is made
-// ([basic.scope.class]/1); each is completed at its place among the statics.
+// The classes nested in `made` and its named enumerations declared ahead of its members, whose signatures may name one before
+// its body is made ([basic.scope.class]/1); each is completed at its place among the statics.
 void Templates::declareNested(std::size_t start, const Type *made) {
     for (const std::pair<std::size_t, std::size_t> &n : nestedByPath(start)) {
         const std::map<std::size_t, const Type *>::const_iterator read = readClass_.find(n.first);
@@ -13070,6 +13062,17 @@ void Templates::declareNested(std::size_t start, const Type *made) {
         p_.lookup_.declareTypeName(tag, type);
         declareNested(n.first, type);
     }
+    for (const MemberRecord &r : orderOf(start))
+        if (r.enumPlain && !r.enumTag.empty()) namedEnum(made, r.enumTag);
+}
+
+// The named member enumeration `within::tag`, as enumSpecifier declares it.
+Type *Templates::namedEnum(const Type *within, const std::string &tag) {
+    Type *self = p_.types_.enumType(within->tag() + "::" + tag, Kind::Int);
+    self->setDisplayTag(within->displayTag() + "::" + tag);
+    self->setEnumScope(within);
+    p_.lookup_.declareTypeName(p_.tagKey("enum", self->tag()), self);
+    return self;
 }
 
 // R3 3R-g: each of nestedByPath's classes in `order` keeps the read's records by its key - its read Type `readTag::N`, its functions,
