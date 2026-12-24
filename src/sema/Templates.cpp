@@ -11922,6 +11922,7 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         if (p_.dependentType(t) && !standIn && !shallow) return "replayed: a data member of a type the binding does not carry";
         while (e->isArray()) e = e->pointee();
         if (!m.type->isReference() && e->isReference()) return "replayed: a data member the binding makes a reference";
+        while (e->isPointer() || e->isArray()) e = e->pointee();     // `Row<T> *row`: Row<U> named, as by value
         const Type *u = e->unqualified();
         const bool over = u->isStructOrUnion() && (readIds_.count(u) != 0 || overParameters(u->tag()));
         if (over && wanted != nullptr && std::find(wanted->begin(), wanted->end(), u) != wanted->end()) continue;
