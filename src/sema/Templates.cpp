@@ -983,8 +983,10 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     p_.usesSeen_ = &shaped;
     std::vector<std::uint32_t> cases, *const outerCases = casesHeld_;
     casesHeld_ = &cases;
+    std::map<std::uint32_t, Named> *const outerNames = namesHeld_;
+    namesHeld_ = &made.names;
     const std::string shape = substShape(read->second, made.s, &made.calls, &made.members, &made.assigns, &requests, &made.deletes, &made.addresses);
-    casesHeld_ = outerCases;
+    casesHeld_ = outerCases, namesHeld_ = outerNames;
     p_.usesSeen_ = usesOuter;
     if (usesOuter != nullptr) usesOuter->insert(usesOuter->end(), shaped.begin(), shaped.end());
     for (const std::pair<std::string, std::size_t> &u : shaped) made.shapeUses.push_back(u.second);
@@ -992,6 +994,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     convertsHeld_ = outerConverts, returnsConverted_ = outerReturned, arrowsHeld_ = outerArrows, enumeratorsHeld_ = outerEnumerators, plainsHeld_ = outerPlains;
     needing_ = outerNeeding;
     if (!shape.empty()) return *why = "replayed: " + shape, false;
+    for (const std::pair<const std::uint32_t, Named> &n : made.names) p_.usedStaticMembers_.insert(n.second.symbol);     // [temp.inst]/3
     const std::string inPlace = inPlaceReturns(read->second, made.s, &made);     // m8r5e74: make_pair's `return pair<T1, T2>(a, b);`
     if (!inPlace.empty()) return *why = "replayed: " + inPlace, false;
     const std::string ranged = rangesMade(read->second, made.s, &made);
@@ -6159,6 +6162,11 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                                        ? in->unqualified()->findStaticMember(scope->second.second) : nullptr;
         if (named == Parser::PendingBody::npos() && sm != nullptr && sm->folded && sm->type != nullptr && sm->type->isInteger()) {     // `R::num`: its class's folded constant
             (*enumeratorsHeld_)[id.v] = std::make_pair(sm->value, sm->type->unqualified());
+            continue;
+        }
+        if (named == Parser::PendingBody::npos() && sm != nullptr && namesHeld_ != nullptr && !sm->folded && !sm->isThreadLocal &&
+            sm->access == Access::Public && sm->type != nullptr && !sm->type->isReference()) {     // `T::s`: the bound class's one object
+            (*namesHeld_)[id.v] = Named{ sm->type, in->unqualified(), sm->symbol, sm->isVolatile };
             continue;
         }
         if (named != Parser::PendingBody::npos()) {
@@ -13313,8 +13321,10 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     returnsConverted_ = &made->converts, arrowsHeld_ = &made->arrows, enumeratorsHeld_ = &made->enumerators, plainsHeld_ = &made->plains;
     std::vector<std::pair<std::string, std::size_t> > shaped, *const usesOuter = p_.usesSeen_;
     p_.usesSeen_ = &shaped;
+    std::map<std::uint32_t, Named> *const outerNames = namesHeld_;
+    namesHeld_ = &made->names;
     const std::string shape = substShape(read->second, s, &made->calls, &made->members, &made->assigns, &requests, &made->deletes, &made->addresses);
-    p_.usesSeen_ = usesOuter;
+    p_.usesSeen_ = usesOuter, namesHeld_ = outerNames;
     if (usesOuter != nullptr) usesOuter->insert(usesOuter->end(), shaped.begin(), shaped.end());
     for (const std::pair<std::string, std::size_t> &u : shaped) made->shapeUses.push_back(u.second);
     castsHeld_ = outerCasts, passedHeld_ = outerPassed, returnsHeld_ = outerReturns, returnFrames_ = outerFrames, needing_ = outerNeeding,
@@ -13375,6 +13385,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     made->s.needed.insert(made->s.needed.end(), needing.made.begin(), needing.made.end());     // the made classes the body is typed and checked by, as the function door's
     for (const std::pair<const std::uint32_t, Type::StaticMember> &m : made->statics)     // [temp.inst]/3: defined where it is named
         if (!m.second.folded) p_.usedStaticMembers_.insert(m.second.symbol);
+    for (const std::pair<const std::uint32_t, Named> &n : made->names) p_.usedStaticMembers_.insert(n.second.symbol);
     return "covered: typed under the class's binding beside the replay";
 }
 

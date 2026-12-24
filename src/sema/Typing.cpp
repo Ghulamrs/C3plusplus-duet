@@ -174,6 +174,13 @@ Resolution Typer::boundCall(syntax::NodeId id) const {
     const std::map<std::uint32_t, std::size_t>::const_iterator c = calls.find(id.v);
     const std::map<std::uint32_t, std::size_t>::const_iterator a = p_.tmpl_.bound_.at(binding_).addresses.find(id.v);
     if (a != p_.tmpl_.bound_.at(binding_).addresses.end()) return addressOf(p_, a->second);
+    const auto named = p_.tmpl_.bound_.at(binding_).names.find(id.v);     // `T::s` (Templates::substShape)
+    if (named != p_.tmpl_.bound_.at(binding_).names.end()) {
+        const Templates::Named &m = named->second;
+        Parser::Resolved r = Parser::resolvedAs(Parser::Resolved::StaticMember, m.type, m.symbol, -1, 0, m.owner);
+        r.isVolatile = m.isVolatile;
+        return copied(r);
+    }
     const auto e = p_.tmpl_.bound_.at(binding_).enumerators.find(id.v);     // `T::e` (Templates::substShape)
     if (e != p_.tmpl_.bound_.at(binding_).enumerators.end()) {
         out.what = Resolution::Enumerator, out.type = TypeTable::id(e->second.second), out.value = e->second.first;
@@ -686,6 +693,12 @@ std::string Typer::recordDiffers(const Parser &p, const TypedTree &tree, TypedId
         const auto &e = p.tmpl_.bound_.at(binding).enumerators.at(id);
         return n.resolved != 0 && tree.resolution(t).what == Resolution::Enumerator && tree.resolution(t).value == e.first &&
                tree.resolution(t).type == TypeTable::id(e.second) ? std::string() : "the enumerator the instantiation named";
+    }
+    if (!binding.empty() && p.tmpl_.bound_.at(binding).names.count(id) != 0) {     // `T::s`: Templates::substShape's
+        const Templates::Named &m = p.tmpl_.bound_.at(binding).names.at(id);
+        const Resolution &r = tree.resolution(t);
+        return n.resolved != 0 && r.what == Resolution::StaticMember && r.symbol == m.symbol && r.type == TypeTable::id(m.type) &&
+               r.owner == TypeTable::id(m.owner) ? std::string() : "the static member the instantiation named";
     }
     if (!binding.empty() && p.tmpl_.bound_.at(binding).plains.count(id) != 0) {     // `__sort_less<T>()`: memberTypeTemporary's plain temporary
         const syntax::Kind k = p.syntaxTree_.node(n.syntax).kind;     // a Cast's: `C(c)` copied by its bytes, as boundCall records it

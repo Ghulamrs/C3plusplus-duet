@@ -960,9 +960,9 @@ function-template-explicit-specialization tms6747 10 substituted with no replay
 nontype-pack-expansion x86_64-linux 13 class: made from the read with no replay
 nontype-pack-expansion x86_64-windows 13 class: made from the read with no replay
 nontype-pack-expansion tms6747 13 class: made from the read with no replay
-template-read-shapes x86_64-linux 6 substituted with no replay
-template-read-shapes x86_64-windows 6 substituted with no replay
-template-read-shapes tms6747 6 substituted with no replay
+template-read-shapes x86_64-linux 7 substituted with no replay
+template-read-shapes x86_64-windows 7 substituted with no replay
+template-read-shapes tms6747 7 substituted with no replay
 read-dependent-bound x86_64-linux 2 substituted with no replay
 read-dependent-bound x86_64-windows 2 substituted with no replay
 read-dependent-bound tms6747 2 substituted with no replay
@@ -996,3 +996,6 @@ template-subst-baseparam tms6747 7 member: substituted with no replay
 template-subst-implicitcall x86_64-linux 18 member: substituted with no replay
 template-subst-implicitcall x86_64-windows 18 member: substituted with no replay
 template-subst-implicitcall tms6747 18 member: substituted with no replay
+template-subst-byvalparam x86_64-linux 4 substituted with no replay
+template-subst-byvalparam x86_64-windows 4 substituted with no replay
+template-subst-byvalparam tms6747 4 substituted with no replay
