@@ -6386,9 +6386,9 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             if (!resultMember(at)) continue;
             bool temporary = false;
             const Type *cls = resultClass(at, resultOf(at), s, *calls, *members, &temporary);
-            const Member *m = cls != nullptr && !temporary ? cls->unqualified()->findMember(p_.syntaxTree_.text(at).substr(1)) : nullptr;
+            const Member *m = cls != nullptr ? cls->unqualified()->findMember(p_.syntaxTree_.text(at).substr(1)) : nullptr;
             if (m != nullptr && m->type->isScalar()) continue;
-            if (m == nullptr || m->type->isReference() || !m->type->unqualified()->isStructOrUnion())
+            if (m == nullptr || temporary || m->type->isReference() || !m->type->unqualified()->isStructOrUnion())
                 return "an operator over a data member of a call's result the binding gives no class lvalue of";
             operandTypes_[p_.syntaxTree_.child(id, c).v] = cls->isConst() && !m->isMutable ? p_.types_.withConst(m->type) : m->type;
             typed = true;

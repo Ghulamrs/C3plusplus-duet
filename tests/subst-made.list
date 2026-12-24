@@ -1130,9 +1130,9 @@ template-subst-staticret x86_64-linux 16 member: substituted with no replay
 template-subst-staticret x86_64-windows 16 member: substituted with no replay
 template-subst-staticret tms6747 16 member: substituted with no replay
 template-subst-temporary-call-class-reference tms6747 35 member: substituted with no replay
-template-subst-thisclass x86_64-linux 5 member: substituted with no replay
-template-subst-thisclass x86_64-windows 5 member: substituted with no replay
-template-subst-thisclass tms6747 5 member: substituted with no replay
+template-subst-thisclass x86_64-linux 6 member: substituted with no replay
+template-subst-thisclass x86_64-windows 6 member: substituted with no replay
+template-subst-thisclass tms6747 6 member: substituted with no replay
 template-subst-valueinit-class x86_64-linux 4 substituted with no replay
 template-subst-valueinit-class x86_64-windows 4 substituted with no replay
 template-subst-valueinit-class tms6747 4 substituted with no replay
@@ -1145,3 +1145,21 @@ template-subst-literalarms tms6747 11 member: substituted with no replay
 template-subst-sizeof x86_64-linux 4 member: substituted with no replay
 template-subst-sizeof x86_64-windows 4 member: substituted with no replay
 template-subst-sizeof tms6747 4 member: substituted with no replay
+template-subst-result-member x86_64-linux 4 member: substituted with no replay
+template-subst-result-member x86_64-linux 4 substituted with no replay
+template-subst-result-member x86_64-windows 4 member: substituted with no replay
+template-subst-result-member x86_64-windows 4 substituted with no replay
+template-subst-result-member tms6747 4 member: substituted with no replay
+template-subst-result-member tms6747 4 substituted with no replay
+template-subst-condtemp x86_64-linux 22 member: substituted with no replay
+template-subst-condtemp x86_64-windows 22 member: substituted with no replay
+template-subst-condtemp tms6747 22 member: substituted with no replay
+template-subst-constfind x86_64-linux 2 member template: substituted with no replay
+template-subst-constfind x86_64-linux 16 member: substituted with no replay
+template-subst-constfind x86_64-windows 2 member template: substituted with no replay
+template-subst-constfind x86_64-windows 16 member: substituted with no replay
+template-subst-constfind tms6747 2 member template: substituted with no replay
+template-subst-constfind tms6747 16 member: substituted with no replay
+template-subst-memberend x86_64-linux 13 member: substituted with no replay
+template-subst-memberend x86_64-windows 13 member: substituted with no replay
+template-subst-memberend tms6747 13 member: substituted with no replay
