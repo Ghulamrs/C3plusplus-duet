@@ -1856,7 +1856,8 @@ bool mentionsParam(const Type *t, std::size_t i) {
 
 Parser::Trial::Trial(Parser *parser)
     : p(parser), at(parser->at_), classes(parser->classStack_.size()),
-      pattern(parser->patternOnly_), split(parser->angleSplit_), syntaxMark(parser->syntaxTree_.size()) {
+      pattern(parser->patternOnly_), split(parser->angleSplit_), syntaxMark(parser->syntaxTree_.size()),
+      typedefDeclared(parser->typedefDeclared_) {
     p->src_.beginTrial();
 }
 
@@ -1866,6 +1867,7 @@ Parser::Trial::~Trial() {
     p->classStack_.resize(classes);
     p->patternOnly_ = pattern;
     p->angleSplit_ = split;
+    p->typedefDeclared_ = typedefDeclared;
     p->syntaxTree_.kill(syntaxMark);     // the tokens are read again, and what this read recorded is not the tree's
     p->reviveDefinedBodies(syntaxMark);  // but a body a template instantiated in here is emitted, and stays (M2.15)
 }

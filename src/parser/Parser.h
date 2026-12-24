@@ -297,6 +297,7 @@ private:
         // halves would leave the outer list unterminated at the next reading.
         std::size_t split;
         std::size_t syntaxMark;
+        bool typedefDeclared;     // a typedef that failed is no declaration of the statement read next
         explicit Trial(Parser *parser);
         ~Trial();
     };

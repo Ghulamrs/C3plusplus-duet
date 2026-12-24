@@ -1008,3 +1008,6 @@ two-phase-dependent-base-global tms6747 4 member: substituted with no replay
 two-phase-dependent-base-later-member x86_64-linux 1 member: substituted with no replay
 two-phase-dependent-base-later-member x86_64-windows 1 member: substituted with no replay
 two-phase-dependent-base-later-member tms6747 1 member: substituted with no replay
+template-subst-failed-typedef x86_64-linux 4 member: substituted with no replay
+template-subst-failed-typedef x86_64-windows 4 member: substituted with no replay
+template-subst-failed-typedef tms6747 4 member: substituted with no replay
