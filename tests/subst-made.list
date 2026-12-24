@@ -987,3 +987,6 @@ template-subst-ownvtable tms6747 9 member: substituted with no replay
 template-subst-local-static-made x86_64-linux 4 member: substituted with no replay
 template-subst-local-static-made x86_64-windows 4 member: substituted with no replay
 template-subst-local-static-made tms6747 4 member: substituted with no replay
+template-subst-local-static-made x86_64-linux 2 substituted with no replay
+template-subst-local-static-made x86_64-windows 2 substituted with no replay
+template-subst-local-static-made tms6747 2 substituted with no replay

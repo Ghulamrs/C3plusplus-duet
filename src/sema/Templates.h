@@ -814,13 +814,15 @@ public:
     std::map<std::size_t, std::size_t> readFnAt_;
     void keepRead(std::size_t at, const Function &f);
     // A read's static local: what named it (Linkage::staticSymbolIn's) and, laid as data, its object - a made function's own by them.
-    struct ReadStatic { std::string symbol, name; int block; bool typed, data, threadLocal, valued; Global laid; };     // valued: a const int over the parameters
+    // valued: a const int over the parameters; typed: of a type over them, a scalar's zero under the binding
+    struct ReadStatic { std::string symbol, name; int block; bool named, data, threadLocal, valued, typed; Global laid; };
     std::vector<ReadStatic> readStatics_;
-    void staticNamed(const std::string &symbol, const std::string &name, int block, bool typed);
+    void staticNamed(const std::string &symbol, const std::string &name, int block, bool named);
     int staticAt(const std::string &symbol) const;     // its place in readStatics_ from 1; 0 where the read named none
-    void staticLaid(const Global &g, bool valued);
+    void staticLaid(const Global &g, bool valued, bool typed);
     bool staticMakes(syntax::NodeId var) const;
-    std::vector<std::pair<std::string, std::string> > staticsUnder(const std::vector<FrameEvent> &read, const std::string &owner, bool shared, const Substituted &s);
+    struct StaticMade { std::string read, made; const Type *type; };
+    std::vector<StaticMade> staticsUnder(const std::vector<FrameEvent> &read, const std::string &owner, bool shared, const Substituted &s);
     std::map<std::string, std::map<std::string, std::string> > madeStatics_;     // a made function's: each one's own symbol, by the read's
     const std::string &staticLocalUnder(const std::string &made, const std::string &read) const;
     static const Function &definedBy(const std::vector<Function> &fns);

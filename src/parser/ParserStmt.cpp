@@ -523,7 +523,9 @@ Kept Parser::declarationBody() {
                 // [stmt.dcl]/4: one that is not a constant expression is initialised the
                 // first time control passes, under the guard a constructor gets; a constant
                 // stays data, and `constexpr` keeps its demand for one.
-                if (quals.isConstexpr || staticallyInitialisable(d.type, in)) {
+                if (patternBody_ && dependentType(d.type)) {
+                    hasInit = true;     // a read's, of a type over the parameters: laid under each binding (Templates::madeWithoutReplay)
+                } else if (quals.isConstexpr || staticallyInitialisable(d.type, in)) {
                     flattenInit(d.type, in, 0, pieces);
                     hasInit = true;
                 } else {
@@ -549,7 +551,7 @@ Kept Parser::declarationBody() {
             current_->module.data.globals.back().isInline = sharedStaticLocal(symbol);
             current_->module.data.globals.back().align = quals.alignAs;
             current_->module.data.globals.back().isThreadLocal = quals.isThreadLocal;
-            if (patternBody_ && dynamic.value == nullptr && !dynamic.isList) tmpl_.staticLaid(current_->module.data.globals.back(), dependentInit);
+            if (patternBody_ && dynamic.value == nullptr && !dynamic.isList) tmpl_.staticLaid(current_->module.data.globals.back(), dependentInit, dependentType(d.type));
             if (dynamic.value != nullptr || dynamic.isList) {
                 std::vector<Kept> body;
                 std::vector<InitStep> path;

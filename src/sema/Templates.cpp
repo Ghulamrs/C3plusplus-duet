@@ -8468,8 +8468,8 @@ const Function &Templates::definedBy(const std::vector<Function> &fns) {
     return fns[k];
 }
 
-void Templates::staticNamed(const std::string &symbol, const std::string &name, int block, bool typed) {
-    readStatics_.push_back(ReadStatic{ symbol, name, block, typed, false, false, false, Global() });
+void Templates::staticNamed(const std::string &symbol, const std::string &name, int block, bool named) {
+    readStatics_.push_back(ReadStatic{ symbol, name, block, named, false, false, false, false, Global() });
 }
 
 int Templates::staticAt(const std::string &symbol) const {
@@ -8479,10 +8479,11 @@ int Templates::staticAt(const std::string &symbol) const {
 }
 
 // The object a read laid for one as data: an instance's too where it holds no address but another static local's of its function.
-void Templates::staticLaid(const Global &g, bool valued) {
+void Templates::staticLaid(const Global &g, bool valued, bool typed) {
     const int at = staticAt(g.symbol);
     if (at == 0) return;
-    readStatics_[at - 1].laid = g, readStatics_[at - 1].valued = valued, readStatics_[at - 1].data = !valued || g.init.size() == 1;
+    readStatics_[at - 1].laid = g, readStatics_[at - 1].valued = valued, readStatics_[at - 1].typed = typed;
+    readStatics_[at - 1].data = !valued || g.init.size() == 1;
     for (const GlobalPiece &piece : g.init)
         if (!piece.symbol.empty() && staticAt(piece.symbol) == 0) readStatics_[at - 1].data = false;
 }
@@ -8491,14 +8492,19 @@ void Templates::staticLaid(const Global &g, bool valued) {
 bool Templates::staticMakes(syntax::NodeId var) const {
     const Local &l = p_.declaredLocals_.at(var.v);
     const int at = staticAt(l.staticName);
-    if (at == 0 || !readStatics_[at - 1].data || readStatics_[at - 1].threadLocal || l.type == nullptr || p_.dependentType(l.type)) return false;
-    return readStatics_[at - 1].valued || !p_.syntaxTree_.holds(var, syntax::ValueDependent);     // valued: valueShape's fold
+    if (at == 0 || !readStatics_[at - 1].data || readStatics_[at - 1].threadLocal || l.type == nullptr) return false;
+    const syntax::Node n = p_.syntaxTree_.node(var);
+    const syntax::NodeId init = n.count == 1 ? p_.syntaxTree_.child(var, 0) : syntax::NodeId();
+    const std::unordered_map<std::uint32_t, const Type *>::const_iterator cast = init.valid() ? p_.castTypes_.find(init.v) : p_.castTypes_.end();
+    if (readStatics_[at - 1].typed)     // `static T v;`, `static T v = T();`: madeWithoutReplay's zero where T is a scalar
+        return n.count == 0 || (init.valid() && p_.syntaxTree_.node(init).count == 0 && cast != p_.castTypes_.end() && cast->second == l.type->unqualified());
+    return !p_.dependentType(l.type) && (readStatics_[at - 1].valued || !p_.syntaxTree_.holds(var, syntax::ValueDependent));     // valued: valueShape's fold
 }
 
 // Each static local of a read's own frame with the symbol `owner`, made from that read, names it by - in the read's order, as
 // the replay's definition would number them ([stmt.dcl]/4: one object for each instance); `shared`, the ABI's where owner is inline.
-std::vector<std::pair<std::string, std::string> > Templates::staticsUnder(const std::vector<FrameEvent> &read, const std::string &owner, bool shared, const Substituted &s) {
-    std::vector<std::pair<std::string, std::string> > out;
+std::vector<Templates::StaticMade> Templates::staticsUnder(const std::vector<FrameEvent> &read, const std::string &owner, bool shared, const Substituted &s) {
+    std::vector<StaticMade> out;
     std::vector<std::string> taken;
     int depth = 0;
     for (const FrameEvent &r : read) {
@@ -8507,8 +8513,9 @@ std::vector<std::pair<std::string, std::string> > Templates::staticsUnder(const 
         if (depth != 0 || r.kind != 'L' || r.serial == 0) continue;
         const ReadStatic &e = readStatics_[r.serial - 1];
         bool had = false;     // an anonymous union's members share one
-        for (std::size_t q = 0; q < out.size(); q++) had = had || out[q].first == e.symbol;
-        if (!had) out.push_back(std::make_pair(e.symbol, p_.linkage_.staticSymbolIn(owner, shared, e.block, e.name, e.typed ? substitute(s, r.type, At{ p_.at_ }).type : nullptr, &taken)));
+        for (std::size_t q = 0; q < out.size(); q++) had = had || out[q].read == e.symbol;
+        const Type *const t = substitute(s, r.type, At{ p_.at_ }).type;
+        if (!had) out.push_back(StaticMade{ e.symbol, p_.linkage_.staticSymbolIn(owner, shared, e.block, e.name, e.named ? t : nullptr, &taken), t });
     }
     return out;
 }
@@ -8608,16 +8615,16 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
     // R5 (m8r5e43, m8r5e50, m8r5e53): internal as its declaration's own namespace says - not the stack where it is made
     const std::map<std::string, TemplateDecl>::const_iterator own = templates_.find(sp.name);
     const bool internal = f != nullptr && (f->isStatic() || (own != templates_.end() && own->second.ns.find("_GLOBAL__N_1") != std::string::npos));
-    const std::vector<std::pair<std::string, std::string> > statics = staticsUnder(read, sp.symbol, !internal, s);
+    const std::vector<StaticMade> statics = staticsUnder(read, sp.symbol, !internal, s);
     for (std::size_t k = 0; k < read.size() && k < laid.size(); k++) {
         const FrameEvent &r = read[k];
         if (r.kind == 'p' || r.kind == 'o' || r.kind == 's') depth++;
         else if (r.kind == 'q' || r.kind == 'c') depth--;
         if (depth != 0) continue;
         for (std::size_t q = 0; r.kind == 'L' && r.serial != 0 && !readStatics_[r.serial - 1].threadLocal && q < statics.size(); q++)
-            if (statics[q].first == readStatics_[r.serial - 1].symbol) {
-                locals.push_back(::Local(r.name, substitute(s, r.type, At{ p_.at_ }).type, 0, false, statics[q].second, r.block));
-                madeStatics_[sp.symbol][statics[q].first] = statics[q].second;
+            if (statics[q].read == readStatics_[r.serial - 1].symbol) {
+                locals.push_back(::Local(r.name, substitute(s, r.type, At{ p_.at_ }).type, 0, false, statics[q].made, r.block));
+                madeStatics_[sp.symbol][statics[q].read] = statics[q].made;
             }
         if (r.kind == 'b') { blocks.push_back(r.block); opens.resize(blocks.size(), 0); opens.back() = static_cast<std::size_t>(laid[k]); }
         if (r.kind == 'S' || (r.kind == 'R' && laid[k] != 0)) sret = laid[k];
@@ -8858,16 +8865,19 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
     if (!(*why = madeFromRead(sp, s, frame, laid, &own)).empty()) return false;
     if (member != nullptr) memberNamed(*member, &own.back());
     std::vector<Global> objects;     // each static local's object, under its own name
-    for (const std::pair<std::string, std::string> &named : staticsUnder(frame, sp.symbol, own.back().isInline(), s)) {
-        const ReadStatic &e = readStatics_[staticAt(named.first) - 1];
-        const bool shared = own.back().isInline() && named.second.find('.') == std::string::npos;     // Parser::sharedStaticLocal's
-        if (!e.data || (e.valued && (b == bound_.end() || b->second.laid.count(named.first) == 0)))
+    for (const StaticMade &named : staticsUnder(frame, sp.symbol, own.back().isInline(), s)) {
+        const ReadStatic &e = readStatics_[staticAt(named.read) - 1];
+        const bool shared = own.back().isInline() && named.made.find('.') == std::string::npos;     // Parser::sharedStaticLocal's
+        if (!e.data || (e.valued && (b == bound_.end() || b->second.laid.count(named.read) == 0)) ||
+            (e.typed && (p_.dependentType(named.type) || !named.type->unqualified()->isScalar())))
             return *why = "a static local, its object the read's under the pattern's name, which the replay defines under its own", false;
         objects.push_back(e.laid);
         Global &g = objects.back();
-        g.name = g.symbol = named.second, g.isStatic = !shared, g.isInline = shared;
+        g.name = g.symbol = named.made, g.isStatic = !shared, g.isInline = shared;
         for (GlobalPiece &piece : g.init) piece.symbol = staticLocalUnder(sp.symbol, piece.symbol);
-        if (e.valued) g.init[0].value = b->second.laid.at(named.first);
+        if (e.valued) g.init[0].value = b->second.laid.at(named.read);
+        if (e.typed) g.type = TypeTable::id(named.type), g.isConst = named.type->isConst();
+        if (e.typed && g.hasInit) g.init.assign(1, GlobalPiece{ 0, named.type->size(p_.target_), 0, std::string() });
     }
     if (guarded || guardLaid_ || wraps) own.back().setHasLandingPads(true);     // step 31b: also a guarded placement new's newStorage pad
     if (member != nullptr && own.back().hasLandingPads()) p_.mayThrow_++;     // step 33: its pads' call, which the replay counted
