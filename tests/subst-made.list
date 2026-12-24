@@ -520,9 +520,9 @@ template-subst-byvaldtor tms6747 6 member: substituted with no replay
 template-sfinae-leading-decltype x86_64-linux 23 substituted: formed, declared from the substituted signature
 template-sfinae-leading-decltype x86_64-windows 23 substituted: formed, declared from the substituted signature
 template-sfinae-leading-decltype tms6747 23 substituted: formed, declared from the substituted signature
-template-subst-depref-member x86_64-linux 14 member: substituted with no replay
-template-subst-depref-member x86_64-windows 14 member: substituted with no replay
-template-subst-depref-member tms6747 14 member: substituted with no replay
+template-subst-depref-member x86_64-linux 16 member: substituted with no replay
+template-subst-depref-member x86_64-windows 16 member: substituted with no replay
+template-subst-depref-member tms6747 16 member: substituted with no replay
 template-subst-memberarg x86_64-linux 4 member: substituted with no replay
 template-subst-memberarg x86_64-windows 4 member: substituted with no replay
 template-subst-memberarg tms6747 4 member: substituted with no replay
@@ -1214,3 +1214,9 @@ template-subst-reinterpret-class tms6747 4 substituted with no replay
 template-subst-overread x86_64-linux 16 member: substituted with no replay
 template-subst-overread x86_64-windows 16 member: substituted with no replay
 template-subst-overread tms6747 16 member: substituted with no replay
+template-subst-lvalue-conditional x86_64-linux 4 substituted with no replay
+template-subst-lvalue-conditional x86_64-windows 4 substituted with no replay
+template-subst-lvalue-conditional tms6747 4 substituted with no replay
+template-subst-conditional x86_64-linux 18 member: substituted with no replay
+template-subst-conditional x86_64-windows 18 member: substituted with no replay
+template-subst-conditional tms6747 18 member: substituted with no replay
