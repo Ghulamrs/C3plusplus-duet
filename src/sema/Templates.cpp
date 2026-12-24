@@ -901,7 +901,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
         // A class's locals are built by records keyed on the replay's own nodes (Typer::localBuilt): a class is bound where no
         // object of it is built, copied or destroyed - reached by reference or pointer alone (boundObject, in substShape).
         const Type &bt = *p_.types_.type(b.types[q])->unqualified();
-        const Type *to = bt.isReference() && !bt.isRValueReference() ? bt.referent()->unqualified() : nullptr;   // `T &&` from an lvalue
+        const Type *to = bt.isReference() && (!bt.isRValueReference() || bt.referent()->isScalar()) ? bt.referent()->unqualified() : nullptr;   // `T &&` from an lvalue; R6: `int &&` bound
         const std::string plain = bt.isScalar() || bt.isVoid() || (to != nullptr && to->isScalar()) || scalarArray(to != nullptr ? to : &bt)
                                   ? std::string() : boundClass(to != nullptr && to->kind() == Kind::Struct ? *to : bt);     // R6: `class = void` too
         if (!plain.empty()) return *why = "replayed: a type parameter bound to " + plain, false;
