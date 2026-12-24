@@ -1798,6 +1798,7 @@ std::string Templates::templateCandidates(syntax::NodeId call, const Substituted
         const syntax::NodeId a = st.child(call, c);
         if (st.node(a).kind == syntax::Kind::Call) element = false, c = st.node(call).count;
         else if (st.node(a).kind == syntax::Kind::Subscript && st.node(a).count == 2 && st.node(st.child(a, 0)).kind == syntax::Kind::Call) element = true;
+        else if (st.node(a).kind == syntax::Kind::Conditional && st.node(a).count == 3) element = true;     // `f(c ? x : y)`: conditionalArgument's
     }
     std::string why = callArgTypes(call, s, element ? calls : nullptr, &argTypes);
     if (!why.empty() && why != DeducedCall && (argTypes.clear(), fixedArguments(call, &argTypes))) why.clear();

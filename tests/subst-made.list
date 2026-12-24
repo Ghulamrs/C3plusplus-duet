@@ -1242,3 +1242,9 @@ template-subst-cond-pointer-difference x86_64-linux 6 member: substituted with n
 template-subst-cond-pointer-difference x86_64-windows 6 member: substituted with no replay
 template-subst-cond-pointer-difference tms6747 6 member: substituted with no replay
 template-subst-bound-enumerator tms6747 4 member: substituted with no replay
+template-subst-condcv x86_64-linux 4 member: substituted with no replay
+template-subst-condcv x86_64-windows 4 member: substituted with no replay
+template-subst-condcv tms6747 4 member: substituted with no replay
+template-subst-condnest x86_64-linux 4 member: substituted with no replay
+template-subst-condnest x86_64-windows 4 member: substituted with no replay
+template-subst-condnest tms6747 4 member: substituted with no replay
