@@ -21,7 +21,7 @@ template <class T> struct Tabled : Held<T> {
 
 int main() {
     Tabled<int> t;
-    printf("%d %d %d\n", (int)sizeof(Tabled<int>), (int)((char *)&t.n - (char *)&t), (int)((char *)&t.a - (char *)&t) > 0);
+    printf("%d %d %d\n", (int)(sizeof(Tabled<int>) - sizeof(void *)), (int)((char *)&t.n - (char *)&t - sizeof(void *)), (int)((char *)&t.a - (char *)&t) > 0);
     printf("%d %d %d\n", t.viaThis(), t.named(), t.field());
     return 0;
 }

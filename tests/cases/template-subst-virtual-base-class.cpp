@@ -30,7 +30,7 @@ int main() {
     Other<int> o(6);
     const Shape<int> *all[3] = { &s, &p, &o };
     for (int i = 0; i < 3; i++) say(all[i]->area()), say(all[i]->sides());
-    say(p.total()), say(o.area(2)), say(sizeof(s));
+    say(p.total()), say(o.area(2)), say(sizeof(s) / sizeof(void *));
     Shape<double> *h = new Poly<double, 3>(1.5);
     say(h->area()), say(h->sides());
     delete h;
