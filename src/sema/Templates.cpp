@@ -3426,6 +3426,14 @@ std::string Templates::operatorChosen(const std::string &name, const Type *l, co
     return requested && *member ? "a binary operator over a class's object a template deduces for whose member operator answers" : std::string();
 }
 
+// Two complete classes, neither a base of the other.
+static bool apartClasses(const Type *a, const Type *b) {
+    if (a == b || !a->isStructOrUnion() || !b->isStructOrUnion() || !a->isComplete() || !b->isComplete()) return false;
+    for (const Type::BaseSpec &q : a->bases()) if (q.type->unqualified() == b) return false;
+    for (const Type::BaseSpec &q : b->bases()) if (q.type->unqualified() == a) return false;
+    return true;
+}
+
 // `(T)e`, `T(e)` or a named cast but dynamic_cast to an arithmetic type, void or a pointer, its record the read's under the
 // binding (castRecord), over an operand typed to match: the conversion the lowering makes of any cast ([expr.cast]/4).
 std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> *calls) {
@@ -3465,6 +3473,8 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
         castsHeld_->push_back(id.v);
         return std::string();
     }
+    if (pointer && t.compare(0, 17, "reinterpret_cast<") == 0 && v != nullptr && v->isPointer() && apartClasses(v->pointee()->unqualified(), to->pointee()->unqualified()))
+        return std::string();     // [expr.reinterpret.cast]/7: the same address
     if (pointer) return pointerCast(v, to, t.compare(0, 12, "static_cast<") == 0);
     if (v != nullptr && v->isStructOrUnion() && convertsHeld_ != nullptr) return classCast(v, to, st.child(id, 0));
     if (v == nullptr || !v->isScalar() || v->isMemberPointer())     // `(void)p`, `(int)e` of an enumeration, `(bool)p`
