@@ -1339,6 +1339,23 @@ std::string Templates::dependentArgumentCause(syntax::NodeId call) const {
     return " - no argument marked";
 }
 
+static const char NoTemplateDeduces[] = "a call no function template it reaches deduces for, which the replay resolves or refuses";
+
+// R6: `total(rest...)` at the end of its pack, no template deducing: the read bound it to a plain function over scalars ([temp.nondep]).
+std::size_t Templates::plainRecord(syntax::NodeId call) const {
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(call.v);
+    if (r == p_.resolutions_.end() || r->second.what != Parser::Resolved::Call || r->second.indirect || r->second.hasThis || r->second.symbol.empty() ||
+        r->second.type == nullptr || !r->second.type->isFunction() || p_.dependentType(r->second.type))
+        return Parser::PendingBody::npos();
+    const Type &f = *r->second.type;
+    bool scalars = f.returns()->isVoid() || f.returns()->isScalar();
+    for (const Type *q : f.params()) scalars = scalars && q->isScalar();
+    for (std::size_t q = 0; scalars && q < p_.lookup_.functions_.size(); q++)
+        if (p_.lookup_.functions_[q].symbol == r->second.symbol)
+            return !p_.lookup_.functions_[q].fromTemplate && p_.lookup_.functions_[q].owner.empty() ? q : Parser::PendingBody::npos();
+    return Parser::PendingBody::npos();
+}
+
 // [temp.dep.candidate]: an unqualified dependent-name call is resolved at the instantiation over what the definition's lookup
 // found and ADL's, which an arithmetic argument has none of ([basic.lookup.argdep]/2), ranked as any call (Overload::bestViable).
 std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -1350,16 +1367,25 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
         st.text(callee).find_first_of(":<") != std::string::npos) {
         const std::string why = nondependentCall(call);
         if (why == DependentArgument && p_.qualifiedFound_.count(callee.v) != 0) return qualifiedCall(call, s, calls, chosen);
-        return why == TemplateCallee ? templateCandidates(call, s, &calls) : why == DependentArgument ? why + dependentArgumentCause(call) : why;
+        if (why != TemplateCallee) return why == DependentArgument ? why + dependentArgumentCause(call) : why;
+        const std::string reached = templateCandidates(call, s, &calls);
+        if (reached != NoTemplateDeduces || plainRecord(call) == Parser::PendingBody::npos()) return reached;
+        *chosen = plainRecord(call);
+        return std::string();
     }
     const std::vector<std::string> found = st.foundSymbols(callee);
     std::vector<std::size_t> set;
+    bool templated = false;     // R6: templates found beside plain functions, none deducing (`total(rest...)` at its end): the plain ones alone
     for (std::size_t i = 0; i < found.size(); i++) {
-        if (found[i].empty()) return templateCandidates(call, s, &calls);
         std::size_t q = 0;
-        while (q < p_.lookup_.functions_.size() && p_.lookup_.functions_[q].symbol != found[i]) q++;
+        while (!found[i].empty() && q < p_.lookup_.functions_.size() && p_.lookup_.functions_[q].symbol != found[i]) q++;
         const Signature &f = p_.lookup_.functions_[q < p_.lookup_.functions_.size() ? q : 0];
-        if (q == p_.lookup_.functions_.size() && fnTemplates_.count(st.text(callee)) != 0) return templateCandidates(call, s, &calls);     // its template's read symbol
+        if (found[i].empty() || (q == p_.lookup_.functions_.size() && fnTemplates_.count(st.text(callee)) != 0)) {     // its template's read symbol
+            const std::string why = templated ? std::string(NoTemplateDeduces) : templateCandidates(call, s, &calls);
+            if (why != NoTemplateDeduces) return why;
+            templated = true;
+            continue;
+        }
         if (q == p_.lookup_.functions_.size() || !f.owner.empty()) return "a dependent-name call the definition's lookup found a member (or no recorded function) for";
         const char *why = f.variadic || f.deleted || p_.overload_.leastArguments(f) != f.params.size() ? "a dependent-name call of a function with a default, variadic arguments or deleted" : !(f.returns->isVoid() || f.returns->isScalar()) ? "a dependent-name call of a function returning a class or a reference" : nullptr;
         for (std::size_t k = 0; why == nullptr && k < f.params.size(); k++)     // R6: a reference, bound below as it is
@@ -1367,7 +1393,7 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
         if (why != nullptr) return why;
         set.push_back(q);
     }
-    if (set.empty()) return adlOnlyCall(call, s, calls, chosen);
+    if (set.empty()) return templated ? std::string(NoTemplateDeduces) : adlOnlyCall(call, s, calls, chosen);
     std::vector<std::size_t> viable;
     std::vector<std::vector<Rank> > ranks;
     std::vector<const Type *> given;
@@ -1735,7 +1761,7 @@ std::string Templates::templateCandidates(syntax::NodeId call, const Substituted
         if (!explicitTypes.empty()) binding = explicitTypes, binding.resize(reached[k].params.size(), nullptr), values.assign(reached[k].params.size(), 0);
         if (deduceTemplateArguments(reached[k], argTypes, &binding, &values, &packs, &ignored, explicitTypes.size())) return DeducedCall;
     }
-    return "a call no function template it reaches deduces for, which the replay resolves or refuses";
+    return NoTemplateDeduces;
 }
 
 // [temp.arg.explicit]: a call's written list, each type the read noted under `s` - none dependent after it - or why not.
