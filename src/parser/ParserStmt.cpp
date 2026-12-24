@@ -549,6 +549,7 @@ Kept Parser::declarationBody() {
             current_->module.data.globals.back().isInline = sharedStaticLocal(symbol);
             current_->module.data.globals.back().align = quals.alignAs;
             current_->module.data.globals.back().isThreadLocal = quals.isThreadLocal;
+            if (patternBody_ && dynamic.value == nullptr && !dynamic.isList) tmpl_.staticLaid(current_->module.data.globals.back());
             if (dynamic.value != nullptr || dynamic.isList) {
                 std::vector<Kept> body;
                 std::vector<InitStep> path;

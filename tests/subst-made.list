@@ -984,3 +984,6 @@ template-subst-meminit-base tms6747 10 member: substituted with no replay
 template-subst-ownvtable x86_64-linux 9 member: substituted with no replay
 template-subst-ownvtable x86_64-windows 9 member: substituted with no replay
 template-subst-ownvtable tms6747 9 member: substituted with no replay
+template-subst-local-static-made x86_64-linux 4 member: substituted with no replay
+template-subst-local-static-made x86_64-windows 4 member: substituted with no replay
+template-subst-local-static-made tms6747 4 member: substituted with no replay

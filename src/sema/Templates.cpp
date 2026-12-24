@@ -5460,7 +5460,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         for (std::uint32_t c = from; c < to; c++) work.push_back(p_.syntaxTree_.child(id, c)), up[p_.syntaxTree_.child(id, c).v] = id;
         if (deferred) continue;
         if ((n.marks & syntax::Unfound) != 0) return "a name no scope declares";
-        if (n.kind == Kind::Var && p_.declaredLocals_.count(id.v) != 0 && !p_.declaredLocals_.at(id.v).staticName.empty())
+        if (n.kind == Kind::Var && p_.declaredLocals_.count(id.v) != 0 && !p_.declaredLocals_.at(id.v).staticName.empty() && !staticMakes(id))
             return "a static local, its object the read's under the pattern's name, which the replay defines under its own";     // [stmt.dcl]/4
         if (pass == 1 && (n.marks & (syntax::TypeDependent | syntax::DependentName)) == 0)
             for (const std::vector<std::string> &list : { readChosen(id), readBuilt(id) })
@@ -7958,7 +7958,7 @@ static const char *frameStepName(char kind) {
     case 's': return "a lambda's deducing read";
     case 'a': return "a slot no local names"; case 'f': return "a slot given back"; case 'S': case 'R': return "the sret slot";
     case 'V': return "the variadic save area"; case 'e': return "the frame's size"; case 'b': return "a block";
-    case 'K': return "a return's slot"; case 'W': return "a block's cleanup slot";
+    case 'K': return "a return's slot"; case 'W': return "a block's cleanup slot"; case 'L': return "a static local";
     }
     return "a step the check does not know";
 }
@@ -8401,7 +8401,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
         } else if (r.kind == 'b') {
             if (held && r.block != y.block) return step + ": the block it opens in";     // its offset is where it opens
             at = r.offset;
-        } else return step;
+        } else if (r.kind != 'L') return step;
         // A parameter the Microsoft ABI's callee destroys is alive_ as such a local is.
         const bool calleeOwned = r.param && byValue != nullptr && Abi::calleeDestroys(*byValue, p_.target_);
         const Type *ownedType = calleeOwned ? byValue : t;     // an `auto` local's is the class it deduced
@@ -8454,6 +8454,57 @@ const Function &Templates::definedBy(const std::vector<Function> &fns) {
     std::size_t k = fns.size() - 1;
     while (k > 0 && fns[k].synthesised() == "deleting destructor") k--;
     return fns[k];
+}
+
+void Templates::staticNamed(const std::string &symbol, const std::string &name, int block, bool typed) {
+    readStatics_.push_back(ReadStatic{ symbol, name, block, typed, false, false, Global() });
+}
+
+int Templates::staticAt(const std::string &symbol) const {
+    for (std::size_t q = readStatics_.size(); q-- > 0;)
+        if (readStatics_[q].symbol == symbol) return static_cast<int>(q) + 1;
+    return 0;
+}
+
+// The object a read laid for one as data: an instance's too where it holds no address but another static local's of its function.
+void Templates::staticLaid(const Global &g) {
+    const int at = staticAt(g.symbol);
+    if (at == 0) return;
+    readStatics_[at - 1].laid = g, readStatics_[at - 1].data = true;
+    for (const GlobalPiece &piece : g.init)
+        if (!piece.symbol.empty() && staticAt(piece.symbol) == 0) readStatics_[at - 1].data = false;
+}
+
+// A static local a made function takes as its own: laid as data by the read, its type and value the same under every binding.
+bool Templates::staticMakes(syntax::NodeId var) const {
+    const Local &l = p_.declaredLocals_.at(var.v);
+    const int at = staticAt(l.staticName);
+    if (at == 0 || !readStatics_[at - 1].data || readStatics_[at - 1].threadLocal || l.type == nullptr || p_.dependentType(l.type)) return false;
+    return !p_.syntaxTree_.holds(var, syntax::ValueDependent);
+}
+
+// Each static local of a read's own frame with the symbol `owner`, made from that read, names it by - in the read's order, as
+// the replay's definition would number them ([stmt.dcl]/4: one object for each instance); `shared`, the ABI's where owner is inline.
+std::vector<std::pair<std::string, std::string> > Templates::staticsUnder(const std::vector<FrameEvent> &read, const std::string &owner, bool shared, const Substituted &s) {
+    std::vector<std::pair<std::string, std::string> > out;
+    std::vector<std::string> taken;
+    int depth = 0;
+    for (const FrameEvent &r : read) {
+        if (r.kind == 'p' || r.kind == 'o' || r.kind == 's') depth++;
+        else if (r.kind == 'q' || r.kind == 'c') depth--;
+        if (depth != 0 || r.kind != 'L' || r.serial == 0) continue;
+        const ReadStatic &e = readStatics_[r.serial - 1];
+        bool had = false;     // an anonymous union's members share one
+        for (std::size_t q = 0; q < out.size(); q++) had = had || out[q].first == e.symbol;
+        if (!had) out.push_back(std::make_pair(e.symbol, p_.linkage_.staticSymbolIn(owner, shared, e.block, e.name, e.typed ? substitute(s, r.type, At{ p_.at_ }).type : nullptr, &taken)));
+    }
+    return out;
+}
+
+const std::string &Templates::staticLocalUnder(const std::string &made, const std::string &read) const {
+    const std::map<std::string, std::map<std::string, std::string> >::const_iterator f = madeStatics_.find(made);
+    if (f == madeStatics_.end() || f->second.count(read) == 0) return read;
+    return f->second.at(read);
 }
 
 // Step 2's end: the function a read made at its declaration, kept by `at` beside its steps - its records, no body.
@@ -8540,11 +8591,22 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
     std::vector<int> blocks(1, 0);      // the block table -g reads, from topLevel's outermost block as enterBlock adds to it
     std::vector<std::size_t> opens;
     int depth = 0, size = 0, sret = 0, save = 0;
+    const std::map<std::size_t, std::size_t>::const_iterator at = readFnAt_.find(readAt(sp));
+    const Function *f = at != readFnAt_.end() ? &readFns_[at->second] : nullptr;
+    // R5 (m8r5e43, m8r5e50, m8r5e53): internal as its declaration's own namespace says - not the stack where it is made
+    const std::map<std::string, TemplateDecl>::const_iterator own = templates_.find(sp.name);
+    const bool internal = f != nullptr && (f->isStatic() || (own != templates_.end() && own->second.ns.find("_GLOBAL__N_1") != std::string::npos));
+    const std::vector<std::pair<std::string, std::string> > statics = staticsUnder(read, sp.symbol, !internal, s);
     for (std::size_t k = 0; k < read.size() && k < laid.size(); k++) {
         const FrameEvent &r = read[k];
         if (r.kind == 'p' || r.kind == 'o' || r.kind == 's') depth++;
         else if (r.kind == 'q' || r.kind == 'c') depth--;
         if (depth != 0) continue;
+        for (std::size_t q = 0; r.kind == 'L' && r.serial != 0 && !readStatics_[r.serial - 1].threadLocal && q < statics.size(); q++)
+            if (statics[q].first == readStatics_[r.serial - 1].symbol) {
+                locals.push_back(::Local(r.name, substitute(s, r.type, At{ p_.at_ }).type, 0, false, statics[q].second, r.block));
+                madeStatics_[sp.symbol][statics[q].first] = statics[q].second;
+            }
         if (r.kind == 'b') { blocks.push_back(r.block); opens.resize(blocks.size(), 0); opens.back() = static_cast<std::size_t>(laid[k]); }
         if (r.kind == 'S' || (r.kind == 'R' && laid[k] != 0)) sret = laid[k];
         else if (r.kind == 'V') save = laid[k];
@@ -8563,8 +8625,6 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
         locals.back().serial = r.serial;
         if (t->isReference()) locals.back().declared = t;
     }
-    const std::map<std::size_t, std::size_t>::const_iterator at = readFnAt_.find(readAt(sp));
-    const Function *f = at != readFnAt_.end() ? &readFns_[at->second] : nullptr;
     // A reference return is emitted as a pointer (emittedReturn): substituted as written, so `T &&` or `T` with T = U & is U *.
     const std::map<std::size_t, syntax::NodeId>::const_iterator body = readBody_.find(readAt(sp));
     const std::unordered_map<std::uint32_t, const Type *>::const_iterator written =
@@ -8577,9 +8637,6 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
     std::string name = f != nullptr ? f->name() : std::string();
     const bool cls = !s.from.empty() && s.from.back()->isStructOrUnion() && s.to.back()->isStructOrUnion();
     if (cls && (name == s.from.back()->tag() || name == "~" + s.from.back()->tag())) name = (name[0] == '~' ? "~" : "") + s.to.back()->tag();
-    // R5 (m8r5e43, m8r5e50, m8r5e53): internal as its declaration's own namespace says - not the stack where it is made
-    const std::map<std::string, TemplateDecl>::const_iterator own = templates_.find(sp.name);
-    const bool internal = f != nullptr && (f->isStatic() || (own != templates_.end() && own->second.ns.find("_GLOBAL__N_1") != std::string::npos));
     out->push_back(Function(name, returns, params, p_.oneStatement({}), size, internal, sret,
                             f != nullptr && f->isVariadic(), save, f != nullptr ? f->pos() : 0, locals));
     Function &g = out->back();
@@ -8660,7 +8717,7 @@ std::string Templates::shellApart(const Function &g, const Function &f) const {
             a[q].staticName != b[q].staticName) return "a local";
         if (a[q].scope != b[q].scope) return "a local's block";
         if (a[q].align != b[q].align || a[q].declared != b[q].declared) return "a local's alignment or declared type";
-        if (!serials.insert(std::make_pair(b[q].serial, a[q].serial)).second || !back.insert(std::make_pair(a[q].serial, b[q].serial)).second)
+        if (a[q].staticName.empty() && (!serials.insert(std::make_pair(b[q].serial, a[q].serial)).second || !back.insert(std::make_pair(a[q].serial, b[q].serial)).second))
             return "a local's serial, not one for one with the replay's";
     }
     if (g.sretSlot() != f.sretSlot() || g.regSaveSlot() != f.regSaveSlot()) return "the sret slot or the save area";
@@ -8792,6 +8849,16 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
     if (member != nullptr && own.back().hasLandingPads()) p_.mayThrow_++;     // step 33: its pads' call, which the replay counted
     if (wraps) p_.typeIndexFor(std::string()), p_.noexceptWraps_.insert(sp.symbol), p_.wrappedBodies_.insert(sp.symbol);
     p_.current_->functions.push_back(std::move(own.back()));
+    const bool vague = p_.current_->functions.back().isInline();
+    for (const std::pair<std::string, std::string> &own : staticsUnder(frame, sp.symbol, vague, s)) {     // each static local's object, under its own name
+        const ReadStatic &e = readStatics_[staticAt(own.first) - 1];
+        if (!e.data) continue;
+        const bool shared = vague && own.second.find('.') == std::string::npos;     // Parser::sharedStaticLocal's
+        Global g = e.laid;
+        g.name = g.symbol = own.second, g.isStatic = !shared, g.isInline = shared;
+        for (GlobalPiece &piece : g.init) piece.symbol = staticLocalUnder(sp.symbol, piece.symbol);
+        p_.current_->module.data.globals.push_back(g);
+    }
     if (deleted != nullptr) p_.classes_.synthesizeDeleting(member->tag, owner, deleted->access, p_.current_->functions.back().pos());
     for (std::size_t q = 0; q < p_.lookup_.functions_.size(); q++)
         if (p_.lookup_.functions_[q].symbol == sp.symbol) p_.lookup_.functions_[q].defined = true;
@@ -13154,6 +13221,12 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
             if (folded) return "replayed: a constant the read folded, in a class whose folded static the binding gives another value";
         }
         valueDependent = valueDependent || (n.marks & syntax::ValueDependent) != 0;
+        const std::unordered_map<std::uint32_t, Local>::const_iterator local = n.kind == syntax::Kind::Var ? p_.declaredLocals_.find(id.v) : p_.declaredLocals_.end();
+        const bool ownStatic = local != p_.declaredLocals_.end() && !local->second.staticName.empty();
+        if (ownStatic && (shapedClosure_ != nullptr || p_.localBodies_.count(body.tag) != 0))
+            return "replayed: a static local of a lambda or of a local class's function, named by the function around it";
+        for (std::size_t q = 0; ownStatic && local->second.type->unqualified()->isArray() && q < cls.params.size(); q++)
+            if (cls.params[q].type != nullptr) return "replayed: a static array beside a non-type parameter, its bound the read's stand-in";
         const Type *held = r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Member && r->second.type != nullptr ? r->second.type->unqualified() : nullptr;
         const Type *ours = held != nullptr && held->isArray() && held->length() < 0 ? memberUnder(s, r->second.owner, p_.syntaxTree_.text(id)) : nullptr;
         unboundArray = unboundArray || (held != nullptr && held->isArray() && held->length() < 0 && (ours == nullptr || !ours->isArray() || ours->length() < 0));

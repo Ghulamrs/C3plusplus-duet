@@ -217,36 +217,44 @@ std::string Linkage::referenceTemporary(const std::string &name, const std::stri
 std::string Linkage::uniqueStaticSymbol(const std::string &name, const Type *type) {
     const std::string &owner = p_.currentFunction_.empty() ? p_.functionName_
                                                         : p_.currentFunction_;
-    if (p_.currentFunctionInline_ && type != nullptr) {
+    const std::string symbol = staticSymbolIn(owner, p_.currentFunctionInline_, p_.currentBlock() + 1, name, type, &staticSymbols_);
+    if (p_.patternBody_) p_.tmpl_.staticNamed(symbol, name, p_.currentBlock() + 1, type != nullptr);
+    return symbol;
+}
+
+// The same in the function `owner`, inline where `shared`: a function made from its read names its static locals by it.
+std::string Linkage::staticSymbolIn(const std::string &owner, bool shared, int block, const std::string &name, const Type *type,
+                                    std::vector<std::string> *taken) const {
+    if (shared && type != nullptr) {
         std::string abi;
         if (p_.target_.microsoftNames()) {
             std::string data, why;
             const std::string head = "?" + name + "@@3";
             if (!owner.empty() && owner[0] == '?' && microsoftDataName(name, type, &data, &why) &&
                 data.compare(0, head.size(), head) == 0)
-                abi = "?" + name + "@?" + std::to_string(p_.currentBlock() + 1) + "?" + owner + "@4" +
+                abi = "?" + name + "@?" + std::to_string(block) + "?" + owner + "@4" +
                       data.substr(head.size());
         } else if (owner.compare(0, 2, "_Z") == 0) {
             abi = "_ZZ" + owner.substr(2) + "E" + std::to_string(name.size()) + name;
             int seen = 0;
-            for (const std::string &used : staticSymbols_)
+            for (const std::string &used : *taken)
                 if (used == abi || used.compare(0, abi.size() + 1, abi + "_") == 0) seen++;
             if (seen > 0) abi += "_" + std::to_string(seen - 1);
         }
         if (!abi.empty()) {
-            staticSymbols_.push_back(abi);
+            taken->push_back(abi);
             return abi;
         }
     }
     std::string symbol = owner + "." + name;
     for (int n = 1; ; n++) {
-        bool taken = false;
-        for (const std::string &used : staticSymbols_)
-            if (used == symbol) { taken = true; break; }
-        if (!taken) break;
+        bool used = false;
+        for (const std::string &t : *taken)
+            if (t == symbol) { used = true; break; }
+        if (!used) break;
         symbol = owner + "." + name + "." + std::to_string(n);
     }
-    staticSymbols_.push_back(symbol);
+    taken->push_back(symbol);
     return symbol;
 }
 

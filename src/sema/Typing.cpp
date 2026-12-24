@@ -207,7 +207,7 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         // the lowering can tell a static, and lay an alignas local's slot by its serial (FunctionFacts::localAligns).
         Resolution out;
         out.what = Resolution::Local;
-        out.symbol = p_.declaredLocals_.at(id.v).staticName;
+        out.symbol = p_.tmpl_.staticLocalUnder(binding_, p_.declaredLocals_.at(id.v).staticName);
         out.serial = p_.declaredLocals_.at(id.v).serial;
         out.type = bound(TypeTable::id(p_.declaredLocals_.at(id.v).type));
         if (p_.dependentType(p_.types_.type(out.type)) && autoType(p_, binding_, id) != nullptr) out.type = TypeTable::id(autoType(p_, binding_, id));
@@ -249,7 +249,7 @@ void Typer::record(syntax::NodeId id, TypedId t) {
             out.type = TypeTable::id(autoType(p_, binding_, id));     // m8r5k47
         out.type = classNewType(p_, binding_, id.v, out.type);
         if (!binding_.empty() && out.owner.valid()) out.owner = bound(out.owner);     // a covered class's member: the class the program uses
-        if (!binding_.empty()) out.symbol = p_.tmpl_.symbolUnder(out.symbol);
+        if (!binding_.empty()) out.symbol = p_.tmpl_.staticLocalUnder(binding_, p_.tmpl_.symbolUnder(out.symbol));
         if (!binding_.empty() && p_.tmpl_.bound_.at(binding_).statics.count(id.v) != 0) {     // m8r5e14: the made class's own static
             const Type::StaticMember &sm = p_.tmpl_.bound_.at(binding_).statics.at(id.v);
             out.symbol = sm.symbol, out.serial = sm.folded ? 1 : -1, out.value = sm.value;
@@ -728,7 +728,7 @@ std::string Typer::recordDiffers(const Parser &p, const TypedTree &tree, TypedId
         const Type::StaticMember sm = st ? p.tmpl_.bound_.at(binding).statics.at(id) : Type::StaticMember();
         if (r.what != pr->second.what || (p.types_.type(r.type) != p.types_.type(wanted) && !(pr->second.what == Parser::Resolved::Member && heldRecord(p, binding, n.syntax, TypeTable::id(pr->second.type), TypeTable::id(pr->second.owner), r.type))) ||
             p.types_.type(r.owner) != (binding.empty() ? pr->second.owner : p.tmpl_.substitute(p.tmpl_.bound_.at(binding).s, pr->second.owner).type) ||
-            r.symbol != (st ? sm.symbol : binding.empty() ? pr->second.symbol : p.tmpl_.symbolUnder(pr->second.symbol)) ||
+            r.symbol != (st ? sm.symbol : binding.empty() ? pr->second.symbol : p.tmpl_.staticLocalUnder(binding, p.tmpl_.symbolUnder(pr->second.symbol))) ||
             r.serial != (st ? (sm.folded ? 1 : -1) : binding.empty() || pr->second.what != Parser::Resolved::Member ? pr->second.serial
                          : p.tmpl_.offsetUnder(p.tmpl_.bound_.at(binding).s, pr->second.owner, p.syntaxTree_.text(n.syntax), pr->second.serial)) ||
             r.value != (st ? sm.value : folded ? static_cast<long long>(p.tmpl_.bound_.at(binding).values.at(id)) - 2147483648LL : pr->second.value) || r.isConst != pr->second.isConst || r.isThreadLocal != pr->second.isThreadLocal ||

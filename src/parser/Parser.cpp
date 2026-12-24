@@ -994,6 +994,7 @@ void Parser::declareStaticLocal(const std::string &name, const Type *type,
             src_.fail(pos, "'" + name + "' is declared twice in this block");
     locals_.push_back(Local{ name, 0, type, false, symbol });
     fnVars_.push_back(::Local{ name, type, 0, false, symbol, currentBlock() });
+    logFrame('L', type, 0, 0, patternBody_ ? tmpl_.staticAt(symbol) : 0, &name, false, currentBlock());
 }
 
 // A thread_local has no address a debug record could hold - DWARF reaches one through the thread
@@ -1001,6 +1002,7 @@ void Parser::declareStaticLocal(const std::string &name, const Type *type,
 void Parser::markThreadLocal(std::size_t local, bool threadLocal) {
     if (!threadLocal) return;
     locals_[local].isThreadLocal = true;
+    if (patternBody_ && tmpl_.staticAt(locals_[local].staticName) != 0) tmpl_.readStatics_[tmpl_.staticAt(locals_[local].staticName) - 1].threadLocal = true;
     for (std::size_t i = fnVars_.size(); i-- > 0;)
         if (fnVars_[i].staticName == locals_[local].staticName) { fnVars_.erase(fnVars_.begin() + static_cast<long>(i)); break; }
 }

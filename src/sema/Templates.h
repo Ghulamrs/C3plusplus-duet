@@ -812,6 +812,16 @@ public:
     std::vector<Function> readFns_;
     std::map<std::size_t, std::size_t> readFnAt_;
     void keepRead(std::size_t at, const Function &f);
+    // A read's static local: what named it (Linkage::staticSymbolIn's) and, laid as data, its object - a made function's own by them.
+    struct ReadStatic { std::string symbol, name; int block; bool typed, data, threadLocal; Global laid; };
+    std::vector<ReadStatic> readStatics_;
+    void staticNamed(const std::string &symbol, const std::string &name, int block, bool typed);
+    int staticAt(const std::string &symbol) const;     // its place in readStatics_ from 1; 0 where the read named none
+    void staticLaid(const Global &g);
+    bool staticMakes(syntax::NodeId var) const;
+    std::vector<std::pair<std::string, std::string> > staticsUnder(const std::vector<FrameEvent> &read, const std::string &owner, bool shared, const Substituted &s);
+    std::map<std::string, std::map<std::string, std::string> > madeStatics_;     // a made function's: each one's own symbol, by the read's
+    const std::string &staticLocalUnder(const std::string &made, const std::string &read) const;
     static const Function &definedBy(const std::vector<Function> &fns);
     const Signature *virtualDestructor(const std::string &symbol) const;     // the virtual destructor of that symbol, or null
     // A read's capturing closure (Parser::lambdaExpression): its call operator's function, body and frame steps, by its first token.
