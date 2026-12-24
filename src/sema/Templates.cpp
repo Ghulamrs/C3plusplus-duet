@@ -4916,7 +4916,7 @@ std::string Templates::memberCallOn(syntax::NodeId call, const Substituted &s, c
         bool moved = false;     // `this` converted to a base at a nonzero offset: the replay lays a `.bp` slot for it, the read none
         for (std::size_t q = 0; q < plain->bases().size(); q++) {
             const Type::BaseSpec &b = plain->bases()[q];
-            if (b.type->unqualified() == owner) paths += b.direct && !b.isVirtual && b.access == Access::Public && !plain->hasVirtualBase() ? 1 : 2;
+            if (b.type->unqualified() == owner) paths += b.direct && !b.isVirtual && (b.access == Access::Public || plain == madeIn(s.from, s.to)) && !plain->hasVirtualBase() ? 1 : 2;
             moved = moved || (b.type->unqualified() == owner && b.offset != 0);
         }
         if (paths != 1) return "a member call on a bound class of a function its base declares other than as one public, non-virtual direct base";
@@ -5017,6 +5017,26 @@ std::string Templates::memberCallOn(syntax::NodeId call, const Substituted &s, c
     return std::string();
 }
 
+// memberCallOn's pick for the member call `call` of `name` on an `obj`, written on `calls` and `members`: one returning a scalar
+// or nothing, over no class by value.
+std::string Templates::scalarMemberCall(syntax::NodeId call, const Substituted &s, const Type *obj, const std::string &name, const std::string &on,
+                                        std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members) {
+    const syntax::NodeId callee = p_.syntaxTree_.child(call, 0);
+    const Type *full = nullptr;
+    std::size_t chosen = 0;
+    const std::string why = memberCallOn(call, s, *calls, obj, name, &chosen, &full);
+    if (!why.empty()) return why + "; its callee a member of " + on;
+    const Type *rt = p_.lookup_.functions_[chosen].returns;
+    if (!(rt->isReference() ? rt->referent() : rt)->unqualified()->isScalar() && !rt->isVoid())
+        return "a member call on " + on + ", returning a class, whose operators the replay chooses";
+    for (const Type *p : p_.lookup_.functions_[chosen].params)
+        if (!p->isReference() && p->unqualified()->isStructOrUnion())
+            return "a member call on " + on + ", taking a class by value, whose argument's slot the replay lays";
+    (*calls)[call.v] = (*calls)[callee.v] = chosen;
+    if (full != nullptr) (*members)[call.v] = (*members)[callee.v] = full;
+    return std::string();
+}
+
 // R5-c: `f(x)` or `this->f(x)` in a member body ([class.mfct.non-static]/2), resolved by the read on the read class (`f(t)` may be
 // type-dependent): the bound class's own function of that name whose signature is the read's under the binding, as memberCallWith calls it.
 std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -5025,7 +5045,7 @@ std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted
     const Parser::Resolved &r = p_.resolutions_.at(call.v);
     const std::string &t = st.text(st.child(call, 0));
     const std::string name = st.node(st.child(call, 0)).kind == syntax::Kind::Member ? t.substr(t.compare(0, 2, "->") == 0 ? 2 : 1) : t;
-    if (r.indirect || r.vslot >= 0) return "a virtual member function called through `this`, which the replay calls through its slot";
+    if (r.indirect && r.vslot < 0) return "a call through a member pointer on `this`";
     if (r.type == nullptr || !r.type->isFunction() || r.type->params().empty() || name.find_first_of(":<~ ") != std::string::npos)
         return "a member call through `this` by a qualified, operator or template name, or one the read recorded no function type for";
     const Type *ft = substitute(s, r.type).type;
@@ -5067,7 +5087,8 @@ std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted
     const std::vector<const Type *> params(ft->params().begin() + 1, ft->params().end());
     for (std::size_t k = 0; set != nullptr && k < set->size(); k++) {
         const Signature &f = p_.lookup_.functions_[(*set)[k]];
-        if (f.params != params || f.constThis != self->isConst() || f.isStaticMember || f.isVirtual || f.deleted || f.returns != ft->returns()) continue;
+        if (f.params != params || f.constThis != self->isConst() || f.isStaticMember || f.isVirtual != (r.vslot >= 0) || f.deleted || f.returns != ft->returns()) continue;
+        if (f.isVirtual && virtualSlot(f) < 0) return "a virtual member function called through `this`, in no table of its class";
         // A reference parameter or a type-dependent argument: the set ranked over the bound argument types as requestCall ranks it,
         // the read's choice its best, each reference binding its lvalue as it is (bindsAsItIs) - a class's by `&` alone.
         std::vector<const Type *> argTypes;
@@ -5083,6 +5104,14 @@ std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted
         return std::string();
     }
     return "a member call through `this` whose function the bound class does not declare with the read's signature";
+}
+
+// The slot of virtual function `f` in its class's table, as memberCallWith finds it; -1 for none.
+int Templates::virtualSlot(const Signature &f) const {
+    const std::map<std::string, std::vector<VSlot> >::const_iterator t = p_.classes_.vtables_.find(f.owner);
+    for (std::size_t i = 0; t != p_.classes_.vtables_.end() && i < t->second.size(); i++)
+        if (p_.classes_.overrides(t->second[i], f.name, f.params, f.constThis, f.refThis)) return static_cast<int>(i);
+    return -1;
 }
 
 // The read class's members went with the read's layer (popLayer), so their symbols are in no table: the parser's mark says so.
@@ -5941,38 +5970,24 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     continue;
                 }
                 const Type *held = callee.valid() ? heldMemberObject(callee, s) : nullptr;
+                const std::string &reach = p_.syntaxTree_.text(callee.valid() ? callee : id);
+                const std::string called = reach.substr(std::min<std::size_t>(reach.compare(0, 2, "->") == 0 ? 2 : 1, reach.size()));
                 if (held != nullptr) {     // `edges.push_back(e)`: a data member through implicit this, of a class under the binding
-                    const Type *full = nullptr;
-                    const std::string &t = p_.syntaxTree_.text(callee);
-                    const std::string why = memberCallOn(id, s, *calls, held, t.substr(t.compare(0, 2, "->") == 0 ? 2 : 1), &chosen, &full);
-                    if (!why.empty()) return why + "; its callee a member of a data member through implicit this";
-                    const Type *rt = p_.lookup_.functions_[chosen].returns;
-                    if (!(rt->isReference() ? rt->referent() : rt)->unqualified()->isScalar() && !rt->isVoid())
-                        return "a member call on a data member through implicit this, returning a class, whose operators the replay chooses";
-                    const std::vector<const Type *> &ps = p_.lookup_.functions_[chosen].params;
-                    for (std::size_t i = 0; i < ps.size(); i++)
-                        if (!ps[i]->isReference() && ps[i]->unqualified()->isStructOrUnion())
-                            return "a member call on a data member through implicit this, taking a class by value, whose argument's slot the replay lays";
-                    (*calls)[id.v] = (*calls)[callee.v] = chosen;
-                    if (full != nullptr) (*members)[id.v] = (*members)[callee.v] = full;
+                    const std::string why = scalarMemberCall(id, s, held, called, "a data member through implicit this", calls, members);
+                    if (!why.empty()) return why;
+                    continue;
+                }
+                if (viaThis) {     // `this->size()` found at the instantiation ([temp.dep]/3), or with a type-dependent part
+                    const std::string why = scalarMemberCall(id, s, thisObjectClass(callee, s), called, "a bound class through `this`", calls, members);
+                    if (!why.empty()) return why;
                     continue;
                 }
                 const syntax::NodeId on = callee.valid() && p_.syntaxTree_.node(callee).kind == Kind::Member && p_.syntaxTree_.node(callee).count == 1 &&
                                           p_.syntaxTree_.text(callee).compare(0, 1, ".") == 0 ? p_.syntaxTree_.child(callee, 0) : syntax::NodeId();
                 const Type *ofMember = on.valid() ? memberOperand(on, s) : nullptr;
                 if (ofMember != nullptr) {     // `f.blocks.size()`: a bound class's class member, its member function's this
-                    const Type *full = nullptr;
-                    const std::string why = memberCallOn(id, s, *calls, ofMember, p_.syntaxTree_.text(callee).substr(1), &chosen, &full);
-                    if (!why.empty()) return why + "; its callee a member of a bound class's data member";
-                    const Type *rt = p_.lookup_.functions_[chosen].returns;
-                    if (!(rt->isReference() ? rt->referent() : rt)->unqualified()->isScalar() && !rt->isVoid())
-                        return "a member call on a bound class's data member, returning a class, whose operators the replay chooses";
-                    const std::vector<const Type *> &ps = p_.lookup_.functions_[chosen].params;
-                    for (std::size_t i = 0; i < ps.size(); i++)
-                        if (!ps[i]->isReference() && ps[i]->unqualified()->isStructOrUnion())
-                            return "a member call on a bound class's data member, taking a class by value, whose argument's slot the replay lays";
-                    (*calls)[id.v] = (*calls)[callee.v] = chosen;
-                    if (full != nullptr) (*members)[id.v] = (*members)[callee.v] = full;
+                    const std::string why = scalarMemberCall(id, s, ofMember, called, "a bound class's data member", calls, members);
+                    if (!why.empty()) return why;
                     continue;
                 }
                 const Type *unconst = constThisCast(callee) ? castObjectClass(callee, s) : nullptr;

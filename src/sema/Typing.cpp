@@ -205,6 +205,8 @@ Resolution Typer::boundCall(syntax::NodeId id) const {
     if (p_.tmpl_.boundTemporary(c->second) != nullptr) out.type = TypeTable::id(p_.tmpl_.boundTemporary(c->second));     // R5-e's class
     out.hasThis = p_.tmpl_.bound_.at(binding_).members.count(id.v) != 0;     // a member call's (Templates::boundMemberCall)
     out.symbol = f.symbol;
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
+    if (f.isVirtual && r != p_.resolutions_.end() && r->second.vslot >= 0) out.indirect = true, out.vslot = p_.tmpl_.virtualSlot(f);
     return out;
 }
 
