@@ -5300,7 +5300,7 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
         return t != nullptr && !p_.dependentType(t) ? p_.types_.pointerTo(t) : nullptr;
     }
     case SK::IntLit: case SK::CharLit: case SK::FloatLit: return p_.literalType(arm);     // the parser's, by its token
-    case SK::WordLit: return op == "true" || op == "false" ? p_.types_.get(Kind::Bool) : nullptr;
+    case SK::WordLit: return op == "true" || op == "false" ? p_.types_.get(Kind::Bool) : op == "nullptr" ? p_.types_.get(Kind::NullPtr) : nullptr;
     case SK::Name: case SK::Member: case SK::This: {
         if (read == nullptr && n.kind == SK::Member) {
             const Type *c = boundObjectClass(arm, s);

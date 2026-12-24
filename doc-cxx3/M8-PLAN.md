@@ -5,9 +5,9 @@
 and tms6747's are held and only go down, the next stage's work (see "R5 by Claude Duet: the Windows fallbacks to 0").
     tests/subst-fallbacks.ceiling: x86_64-windows 0
     tests/subst-fallbacks.ceiling: x86_64-linux 0
-    tests/subst-suite.ceiling: x86_64-windows 314 86
-    tests/subst-suite.ceiling: x86_64-linux 314 86
-    tests/subst-suite.ceiling: tms6747 314 86
+    tests/subst-suite.ceiling: x86_64-windows 313 86
+    tests/subst-suite.ceiling: x86_64-linux 313 86
+    tests/subst-suite.ceiling: tms6747 313 86
 <!-- end status -->
 
 Written 2026-10-26 by Fable 5.1, from `12dc8dc` (`m3-line`, M3b.1 and M7 merged), branch `m8-plan`. Design
