@@ -522,11 +522,12 @@ public:
     const Type *arrayLocal(syntax::NodeId id, const Substituted &s);     // a scalar local by name (operatorOperands)
     bool overRead(const Type *read) const;     // a read type over the parameters: a class it names comes from the binding
     // Slice 2f: each value-dependent name of a read worth its value under `values`, by node; why it is not, or empty.
+    void ownValue(syntax::NodeId id, const Type *own, std::map<std::string, int> *params) const;
     std::string valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values, std::map<std::string, long long> *laid, int lengths,
                            const Type *own = nullptr) const;
     bool foldUnder(syntax::NodeId id, const std::map<std::string, int> &params, const std::map<std::string, int> &consts,
                    int depth, long long *out, const Substituted *sized = nullptr) const;
-    std::string boundsUnder(syntax::NodeId body, const Specialization &sp, Substituted *s) const;     // a local's bound as written, folded
+    std::string boundsUnder(syntax::NodeId body, const Specialization &sp, Substituted *s, const Type *own = nullptr) const;     // a local's bound as written, folded
     static std::string writtenBound(int k) { return "[" + std::to_string(k) + "]"; }     // its key in Substituted::bounds, no member's name
     std::string dependentCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                               std::size_t *chosen);                                // why it waits, or empty

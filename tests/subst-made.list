@@ -66,10 +66,10 @@ template-subst-fold-callee-at-its-caller x86_64-linux 4 class: made from the rea
 template-subst-fold-callee-at-its-caller x86_64-linux 6 member: substituted with no replay
 template-subst-fold-callee-at-its-caller x86_64-windows 4 class: made from the read with no replay
 template-subst-fold-callee-at-its-caller x86_64-windows 6 member: substituted with no replay
-template-subst-folded-static-constants x86_64-linux 3 member: substituted with no replay
-template-subst-folded-static-constants x86_64-linux 7 class: made from the read with no replay
-template-subst-folded-static-constants x86_64-windows 3 member: substituted with no replay
-template-subst-folded-static-constants x86_64-windows 7 class: made from the read with no replay
+template-subst-folded-static-constants x86_64-linux 6 member: substituted with no replay
+template-subst-folded-static-constants x86_64-linux 6 class: made from the read with no replay
+template-subst-folded-static-constants x86_64-windows 6 member: substituted with no replay
+template-subst-folded-static-constants x86_64-windows 6 class: made from the read with no replay
 template-subst-functor-result-element x86_64-linux 1 member template: substituted with no replay
 template-subst-functor-result-element x86_64-windows 1 member template: substituted with no replay
 template-subst-guard-destructor-used x86_64-linux 28 member: substituted with no replay
@@ -1032,3 +1032,19 @@ template-id-qualified-base-call tms6747 6 member: substituted with no replay
 template-subst-scoped-this x86_64-linux 10 member: substituted with no replay
 template-subst-scoped-this x86_64-windows 10 member: substituted with no replay
 template-subst-scoped-this tms6747 10 member: substituted with no replay
+template-subst-size-constants x86_64-linux 6 member: substituted with no replay
+template-subst-size-constants x86_64-windows 6 member: substituted with no replay
+template-subst-size-constants tms6747 6 member: substituted with no replay
+integral-constant x86_64-linux 6 member: substituted with no replay
+integral-constant x86_64-linux 3 substituted with no replay
+integral-constant x86_64-windows 6 member: substituted with no replay
+integral-constant x86_64-windows 3 substituted with no replay
+integral-constant tms6747 6 member: substituted with no replay
+integral-constant tms6747 3 substituted with no replay
+template-subst-assert x86_64-linux 2 member: substituted with no replay
+template-subst-assert x86_64-windows 2 member: substituted with no replay
+template-subst-assert tms6747 2 member: substituted with no replay
+template-subst-folded-static-constants tms6747 6 member: substituted with no replay
+template-subst-staticvalue x86_64-linux 5 member: substituted with no replay
+template-subst-staticvalue x86_64-windows 5 member: substituted with no replay
+template-subst-staticvalue tms6747 5 member: substituted with no replay

@@ -1136,7 +1136,7 @@ bool Templates::foldsAsValue(const Type *t) const {
 
 // A read's local `int a[N + 1]`, `char b[sizeof(T)]`: each bound as written (Parser::localBounds_) folded under the binding into
 // `s->bounds`, where substitution finds it; why one does not fold, or empty.
-std::string Templates::boundsUnder(syntax::NodeId body, const Specialization &sp, Substituted *s) const {
+std::string Templates::boundsUnder(syntax::NodeId body, const Specialization &sp, Substituted *s, const Type *own) const {
     const syntax::Tree &st = p_.syntaxTree_;
     std::map<std::string, int> params;
     for (std::size_t q = 0; q < sp.params.size() && q < sp.values.size(); q++)
@@ -1149,12 +1149,32 @@ std::string Templates::boundsUnder(syntax::NodeId body, const Specialization &sp
             st.node(id).kind == syntax::Kind::Var ? p_.declaredLocals_.find(id.v) : p_.declaredLocals_.end();
         const Type *t = l != p_.declaredLocals_.end() && l->second.type != nullptr ? l->second.type->unqualified() : nullptr;
         if (t == nullptr || !t->isArray() || t->boundExpr() < 0) continue;
+        const syntax::NodeId bound(p_.localBounds_[static_cast<std::size_t>(t->boundExpr())]);
+        std::map<std::string, int> named = params;
+        for (std::vector<syntax::NodeId> names(own != nullptr ? 1 : 0, bound); !names.empty(); ) {
+            const syntax::NodeId n = names.back();
+            names.pop_back();
+            for (std::uint32_t c = 0; c < st.node(n).count; c++) names.push_back(st.child(n, c));
+            ownValue(n, own, &named);
+        }
         long long v = 0;
-        if (!foldUnder(syntax::NodeId(p_.localBounds_[static_cast<std::size_t>(t->boundExpr())]), params, std::map<std::string, int>(), 0, &v, s) || v <= 0)
+        if (!foldUnder(bound, named, std::map<std::string, int>(), 0, &v, s) || v <= 0)
             return "an array local's bound over the parameters the binding does not fold";
         s->bounds[writtenBound(t->boundExpr())] = v;
     }
     return std::string();
+}
+
+// R6: the made class's enumerator or `static const int`, by the name the read's resolved to at `id`, into `params`.
+void Templates::ownValue(syntax::NodeId id, const Type *own, std::map<std::string, int> *params) const {
+    const std::string name = p_.syntaxTree_.text(id);
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
+    if (r == p_.resolutions_.end() || p_.syntaxTree_.node(id).kind != syntax::Kind::Name || params->count(name) != 0) return;
+    const EnumConst *e = r->second.what == Parser::Resolved::Enumerator && r->second.serial < 0 ? p_.lookup_.enumInClass(own, name) : nullptr;
+    const Type::StaticMember *m = r->second.what == Parser::Resolved::StaticMember ? own->findStaticMember(name) : nullptr;
+    const bool folded = e != nullptr ? !e->valueDependent : m != nullptr && m->folded;
+    const long long v = !folded ? 0 : e != nullptr ? e->value : m->value;
+    if (folded && v >= INT_MIN && v <= INT_MAX) (*params)[name] = static_cast<int>(v);
 }
 
 static const char OverValue[] = "a static local over a non-type parameter, its value the read's stand-in";
@@ -1199,13 +1219,8 @@ std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp,
         if (l->second.valueDependent && n.count == 1 && t != nullptr && t->unqualified() == p_.types_.get(Kind::Int))
             consts[l->second.name] = static_cast<int>(st.child(id, 0).v);
     }
-    for (std::size_t k = 0; own != nullptr && k < marked.size(); k++) {     // R6: the made class's enumerator, by the name the read's resolved
-        const std::string name = st.text(marked[k]);
-        const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(marked[k].v);
-        const EnumConst *e = r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Enumerator && st.node(marked[k]).kind == syntax::Kind::Name &&
-                             params.count(name) == 0 && declared.count(name) == 0 ? p_.lookup_.enumInClass(own, name) : nullptr;
-        if (e != nullptr && !e->valueDependent && e->value >= INT_MIN && e->value <= INT_MAX) params[name] = static_cast<int>(e->value);
-    }
+    for (std::size_t k = 0; own != nullptr && k < marked.size(); k++)
+        if (declared.count(st.text(marked[k])) == 0) ownValue(marked[k], own, &params);
     for (const syntax::NodeId var : statics) {     // its object's value under the binding, which madeWithoutReplay lays
         long long v = 0;
         if (!foldUnder(st.child(var, 0), params, consts, 0, &v)) return OverValue;
@@ -1225,7 +1240,8 @@ std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp,
         else if (st.node(marked[k]).kind != syntax::Kind::Name || declared[name] > 1 || (declared[name] != 0 && params.count(name) != 0) ||
                  !foldUnder(marked[k], params, consts, 0, &v))
             return "a value-dependent name the binding does not fold, bound by name";
-        if (p_.resolutions_.at(marked[k].v).what == Parser::Resolved::Local) continue;     // read as the replay reads it, from its slot
+        const Parser::Resolved::What what = p_.resolutions_.at(marked[k].v).what;
+        if (what == Parser::Resolved::Local || what == Parser::Resolved::StaticMember) continue;     // read as the replay reads it: from its slot, by staticUnder
         (*values)[marked[k].v] = static_cast<std::size_t>(v + 2147483648LL);     // in int, so 0 to 2^32 - 1
     }
     return std::string();
@@ -1242,7 +1258,8 @@ bool Templates::foldUnder(syntax::NodeId id, const std::map<std::string, int> &p
     if (n.kind == syntax::Kind::Name) {
         const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
         const bool local = r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Local;     // a const local: its initialiser
-        if (r == p_.resolutions_.end() || (r->second.what != Parser::Resolved::Enumerator && !local)) return false;
+        if (r == p_.resolutions_.end() || (r->second.what != Parser::Resolved::Enumerator && r->second.what != Parser::Resolved::StaticMember && !local)) return false;
+        if (r->second.what == Parser::Resolved::Enumerator && r->second.serial == 0) return false;     // a local enumeration's
         const std::map<std::string, int>::const_iterator p = local ? params.end() : params.find(op);
         if (p != params.end()) { *out = p->second; return true; }
         const std::map<std::string, int>::const_iterator c = consts.find(op);
@@ -13364,7 +13381,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
         if (!readOwner->isStructOrUnion() || madeOwner == nullptr || !madeOwner->isStructOrUnion()) break;
         for (const Type::StaticMember &mine : readOwner->staticMembers()) {
             const Type::StaticMember *theirs = madeOwner->findStaticMember(mine.name);
-            if (mine.folded && (theirs == nullptr || !theirs->folded || theirs->value != mine.value)) apart.push_back(mine.name);
+            if (mine.folded && !mine.valueDependent && (theirs == nullptr || !theirs->folded || theirs->value != mine.value)) apart.push_back(mine.name);
         }
     }
     const auto names = [&](const std::string &text) {
@@ -13427,7 +13444,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
             !need(s, steps[k].type).carried())
             return needing_ = outerNeeding, "replayed: a local of a class the read named over its parameter";
     needing_ = outerNeeding;
-    const std::string bounds = boundsUnder(read->second, cls, &s);
+    const std::string bounds = boundsUnder(read->second, cls, &s, s.to.empty() ? nullptr : s.to.back());
     if (!bounds.empty()) return "replayed: " + bounds;
     made->read = read->second;
     made->s = s;

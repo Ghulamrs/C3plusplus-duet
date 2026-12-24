@@ -1207,12 +1207,25 @@ ExprPtr Parser::primary(Program *program) {
     return r;
 }
 
-// [temp.dep.constexpr]/2 in a read: a non-type parameter, or a const local or an enumerator made from one (M8rev L2).
+// [temp.dep.constexpr]/2 in a read: a non-type parameter, or a const local, an enumerator or a static member made from one (M8rev L2).
 bool Parser::valueDependentName(const std::string &name) const {
     if (!patternBody_) return false;
     if (const Local *l = lookup_.findLocal(name)) return l->valueDependent;
-    const EnumConst *e = lookup_.findEnum(name);
-    return e != nullptr && e->valueDependent;
+    if (const EnumConst *e = lookup_.findEnum(name)) return e->valueDependent;
+    const Type *c = currentClass_ != nullptr ? currentClass_->unqualified() : nullptr;
+    const Type::StaticMember *m = c != nullptr && c->isStructOrUnion() ? c->findStaticMember(name) : nullptr;
+    return m != nullptr && m->valueDependent;
+}
+
+// Whether the bound ahead, to its `]`, names a value the read holds at a stand-in: `char b[N + 1]`, `N` the class's `sizeof(T)`.
+bool Parser::valueDependentAhead() const {
+    std::size_t depth = 0;
+    for (std::size_t k = 0; peekAt(k).kind != TokenKind::End && !(depth == 0 && peekAt(k).is("]")); k++) {
+        if (peekAt(k).is("[")) depth++;
+        else if (peekAt(k).is("]")) depth--;
+        else if (peekAt(k).kind == TokenKind::Ident && valueDependentName(peekAt(k).text)) return true;
+    }
+    return false;
 }
 
 // M8.1 row 5: a name in a template body read at its declaration whose meaning waits for the arguments is marked so.
@@ -2838,7 +2851,7 @@ ExprPtr Parser::enumeratorValue(const EnumConst &e) {
     const Type *t = e.type != nullptr ? e.type : types_.intType();
     ExprPtr n(new Num(e.value));
     n->setType(t);
-    Resolved r = resolvedAs(Resolved::Enumerator, t, std::string(), -1, e.value);
+    Resolved r = resolvedAs(Resolved::Enumerator, t, std::string(), e.owner.empty() ? -1 : 0, e.value);
     r.valueDependent = e.valueDependent;
     return resolve(std::move(n), r);
 }

@@ -2753,9 +2753,10 @@ const Type *Parser::arraySuffix(const Type *base, std::size_t pos) {
     while (!(peek().is("[") && peekAt(1).is("[")) && consume("[")) {
         if (consume("]")) { dims.push_back(-1); skipAttributes(); continue; }
         std::size_t dpos = peek().pos;
+        const bool overValues = patternBody_ && !readLayout_ && (dependentAhead(false) || valueDependentAhead());
         // A function read's scalar local `int a[N + 1];`: its only bound kept as written, the length substitution's.
-        bool local = patternBody_ && !readLayout_ && dims.empty() && tokens_[at_ - 2].kind == TokenKind::Ident && base->unqualified()->isScalar() &&
-                     !dependentType(base) && dependentAhead(false);
+        bool local = overValues && dims.empty() && tokens_[at_ - 2].kind == TokenKind::Ident && base->unqualified()->isScalar() &&
+                     !dependentType(base);
         for (std::size_t b = at_ - 2; local && b > 0; b--) {     // a declaration's own name: in no `(`, no typedef, no static
             const Token &x = tokens_[b];
             if (x.is(";") || x.is("{") || x.is("}")) break;
@@ -2799,7 +2800,7 @@ const Type *Parser::arraySuffix(const Type *base, std::size_t pos) {
             continue;
         }
         // A function read's bound over a parameter is value-dependent ([temp.dep.type]/8): refused by name, never folded with 0.
-        if (patternBody_ && !readLayout_ && dependentAhead(false)) throw SubstitutionFailure("an array whose bound depends on a template parameter");
+        if (overValues) throw SubstitutionFailure("an array whose bound depends on a template parameter");
         // `long long`, not `long`: this compiler is built by cl on one of its three
         // machines, where a `long` is 32 bits - so `char a[0x100000001]` silently
         // became `char a[1]` there and kept its full length on the other two.

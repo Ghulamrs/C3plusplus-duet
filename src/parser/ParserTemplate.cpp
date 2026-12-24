@@ -1166,7 +1166,9 @@ void Parser::templateArguments(const TemplateDecl &decl,
                         continue;
                     }
                     const std::size_t argPos = peek().pos, valueFrom = at_;
-                    const long long v = constantExpression("a template argument");
+                    bool standIn = false;
+                    const long long v = constantExpression("a template argument", &standIn);
+                    if (standIn) throw SubstitutionFailure("a template argument over a value the binding gives");
                     valueArgs_[valueFrom] = at_;
                     tmpl_.checkNonTypeArgument(a.type, v, argPos);
                     a.pack.push_back(a.type);
@@ -1264,7 +1266,9 @@ void Parser::templateArguments(const TemplateDecl &decl,
                                  (nonTypePatternParams_.count(t.text) != 0 || boundTypeParams_.count(t.text) != 0))
                             namesParam = true;
                     }
-                const long long v = constantExpression("a template argument");
+                bool standIn = false;     // a member's or a local's value over the parameters: the read has no id for it
+                const long long v = constantExpression("a template argument", &standIn);
+                if (standIn) throw SubstitutionFailure("a template argument over a value the binding gives");
                 tmpl_.checkNonTypeArgument(pt, v, argPos);
                 binding->push_back(pt);
                 values->push_back(v);

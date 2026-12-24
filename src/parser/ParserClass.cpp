@@ -1926,7 +1926,7 @@ void Parser::declareStaticMember(const std::string &cls, Type *owner,
         syntax::NodeId init;
         if (patternBody_ && d.type->isConst() && dependentType(d.type)) {    // a read's `static const T value = v;`: folded to nothing
             init = syn(conditional());
-            s.folded = true;
+            s.folded = s.valueDependent = true;
         } else if (!d.type->isConst() || !d.type->isInteger())
             src_.fail(d.pos, "'" + cls + "::" + d.name + "' is initialised "
                              "inside the class, and only a 'static const' of "
@@ -1934,7 +1934,7 @@ void Parser::declareStaticMember(const std::string &cls, Type *owner,
                              "definition outside the class instead");
         if (!s.folded) {
             s.folded = true;
-            s.value = constantExpression("a static member's value", nullptr, &init);
+            s.value = constantExpression("a static member's value", &s.valueDependent, &init);
         }
         if (logging_ != nullptr && !logging_->placed.empty() && logging_->placed.back().name == d.name)
             logging_->placed.back().init = init.v, logging_->placed.back().end = at_;     // R3 3R-d: the read's node, and its end
@@ -2259,7 +2259,9 @@ ExprPtr Parser::staticMemberRef(const Type *owner, const Type::StaticMember &s,
     if (s.folded) {
         ExprPtr n(new Num(s.value));
         n->setType(s.type);
-        return resolve(std::move(n), resolvedAs(Resolved::StaticMember, s.type, s.symbol, 1, s.value, owner));
+        Resolved r = resolvedAs(Resolved::StaticMember, s.type, s.symbol, 1, s.value, owner);
+        r.valueDependent = s.valueDependent;
+        return resolve(std::move(n), r);
     }
     if (unevaluated_ == 0 && !patternUses_) usedStaticMembers_.insert(s.symbol);
     Var *v = Var::global(cls + "::" + s.name);

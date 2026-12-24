@@ -562,6 +562,7 @@ public:
         long long value = 0;
         bool isThreadLocal = false;   // `static thread_local`: one object per thread
         bool isVolatile = false;      // `static volatile`, as Member's
+        bool valueDependent = false;  // in a template's read: `value` its stand-in ([temp.dep.constexpr]/2)
     };
     const std::vector<StaticMember> &staticMembers() const {
         return cls().statics_;

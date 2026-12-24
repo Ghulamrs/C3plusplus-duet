@@ -624,7 +624,7 @@ private:
         const Type *type = nullptr;      // as declared: a reference keeps its `&`, a function is its function type
         const Type *owner = nullptr;     // a member's class, a member function's
         std::string symbol;              // a global's, a function's or a static member's linkage name; a local's static name
-        int serial = -1;                 // a local's serial; a member's offset; 1 for a folded static member
+        int serial = -1;                 // a local's serial; a member's offset; 1 for a folded static member; 0 for a local enumeration's
         long long value = 0;             // an enumerator's, a folded static member's
         bool isConst = false, isThreadLocal = false;    // a global's
         bool isVolatile = false;                         // a local's, a global's, a static member's: written `volatile`
@@ -930,6 +930,7 @@ private:
     // M8rev M7: `dependentName` is [temp.dep]/1's - an unqualified callee with a type-dependent argument, or a dependent scope's.
     void markReadName(syntax::NodeId id, const Type *t, bool typenameWritten, bool dependentName, bool valueDependent = false);
     bool valueDependentName(const std::string &name) const;
+    bool valueDependentAhead() const;
     bool valueDependentRead(syntax::NodeId id) const;
     const Type *classAround(const Type *cls) const;     // the class it is written in, a local class its function's
     void noteDefinitionLookup(syntax::NodeId callee, const std::string &written, std::size_t at);

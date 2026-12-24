@@ -604,7 +604,7 @@ Kept Parser::declarationBody() {
             long double dvalue = 0;
             const sema::Constexpr::StandIn standIn(constant_, locals_[mine].valueDependent);     // the read's stand-in, under the mark
             if (constant_.constantInitialiser(d.type, in, &value)) {
-                locals_[mine].isConstantValue = true;
+                locals_[mine].isConstantValue = !patternBody_ || !in.value || !dependentType(in.value->type());     // `sizeof(T)`: no value in a read
                 locals_[mine].constantValue = value;
             } else if (constant_.constantFloatingInitialiser(d.type, in, &dvalue)) {
                 // A const floating local reads back the same way a global does.
