@@ -8533,6 +8533,11 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             if (b == nullptr || c == b->calls.end() || !p_.lookup_.functions_[c->second].returns->isStructOrUnion()) continue;
             r.kind = 'a', r.type = p_.lookup_.functions_[c->second].returns->unqualified(), r.serial = 0, castOf = nullptr;
         }
+        if (r.kind == 'E') {     // a read's call returning a dependent type by value: completeCall's result slot where the binding makes it a class
+            const Type *u = need(s, r.type).type;
+            if (u == nullptr || p_.dependentType(u) || !u->isStructOrUnion() || p_.destructorOf(u->unqualified()) != nullptr) continue;     // one with a destructor: its pads the replay's yet
+            r.kind = 'a', r.type = u, castOf = nullptr;
+        }
         if (r.kind == 'M') {     // a read's `o.f()` over a dependent `o`: completeCall's result slot where the bound call returns a class
             const std::map<std::uint32_t, std::pair<std::size_t, const Type *> >::const_iterator cv =
                 b != nullptr ? b->converts.find(static_cast<std::uint32_t>(r.serial)) : std::map<std::uint32_t, std::pair<std::size_t, const Type *> >::const_iterator();

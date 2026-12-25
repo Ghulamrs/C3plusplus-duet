@@ -743,6 +743,8 @@ ExprPtr Parser::completeCall(const std::string &name, const std::string &symbol,
     }
 
     int slot = returns->isStructOrUnion() ? allocateFrameSlot(returns) : 0;
+    if (patternBody_ && callee == nullptr && !returns->isStructOrUnion() && !returns->isReference() && dependentType(returns))
+        logFrame('E', returns, 0, frameSize_);     // a read's `T f()` by its symbol: this slot, where the binding makes T a class (a pointer's: 'I')
     int named = static_cast<int>(params.size());
 
     std::vector<int> argSlots(args.size(), 0);

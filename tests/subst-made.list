@@ -1283,3 +1283,6 @@ template-sfinae tms6747 3 substituted with no replay
 template-subst-postfix-class-result x86_64-linux 5 substituted with no replay
 template-subst-postfix-class-result x86_64-windows 5 substituted with no replay
 template-subst-postfix-class-result tms6747 5 substituted with no replay
+template-subst-parameter-type-result x86_64-linux 18 member: substituted with no replay
+template-subst-parameter-type-result x86_64-windows 18 member: substituted with no replay
+template-subst-parameter-type-result tms6747 18 member: substituted with no replay

@@ -54,8 +54,6 @@ template-subst-thisclass x86_64-linux 1
 template-subst-thisclass x86_64-windows 1
 template-subst-thisref x86_64-linux 1
 template-subst-thisref x86_64-windows 1
-template-subst-unaryderef x86_64-linux 1
-template-subst-unaryderef x86_64-windows 1
 template-subst-valueinit-class x86_64-linux 2
 template-subst-valueinit-class x86_64-windows 2
 thread-sleep-yield x86_64-linux 1
