@@ -1277,3 +1277,6 @@ enum-class x86_64-windows 1 substituted with no replay
 template-subst-enumeration-enumerator x86_64-windows 12 substituted with no replay
 enum-class tms6747 1 substituted with no replay
 template-subst-enumeration-enumerator tms6747 12 substituted with no replay
+template-sfinae x86_64-linux 3 substituted with no replay
+template-sfinae x86_64-windows 3 substituted with no replay
+template-sfinae tms6747 3 substituted with no replay

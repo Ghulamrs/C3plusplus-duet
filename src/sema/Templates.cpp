@@ -3566,6 +3566,10 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
 // m8r5k29: `(bool)a` over a class lvalue, made by the conversion function the parser's convertNode chooses ([class.conv.fct]),
 // declared in a's own class, public, non-virtual and giving `to` itself - what the lowering's convertedCast calls.
 std::string Templates::classCast(const Type *v, const Type *to, syntax::NodeId operand) {
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator named = p_.resolutions_.find(operand.v);
+    if (p_.syntaxTree_.node(operand).kind == syntax::Kind::Name && to->isVoid() && named != p_.resolutions_.end() &&
+        named->second.what == Parser::Resolved::Local && !named->second.isVolatile)
+        return std::string();     // `(void)x`: a class local named and discarded, no conversion ([expr.static.cast]/6)
     if (p_.syntaxTree_.node(operand).kind != syntax::Kind::Name || to->isVoid())
         return "a cast over a class operand other than a name, or to void, which the replay converts";
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *const into = convertsHeld_ != nullptr ? convertsHeld_ : returnsConverted_;
