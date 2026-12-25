@@ -2,7 +2,7 @@
 # Compare a run-cases.cmd output folder with the recorded answers, on the Windows box itself:
 # each <case>.out against tests/cases/<case>.expected (line endings dropped), each <case>.err
 # against the text of tests/cases/<case>.error. What verify-three does on the Mac, done where the
-# outputs are.
+# outputs are; a differing case prints the first 40 lines of its diff, for a log to show the fault.
 #
 # Every case is counted from tests/cases, not from what the folder holds: a case with a .expected
 # and no .out failed to compile (its .build is there) or never ran, and both are named and fail the
@@ -13,7 +13,7 @@
 # failure or missing run is counted as known, not a failure, and a listed case that now passes is named so its line can go.
 #
 #   python compare-cases.py [--known <file>] <tree root> <winout folder> [<winout folder> ...]
-import os, sys
+import difflib, os, sys
 
 args = sys.argv[1:]
 known = {}
@@ -49,7 +49,9 @@ for d in args[1:]:
                 continue
             if n in known: print('  builds now, though recorded as known: ' + n)
             if read(out).replace('\r', '') == read(os.path.join(cases, f)): same += 1
-            else: differ += 1; print('  differ ' + n)
+            else:
+                differ += 1; print('  differ ' + n)
+                for line in list(difflib.unified_diff(read(os.path.join(cases, f)).splitlines(), read(out).replace('\r', '').splitlines(), 'expected', 'got', lineterm=''))[2:42]: print('    ' + line)
         else:
             err = os.path.join(d, n + '.err')
             if not os.path.exists(err): notrun += 1; print('  not-run ' + n); continue
