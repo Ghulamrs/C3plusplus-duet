@@ -1626,3 +1626,9 @@ template-subst-enumeration-value-parameter x86_64-windows 2 substituted with no 
 template-subst-enumeration-value-parameter x86_64-windows 45 member: substituted with no replay
 template-subst-enumeration-value-parameter tms6747 2 substituted with no replay
 template-subst-enumeration-value-parameter tms6747 45 member: substituted with no replay
+template-subst-access x86_64-linux 8 member: substituted with no replay
+template-subst-friend-defined-in-class x86_64-linux 22 member: substituted with no replay
+template-subst-access x86_64-windows 8 member: substituted with no replay
+template-subst-friend-defined-in-class x86_64-windows 22 member: substituted with no replay
+template-subst-access tms6747 8 member: substituted with no replay
+template-subst-friend-defined-in-class tms6747 22 member: substituted with no replay

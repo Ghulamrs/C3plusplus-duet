@@ -10260,6 +10260,7 @@ std::string Templates::builtApart(const std::string &symbol, const Built &own) c
 // A covered member's display name under its class's whole name; a constructor's or destructor's C2 or D2 alias on Itanium, as the
 // replay's definition path names it (a covered class has no base, so no virtual base splits it).
 void Templates::memberNamed(const PendingBody &body, Function *g) const {
+    if (body.freeFunction) return;     // a friend defined in its class: no member's name
     const Type *const cls = p_.lookup_.findTypedef(body.tag);
     const std::map<std::string, std::string>::const_iterator d = madeDisplay_.find(g->symbol());     // a member template's, with its arguments
     const std::string own = body.which < p_.lookup_.functions_.size() ? p_.lookup_.functions_[body.which].name : std::string();
@@ -14124,7 +14125,6 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
         if (s.needed[q].second->tag() == body.tag) s.from.push_back(s.needed[q].first), s.to.push_back(s.needed[q].second);     // a local class's own, last
     const std::map<std::size_t, syntax::NodeId>::const_iterator read = readBody_.find(readOf(body));
     if (read == readBody_.end()) return "replayed: no body read at the declaration";
-    if (body.freeFunction) return "replayed: a friend defined in its class";
     const bool data = p_.syntaxTree_.node(read->second).kind == syntax::Kind::Var;     // a static data member's definition (madeStored)
     if (!data && body.which >= p_.lookup_.functions_.size()) return "replayed: no overload of its own to key the binding by";
     if (!data && replayed_.count(p_.lookup_.functions_[body.which].symbol) != 0)
