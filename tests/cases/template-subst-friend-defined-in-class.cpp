@@ -24,6 +24,6 @@ int main() {
     int e = (int)(i == j) * 10 + (int)(i == k), lt = (int)(k < i) * 10 + (int)(i < k), le = (int)(l == m) * 10 + (int)(l < m);
     Box<int> t = twice(i); Box<long> u = twice(l);
     printf("%d %ld %d %d %d %d %d %ld\n", sum(i), sum(l), e, lt, le, o.n, sum(k), sum(m));
-    printf("%d %d %d %ld %d %ld %d %d\n", count(i), count(l), scaled(i, 3), scaled(l, 2), sum(t), sum(u), size(i), size(l));
+    printf("%d %d %d %ld %d %ld %d %d\n", count(i), count(l), scaled(i, 3), scaled(l, 2), sum(t), sum(u), size(i), size(l) == 2 * (int)sizeof(long));
     return 0;
 }
