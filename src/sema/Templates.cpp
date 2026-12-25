@@ -12815,8 +12815,7 @@ std::string Templates::fromReadWhyNot(std::size_t start) const {
         if (p_.hasConstructors(readTag)) return "replayed: a member initialiser beside a written constructor";
         if (p_.memberInitNamesParam_.count(readTag + "::" + m.name) != 0) return "replayed: a member initialiser naming a template parameter";
     }
-    // A defaulted special is kept by the read's tag; each held body is a written member's.
-    if (p_.defaulted_.count(readTag) != 0) return "replayed: a defaulted special member";
+    // Each held body is a written member's.
     std::map<std::string, bool> written;
     for (const Signature &f : readMembers_.at(start).second) {
         written[f.symbol] = !f.implicit;
@@ -12852,6 +12851,7 @@ const Type *Templates::classFromRead(const TemplateDecl &decl, const std::string
     type->setDeclaredClass(enclosing != nullptr ? read->declaredClass() : partial ? partialClassKey(decl, start) : decl.classKey);
     type->setBeingDefined();
     const std::string &readTag = readMembers_.at(start).first;
+    if (p_.defaulted_.count(readTag) != 0) p_.defaulted_[tag] = Parser::Defaulted(p_.defaulted_.at(readTag));     // `= default`: completeClass's to declare
     for (const Member &m : read->members()) {     // slice 3q: its initialiser's tokens, read where the replay records them
         const std::map<std::string, std::size_t>::const_iterator init = p_.memberInit_.find(readTag + "::" + m.name);
         if (init != p_.memberInit_.end()) p_.memberInit_[tag + "::" + m.name] = init->second;
@@ -13421,7 +13421,7 @@ void Templates::membersFromRead(std::size_t start, const std::string &tag, Subst
     std::map<std::string, std::size_t> at;     // the read's symbol, its function here
     const std::vector<VSlot> readSlots = p_.classes_.vtables_[r.first];
     for (const Signature &a : r.second) {
-        if (a.implicit) continue;
+        if (a.implicit && !(a.name[0] == '~' && a.isVirtual && p_.defaultedFor(r.first).dtor.is)) continue;     // `virtual ~C() = default` takes its slots here
         idsInside(start, a, pos, &ids, &s);
         Signature f = a;
         f.name = memberName(a, r.first, tag, s);
