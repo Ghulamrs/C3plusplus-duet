@@ -2661,7 +2661,7 @@ std::string Templates::classCastTemporary(syntax::NodeId id, const Substituted &
 
 // R5-e: what keeps a local or parameter of class `cls`, which the read named over the parameters, from the made body; empty if none.
 std::string Templates::ownedShape(syntax::NodeId var, const Type *cls, bool array, bool param) const {
-    if (array) return "an array of them, whose vector helper the replay emits";
+    if (array) return p_.varForms_.count(var.v) == 0 && unbuilt(cls) ? std::string() : "an array of them, whose vector helper the replay emits";
     if (cls->kind() == Kind::Union || p_.dependentType(cls) || !cls->isComplete()) return "a union, or a class the binding leaves incomplete";
     const Signature *d = p_.destructorOf(cls);
     if (d != nullptr && (d->access != Access::Public || d->deleted)) return "a class whose destructor is not public";
@@ -5938,7 +5938,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 const std::string why = dl == p_.declaredLocals_.end() ? std::string("a declarator the read recorded no local for")
                                                                         : ownedShape(id, by->unqualified(), array, param);
                 if (!why.empty()) return "a local or a parameter of a class by value, which its constructor builds: " + why;
-                if (!param) owned.push_back(id.v);
+                if (!param && !array) owned.push_back(id.v);
             } else if (by != nullptr && !array && by->unqualified()->isStructOrUnion() && !p_.dependentType(by) && n.count == 1 &&
                        p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).kind == Kind::Call && p_.localBuilt_.count(id.v) != 0 &&
                        p_.localBuilt_.at(id.v).symbol.compare(0, 9, "$pattern$") == 0) {
