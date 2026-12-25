@@ -1387,3 +1387,9 @@ template-subst-new-node x86_64-windows 14 member: substituted with no replay
 template-subst-new-node x86_64-windows 2 substituted with no replay
 template-subst-new-node tms6747 14 member: substituted with no replay
 template-subst-new-node tms6747 2 substituted with no replay
+template-subst-new-plain x86_64-linux 3 member: substituted with no replay
+template-subst-new-plain x86_64-linux 5 substituted with no replay
+template-subst-new-plain x86_64-windows 3 member: substituted with no replay
+template-subst-new-plain x86_64-windows 5 substituted with no replay
+template-subst-new-plain tms6747 3 member: substituted with no replay
+template-subst-new-plain tms6747 5 substituted with no replay

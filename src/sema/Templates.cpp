@@ -4220,10 +4220,11 @@ bool Templates::boundPlaced(syntax::NodeId id, const Substituted &s, const std::
 
 // m8r5e68, [dcl.init]/8: `new (p) T()` of a bound class - its default constructor (an implicit one's object zeroed first, as
 // newExpression's zeroFirst), or, for a class no constructor builds and of scalars alone, the object zeroed (init 1).
-bool Templates::valuePlaced(syntax::NodeId id, const Type *u, std::map<std::uint32_t, Deleted> *deletes, bool placed) {
+bool Templates::valuePlaced(syntax::NodeId id, const Type *u, std::map<std::uint32_t, Deleted> *deletes, bool placed, bool zeroed) {
     Deleted d;
     d.made = u, d.placed = placed;
     if (p_.lookup_.overloadsOf(Parser::constructorKey(u->tag())) == nullptr) {
+        if (!zeroed) return false;
         bool scalars = !u->hasVptr() && u->bases().empty();
         for (const Member &m : u->members()) scalars = scalars && m.type != nullptr && m.type->innermostElement()->isScalar();
         if (!scalars) return false;
@@ -4233,7 +4234,7 @@ bool Templates::valuePlaced(syntax::NodeId id, const Type *u, std::map<std::uint
         const std::size_t f = static_cast<std::size_t>(c - &p_.lookup_.functions_[0]);
         if (!c->params.empty() && (c->fromTemplate || u->isSpecialization() || defaultsOf(f, u) == nullptr)) return false;
         if (!c->params.empty()) d.defaulted = f;
-        d.zero = c->implicit, d.guarded = !c->isNoexcept;
+        d.zero = zeroed && c->implicit, d.guarded = !c->isNoexcept;
         std::vector<const Type *> full(1, p_.types_.pointerTo(u));
         full.insert(full.end(), c->params.begin(), c->params.end());
         d.ctor = c->symbol, d.ctorSig = p_.types_.functionType(p_.types_.get(Kind::Void), full, false);
@@ -4251,9 +4252,10 @@ bool Templates::boundClassNew(syntax::NodeId id, const Substituted &s, const std
     if (i == p_.newFacts_.end() || i->second.made == nullptr || n.kind != syntax::Kind::New) return false;
     const Parser::NewFacts &f = i->second;
     const bool value = f.init == 1 && n.count == 0;     // `new T()`, make_owned's empty pack: value-initialised ([dcl.init]/11)
+    const bool unvalued = f.init == 0 && n.count == 0;     // `new T;`: default-initialised
     const bool plain = f.init == 1 && f.made->isStructOrUnion() && f.made->tag().find('<') == std::string::npos &&     // [temp.nondep]: `new Group(k)`
                        !p_.dependentType(f.made);
-    if ((n.count == 0 && !value) || f.userArgs != 0 || f.placed || f.array || f.nothrow || (f.init != 2 && !value && !plain) || !f.why.empty() || f.symbol.empty() ||
+    if ((n.count == 0 && !value && !unvalued) || f.userArgs != 0 || f.placed || f.array || f.nothrow || (f.init != 2 && !value && !unvalued && !plain) || !f.why.empty() || f.symbol.empty() ||
         f.bytesCopied || (f.ctorZero && !plain) || f.ctorDefaulted || !f.vectorLoop.empty() ||
         (!plain && (f.made->isStructOrUnion() ? f.made->tag().find('<') == std::string::npos : !p_.dependentType(f.made))))
         return false;
@@ -4261,7 +4263,8 @@ bool Templates::boundClassNew(syntax::NodeId id, const Substituted &s, const std
     const Type *u = m.carried() && !p_.dependentType(m.type) ? m.type->unqualified() : nullptr;
     if (u == nullptr || !u->isStructOrUnion() || u->kind() == Kind::Union || !u->isComplete() || p_.classAllocator(u, "operatornew") != nullptr)
         return false;
-    if (value) return valuePlaced(id, u, deletes, false);
+    if (unvalued && unbuilt(u)) return (*deletes)[id.v].made = u, true;
+    if (value || unvalued) return valuePlaced(id, u, deletes, false, value);
     std::vector<const Type *> argTypes;
     const std::vector<bool> zeros = zeroLiterals(p_.syntaxTree_, id, 0);
     const Signature *c = nullptr;
