@@ -1463,3 +1463,7 @@ template-subst-noexcept-call x86_64-windows 4 member: substituted with no replay
 template-subst-noexcept-call x86_64-windows 2 substituted with no replay
 template-subst-noexcept-call tms6747 4 member: substituted with no replay
 template-subst-noexcept-call tms6747 2 substituted with no replay
+template-subst-thread-local x86_64-linux 1 member: substituted with no replay
+template-subst-thread-local x86_64-linux 1 substituted with no replay
+template-subst-thread-local x86_64-windows 1 member: substituted with no replay
+template-subst-thread-local x86_64-windows 1 substituted with no replay
