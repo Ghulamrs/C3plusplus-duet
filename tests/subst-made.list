@@ -1280,3 +1280,6 @@ template-subst-enumeration-enumerator tms6747 12 substituted with no replay
 template-sfinae x86_64-linux 3 substituted with no replay
 template-sfinae x86_64-windows 3 substituted with no replay
 template-sfinae tms6747 3 substituted with no replay
+template-subst-postfix-class-result x86_64-linux 5 substituted with no replay
+template-subst-postfix-class-result x86_64-windows 5 substituted with no replay
+template-subst-postfix-class-result tms6747 5 substituted with no replay
