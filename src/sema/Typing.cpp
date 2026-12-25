@@ -73,6 +73,7 @@ TypedId Typer::node(syntax::NodeId id) {
     const auto dv = n.kind == syntax::Kind::Var ? p_.declaredTypes_.find(id.v) : p_.declaredTypes_.end();
     TypeId declared = dv != p_.declaredTypes_.end() ? bound(TypeTable::id(dv->second)) : TypeId();
     if (declared.valid() && p_.dependentType(p_.types_.type(declared)) && autoType(p_, binding_, id) != nullptr) declared = TypeTable::id(autoType(p_, binding_, id));
+    if (declared.valid() && boundParam(id).valid()) declared = boundParam(id);
     // A variable is in scope from its declarator on, its own initialiser included - [basic.scope.pdecl]/1.
     if (n.kind == syntax::Kind::Var && !scopes_.empty()) {
         const std::string &text = st.text(id);
@@ -210,6 +211,14 @@ Resolution Typer::boundCall(syntax::NodeId id) const {
     return out;
 }
 
+// A parameter's `var` the binding does not carry, as the specialization declares it (Templates' function door); else null.
+TypeId Typer::boundParam(syntax::NodeId id) const {
+    if (binding_.empty()) return TypeId();
+    const auto &params = p_.tmpl_.bound_.at(binding_).params;
+    const auto made = params.find(id.v);
+    return made != params.end() ? TypeTable::id(made->second) : TypeId();
+}
+
 void Typer::record(syntax::NodeId id, TypedId t) {
     if (p_.syntaxTree_.node(id).kind == syntax::Kind::Var && p_.declaredLocals_.count(id.v) != 0) {
         // A local's `var` carries the record its names carry - kind Local, the parser's serial, a static one's name - so
@@ -220,6 +229,7 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         out.serial = p_.declaredLocals_.at(id.v).serial;
         out.type = bound(TypeTable::id(p_.declaredLocals_.at(id.v).type));
         if (p_.dependentType(p_.types_.type(out.type)) && autoType(p_, binding_, id) != nullptr) out.type = TypeTable::id(autoType(p_, binding_, id));
+        if (boundParam(id).valid()) out.type = boundParam(id);
         out.isVolatile = p_.declaredLocals_.at(id.v).isVolatile;
         tree_.setResolution(t, out);
     }
@@ -256,6 +266,8 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         if (!binding_.empty() && out.type.valid()) out.type = r->second.what == Parser::Resolved::Value ? boundValue(out.type) : bound(out.type);
         if (out.type.valid() && r->second.what == Parser::Resolved::Local && p_.dependentType(p_.types_.type(out.type)) && autoType(p_, binding_, id) != nullptr)
             out.type = TypeTable::id(autoType(p_, binding_, id));     // m8r5k47
+        if (!binding_.empty() && r->second.what == Parser::Resolved::Local && p_.tmpl_.bound_.at(binding_).paramSerials.count(r->second.serial) != 0)
+            out.type = TypeTable::id(p_.tmpl_.bound_.at(binding_).paramSerials.at(r->second.serial));     // Templates' function door
         out.type = classNewType(p_, binding_, id.v, out.type);
         if (!binding_.empty() && out.owner.valid()) out.owner = bound(out.owner);     // a covered class's member: the class the program uses
         if (!binding_.empty()) out.symbol = p_.tmpl_.staticLocalUnder(binding_, p_.tmpl_.symbolUnder(out.symbol));
@@ -697,6 +709,12 @@ std::string Typer::recordDiffers(const Parser &p, const TypedTree &tree, TypedId
         const auto &e = p.tmpl_.bound_.at(binding).enumerators.at(id);
         return n.resolved != 0 && tree.resolution(t).what == Resolution::Enumerator && tree.resolution(t).value == e.first &&
                tree.resolution(t).type == TypeTable::id(e.second) ? std::string() : "the enumerator the instantiation named";
+    }
+    if (!binding.empty() && pr != p.resolutions_.end() && pr->second.what == Parser::Resolved::Local &&
+        p.tmpl_.bound_.at(binding).paramSerials.count(pr->second.serial) != 0) {     // a parameter typed as its specialization declares it
+        const Resolution &r = tree.resolution(t);
+        return n.resolved != 0 && r.what == Resolution::Local && r.serial == pr->second.serial &&
+               r.type == TypeTable::id(p.tmpl_.bound_.at(binding).paramSerials.at(pr->second.serial)) ? std::string() : "the parameter the specialization declared";
     }
     if (!binding.empty() && p.tmpl_.bound_.at(binding).names.count(id) != 0) {     // `T::s`, `B<T>::m`: Templates::substShape's
         const Templates::Named &m = p.tmpl_.bound_.at(binding).names.at(id);

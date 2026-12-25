@@ -982,8 +982,27 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     casesHeld_ = &cases;
     std::map<std::uint32_t, Named> *const outerNames = namesHeld_;
     namesHeld_ = &made.names;
+    // `void f(T, typename enable_if<sizeof(T) == 4, int>::type = 0)`, `int f(T S::*)`: the type the specialization was declared with
+    std::size_t declared = 0, nth = 0;
+    while (declared < p_.lookup_.functions_.size() && p_.lookup_.functions_[declared].symbol != sp.symbol) declared++;
+    for (std::uint32_t c = 0; declared < p_.lookup_.functions_.size() && c < p_.syntaxTree_.node(read->second).count; c++) {
+        const syntax::NodeId v = p_.syntaxTree_.child(read->second, c);
+        const std::unordered_map<std::uint32_t, Local>::const_iterator l = p_.declaredLocals_.find(v.v);
+        if (p_.syntaxTree_.node(v).kind != syntax::Kind::Var || l == p_.declaredLocals_.end() || !l->second.isParameter) continue;
+        const std::vector<const Type *> &params = p_.lookup_.functions_[declared].params;
+        const std::unordered_map<std::uint32_t, const Type *>::const_iterator w = p_.declaredTypes_.find(v.v);
+        const Type *under = w != p_.declaredTypes_.end() ? substitute(made.s, w->second).type : nullptr;
+        const bool carried = under != nullptr && !p_.dependentType(under) && !(under->unqualified()->isMemberPointer() && p_.dependentType(under->unqualified()->pointee()));
+        if (!carried && w != p_.declaredTypes_.end() && nth < params.size() && params[nth] != nullptr && !p_.dependentType(params[nth]))
+            made.params[v.v] = made.paramSerials[l->second.serial] = params[nth];
+        nth++;
+    }
+    if (declared == p_.lookup_.functions_.size() || nth != p_.lookup_.functions_[declared].params.size()) made.params.clear(), made.paramSerials.clear();
+    std::map<std::uint32_t, const Type *> *const outerParams = paramsHeld_;
+    std::map<int, const Type *> *const outerSerials = paramSerialsHeld_;
+    paramsHeld_ = &made.params, paramSerialsHeld_ = &made.paramSerials;
     const std::string shape = substShape(read->second, made.s, &made.calls, &made.members, &made.assigns, &requests, &made.deletes, &made.addresses);
-    casesHeld_ = outerCases, namesHeld_ = outerNames;
+    casesHeld_ = outerCases, namesHeld_ = outerNames, paramsHeld_ = outerParams, paramSerialsHeld_ = outerSerials;
     p_.usesSeen_ = usesOuter;
     if (usesOuter != nullptr) usesOuter->insert(usesOuter->end(), shaped.begin(), shaped.end());
     for (const std::pair<std::string, std::size_t> &u : shaped) made.shapeUses.push_back(u.second);
@@ -6412,6 +6431,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         }
         if (r != p_.resolutions_.end() && r->second.type != nullptr && p_.dependentType(need(s, r->second.type).type)) {
             if (n.kind == Kind::Name && autoLocalType(id, s, false) != nullptr) continue;     // m8r5k47: the Typer's autoType types it
+            if (n.kind == Kind::Name && r->second.what == Parser::Resolved::Local && paramSerialsHeld_ != nullptr && paramSerialsHeld_->count(r->second.serial) != 0)
+                continue;     // such a parameter, named
             return std::string("a '") + syntax::kindName(n.kind) + "' the read resolved to a type the binding does not carry";
         }
         if (n.kind == Kind::Unary && p_.syntaxTree_.text(id) == "+" && n.count == 1 &&
@@ -6420,7 +6441,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const std::unordered_map<std::uint32_t, const Type *>::const_iterator v = p_.declaredTypes_.find(id.v);
         const Type *declared = v != p_.declaredTypes_.end() ? need(s, v->second).type : nullptr;
         if (n.kind == Kind::Var && declared != nullptr && ((p_.dependentType(declared) && autoVarType(id, s, false) == nullptr) ||     // a member pointer `substituted` keeps as written
-            (declared->unqualified()->isMemberPointer() && p_.dependentType(declared->unqualified()->pointee()))))
+            (declared->unqualified()->isMemberPointer() && p_.dependentType(declared->unqualified()->pointee()))) &&
+            (paramsHeld_ == nullptr || paramsHeld_->count(id.v) == 0))
             return "a 'var' declared with a type the binding does not carry";
         // The read's own local enumeration (`$read$f::E`) is no instance's: the replay declares its own ([basic.scope.block]).
         if (n.kind == Kind::Var && declared != nullptr && declared->unqualified()->isEnumeration() && Parser::underRead(declared->unqualified()->tag()))
@@ -8600,6 +8622,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             t = ranged[r.serial] = m.iter;
         }
         if (r.kind == 'f' && ranged.count(r.serial) != 0) t = ranged[r.serial];
+        if (r.kind == 'd' && r.param && b != nullptr && b->params.count(r.var) != 0) t = autos[r.serial] = b->params.at(r.var);     // the specialization's own
         t = paramHeld(r, t);
         if (held && t != y.type) {
             apartAt_ = "read step " + std::to_string(k) + " " + (t != nullptr ? t->describe() : std::string("untyped")) + ", replay " + std::to_string(j - 1) + " " +
@@ -8882,6 +8905,8 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
         if (p_.dependentType(t) && autoFrameType(r, s) != nullptr) t = autoFrameType(r, s);     // m8r5k47: layFrame's
         RangeMade m;
         if (r.node != 0 && rangeEnds(syntax::NodeId(r.node), s, &m).empty()) t = m.iter;     // a dependent range's end, as layFrame's
+        const std::map<std::string, Bound>::const_iterator b = bound_.find(sp.symbol);
+        if (r.param && b != bound_.end() && b->second.params.count(r.var) != 0) t = b->second.params.at(r.var);     // layFrame's
         t = paramHeld(r, t);
         const Type *stored = t->isReference() ? p_.types_.pointerTo(t->referent()) : t;
         // A member's `this` is declared after its parameters and is its first (definition's paramSlots).

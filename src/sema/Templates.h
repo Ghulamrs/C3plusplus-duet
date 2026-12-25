@@ -487,6 +487,8 @@ public:
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *arrowsHeld_ = nullptr;     // the function door's Bound::arrows
     std::map<std::uint32_t, std::pair<long long, const Type *> > *enumeratorsHeld_ = nullptr;     // and its Bound::enumerators
     std::map<std::uint32_t, Named> *namesHeld_ = nullptr;     // and its Bound::names
+    std::map<std::uint32_t, const Type *> *paramsHeld_ = nullptr;     // and its Bound::params
+    std::map<int, const Type *> *paramSerialsHeld_ = nullptr;
     bool baseMemberNamed(const Type *made, const Type *in, const std::string &name, syntax::NodeId id);
     std::vector<std::uint32_t> *casesHeld_ = nullptr;     // R6: a function body's `case` over a parameter, folded once valueShape ran
     std::map<std::uint32_t, const Type *> *plainsHeld_ = nullptr;     // and its Bound::plains
@@ -710,6 +712,8 @@ public:
                    std::map<std::uint32_t, std::pair<long long, const Type *> > enumerators;     // `T::e`: an enumerator of the bound class
                      std::map<std::uint32_t, Named> names;     // `T::s`, `B<T>::m`: a name the read left to the binding
                      std::set<std::uint32_t> steps;     // a call's argument converted to a base's pointer or reference at a nonzero offset
+                   std::map<std::uint32_t, const Type *> params;     // a parameter's `var` the binding does not carry: the made function's own
+                   std::map<int, const Type *> paramSerials;     // and by the parameter's serial, for its names
                    std::set<std::uint32_t> inPlace;     // m8r5k46: `return f(...);` the read recorded no form for - buildReturned's form 2
                    std::set<std::uint32_t> named;     // namedReturn's local, by its `var`, and each `return` of it - buildReturned's form 1
                    std::map<std::uint32_t, std::size_t> addresses;     // `&C<T>::f`: the static member function named, by the name and its `&`
