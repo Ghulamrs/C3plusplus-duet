@@ -225,6 +225,7 @@ public:
     // What Sema emits after the parse - a class's type_info - goes into `program`: parse()'s own local is gone by then.
     void emitInto(Program &program);
     std::string typeInfoSymbol(TypeId t) const;   // the type_info a catch of t names, Sema's; empty where none can be made
+    bool handlerMade(syntax::NodeId handler, HandlerMade &out) const;
     std::string unnamedCaught(syntax::NodeId handler) const;   // what an Itanium `catch (T)` with no name named; empty otherwise
     bool memberZeroed(const std::string &ctor, const std::string &member) const;   // `: m()` zeroes before its constructor
     int dynamicCast(syntax::NodeId cast, std::string &src, std::string &dst) const;   // 1 a runtime walk, 2 an upcast, 3 to void *, 0 none

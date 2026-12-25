@@ -219,6 +219,9 @@ struct EnumConst {
         : name(std::move(name)), value(value), type(type) {}
 };
 
+// `catch (T x)` under a binding: its type_info or descriptor, and the copy constructor of a class caught by value.
+struct HandlerMade { std::string info; bool byRef, isConst; std::string copy; const Type *copyType; };
+
 // A vptr a constructor or destructor stores (M3b.2): `symbol` + `addend` into the word `at` bytes from `this`,
 // the symbol empty where the value comes from a VTT or the word sits below a virtual base.
 struct VptrStore {

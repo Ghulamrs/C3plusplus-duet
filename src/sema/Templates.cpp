@@ -956,7 +956,8 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     copiesHeld_ = &made.copies;
     struct StepsBack { std::set<std::uint32_t> *&at, *was; ~StepsBack() { at = was; } } stepsBack = { stepsHeld_, stepsHeld_ };
     struct SlotsBack { std::map<std::uint32_t, int> *&at, *was; ~SlotsBack() { at = was; } } slotsBack = { slotsHeld_, slotsHeld_ };
-    stepsHeld_ = &made.steps, slotsHeld_ = &made.slots;
+    struct HandlersBack { std::map<std::uint32_t, HandlerMade> *&at, *was; ~HandlersBack() { at = was; } } handlersBack = { handlersHeld_, handlersHeld_ };
+    stepsHeld_ = &made.steps, slotsHeld_ = &made.slots, handlersHeld_ = &made.handlers;
     bool trailing = false;
     const std::size_t bodyAt = bodyBrace(sp.start, &trailing);     // where the replay's nrvoNamed reads from
     std::vector<std::uint32_t> returnedOperators;
@@ -3770,15 +3771,45 @@ std::string Templates::thrownInfo(syntax::NodeId id) {
 }
 
 // The same for a value of `t`; Itanium's type_info, which a type of the program's own is emitted by asking.
-std::string Templates::thrownInfo(const Type *t, std::size_t pos) {
+std::string Templates::thrownInfo(const Type *t, std::size_t pos, bool thrown) {
     MicrosoftThrow names;
     std::string why;
     if (!p_.target_.microsoftNames()) return p_.classes_.typeInfoSymbolFor(t, pos, &why).empty() ? "its type has no type_info: " + why : std::string();
     if (!microsoftThrowNames(t->unqualified(), t->unqualified()->size(p_.target_), &names, &why)) return "its type has no ThrowInfo: " + why;
     Program *const was = p_.current_;
     if (p_.unit_ != nullptr) p_.current_ = p_.unit_;
-    p_.finishMicrosoftThrow(names, true);
+    p_.finishMicrosoftThrow(names, thrown);
     p_.current_ = was;
+    return std::string();
+}
+
+// A handler's type under the binding, [except.handle]: its type_info or descriptor made, and for a class caught by value
+// its copy constructor and destructor; what leaves it to the replay, or nothing.
+std::string Templates::caughtUnder(syntax::NodeId id, const Substituted &s) {
+    const std::unordered_map<std::uint32_t, const Type *>::const_iterator w = p_.caughtTypes_.find(id.v);
+    if (w == p_.caughtTypes_.end()) return p_.syntaxTree_.text(id) == "..." ? std::string() : "its type not the read's record";
+    const Type *t = need(s, w->second).type;
+    if (t == nullptr || p_.dependentType(t)) return "its type over the parameters";
+    const Type *c = (t->isReference() ? t->referent() : t)->unqualified();
+    if (t->isRValueReference() || c->isArray() || c->isFunction() || (t->isReference() && c->isPointer()) || (c->isStructOrUnion() && !c->isComplete()))
+        return "of a type the replay refuses";
+    const std::size_t pos = p_.syntaxTree_.node(id).loc;
+    std::string why = thrownInfo(c, pos, false);
+    if (!why.empty()) return why;
+    HandlerMade h = { std::string(), t->isReference(), false, std::string(), nullptr };
+    MicrosoftThrow names;
+    if (!p_.target_.microsoftNames()) h.info = p_.classes_.typeInfoSymbolFor(c, pos, &why);
+    else if (microsoftThrowNames(c, c->size(p_.target_), &names, &why)) microsoftThrowFinish(&names), h.info = names.descriptor, h.isConst = names.isConst;
+    if (!h.byRef && c->isStructOrUnion() && p_.syntaxTree_.node(id).count == 2) {
+        const Signature *copy = p_.target_.microsoftNames() ? nullptr : p_.classes_.copyConstructorOf(c);     // the Microsoft runtime makes its own
+        if (copy != nullptr) {
+            h.copy = copy->symbol;
+            h.copyType = p_.types_.functionType(p_.types_.get(Kind::Void), std::vector<const Type *>{ p_.types_.pointerTo(c), copy->params[0] }, false);
+        }
+        for (const Signature *f : { copy, p_.destructorOf(c) })
+            if (f != nullptr) p_.noteUsed(static_cast<std::size_t>(f - &p_.lookup_.functions_[0]));
+    }
+    if (handlersHeld_ != nullptr) (*handlersHeld_)[id.v] = h;
     return std::string();
 }
 
@@ -5839,6 +5870,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     std::vector<std::uint32_t> switches;     // `switch (e)` over a dependent e
     std::vector<LateOperand> lateMembers;     // `static_cast<N *>(x)->value.v`: a scalar data member, its object typed once the walk ends
     std::vector<std::uint32_t> throws;     // `throw x` over the parameters
+    std::vector<std::uint32_t> caught;     // `catch (T x)`
     std::vector<std::uint32_t> lateUnaries;     // `*i++`: a unary operator over an operator's result, asked once that is chosen
     std::vector<LateOperand> lateOperands;     // `*(*q) + 1`: a scalar's operator, its operand typed once each operator* is chosen
     std::set<std::uint32_t> heldUsers;     // an assignment or a return whose operands the walk did not type, late once one is a class
@@ -6058,7 +6090,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                                     slots->second.result != 0 && slots->second.result == p_.declaredLocals_.at(id.v).offset;
             // R5 step 32: a class the read named itself (`std::string s;` under T = a class): its constructor and destructor are the read's.
             // R5-e: one over the parameters (`T x(a)`, `Vec<T> out;`) is built by the constructor the binding chooses (ownedLocal, below).
-            if (n.kind == Kind::Var && id.v == body.v) {     // a static data member's own `var`: builtStored's
+            if (n.kind == Kind::Var && (id.v == body.v || (up.count(id.v) != 0 && p_.syntaxTree_.node(up.at(id.v)).kind == Kind::Catch))) {     // a static data member's own `var` (builtStored) or a handler's object (caughtUnder)
             } else if (readElided) {
                 elided.push_back(id.v);
             } else if (by != nullptr && by->unqualified()->isStructOrUnion() && (overRead(v->second) || overRead(s, v->second))) {
@@ -6589,6 +6621,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             }
             case Kind::StringLit: continue;     // the read's array of char, which no binding changes
             case Kind::Typedef: continue;     // `typedef typename D::rep rep;`: its uses carry the read's type, the lowering lays nothing
+            case Kind::Try: continue;
+            case Kind::Catch: caught.push_back(id.v); continue;     // asked once the walk ends, after the throws of its `try`
             case Kind::Throw:     // `throw E(a)` of a class no binding changes: the read's copy into the exception object (Typer::memberBuilt)
                 if (n.count == 1 && (p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).marks & (syntax::TypeDependent | syntax::DependentName)) == 0) {
                     const std::size_t copy = thrownCopy(id);
@@ -6994,6 +7028,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         if (t == nullptr || p_.dependentType(t) || !t->isScalar()) return "a 'throw' in the body; its operand over the parameters no scalar";
         const std::string info = thrownInfo(t->unqualified(), p_.syntaxTree_.node(id).loc);
         if (!info.empty()) return "a 'throw' in the body; " + info;
+    }
+    for (std::size_t q = caught.size(); q-- > 0; ) {
+        const std::string why = caughtUnder(syntax::NodeId(caught[q]), s);
+        if (!why.empty()) return "a 'catch' in the body; " + why;
     }
     for (const LateOperand &l : lateMembers)
         if (!scalarMember(l.op, s, *calls, *members, madeClass, reachedMembers.count(l.op.v) != 0)) return l.why;
@@ -14054,7 +14092,8 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     copiesHeld_ = &made->copies;
     struct StepsBack { std::set<std::uint32_t> *&at, *was; ~StepsBack() { at = was; } } stepsBack = { stepsHeld_, stepsHeld_ };
     struct SlotsBack { std::map<std::uint32_t, int> *&at, *was; ~SlotsBack() { at = was; } } slotsBack = { slotsHeld_, slotsHeld_ };
-    stepsHeld_ = &made->steps, slotsHeld_ = &made->slots;
+    struct HandlersBack { std::map<std::uint32_t, HandlerMade> *&at, *was; ~HandlersBack() { at = was; } } handlersBack = { handlersHeld_, handlersHeld_ };
+    stepsHeld_ = &made->steps, slotsHeld_ = &made->slots, handlersHeld_ = &made->handlers;
     std::vector<std::uint32_t> casts, *const outerCasts = castsHeld_;
     castsHeld_ = &casts;
     std::vector<Passed> passes, *const outerPassed = passedHeld_;

@@ -823,12 +823,27 @@ bool Typer::memberZeroed(const std::string &ctor, const std::string &member) con
     return i != p_.memberBuilt_.end() && i->second.zeroed;
 }
 
+// A handler of a made body, its type the binding's.
+bool Typer::handlerMade(syntax::NodeId handler, HandlerMade &out) const {
+    const std::string &under = binding_.empty() ? lowered_ : binding_;
+    const std::map<std::string, Templates::Bound>::const_iterator b = under.empty() ? p_.tmpl_.bound_.end() : p_.tmpl_.bound_.find(under);
+    if (b == p_.tmpl_.bound_.end()) return false;
+    const std::map<std::uint32_t, HandlerMade>::const_iterator h = b->second.handlers.find(handler.v);
+    if (h == b->second.handlers.end()) return false;
+    out = h->second;
+    return true;
+}
+
 std::string Typer::unnamedCaught(syntax::NodeId handler) const {
+    HandlerMade h;
+    if (handlerMade(handler, h)) return h.info;
     const auto c = p_.unnamedCaught_.find(handler.v);
     return c == p_.unnamedCaught_.end() ? std::string() : c->second;
 }
 
 bool Typer::microsoftUnnamedCaught(syntax::NodeId handler, std::string &descriptor, bool &byRef, bool &isConst) const {
+    HandlerMade h;
+    if (handlerMade(handler, h)) return descriptor = h.info, byRef = h.byRef, isConst = h.isConst, true;
     const auto c = p_.msUnnamedCaught_.find(handler.v);
     if (c == p_.msUnnamedCaught_.end()) return false;
     descriptor = c->second.descriptor;
@@ -1035,6 +1050,8 @@ bool Typer::newFacts(syntax::NodeId id, TypedId typed, NewFacts &out) const {
 }
 
 bool Typer::caughtCopy(syntax::NodeId handler, std::string &symbol, TypeId &signature) const {
+    HandlerMade h;
+    if (handlerMade(handler, h)) return symbol = h.copy, signature = TypeTable::id(h.copyType), !h.copy.empty();
     const std::map<std::uint32_t, Parser::MemberBuilt>::const_iterator i = p_.caughtCopy_.find(handler.v);
     if (i == p_.caughtCopy_.end() || i->second.symbol.empty() || i->second.signature == nullptr) return false;
     symbol = i->second.symbol;

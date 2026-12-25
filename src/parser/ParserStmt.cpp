@@ -1750,7 +1750,7 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
         std::string caughtName;
         const Type *caught = nullptr;      // what the type_info names
         const Type *declaredType = nullptr; // what the handler's own name is
-        bool byRef = false;
+        bool byRef = false, waits = false;
         if (consume("...")) {
             sawCatchAll = true;
         } else {
@@ -1781,7 +1781,8 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
             // The Itanium type_info is emitted by asking for it, so the Microsoft
             // ABI - which names a type descriptor instead - must not ask.
             std::string why;
-            if (!microsoft) {
+            waits = dependentType(caught);     // a read's `catch (T)`: its type_info, copy and destructor the binding's
+            if (!microsoft && !waits) {
                 h.type = classes_.typeInfoSymbolFor(caught, cpos, &why);
                 if (h.type.empty())
                     src_.fail(cpos, "'catch' cannot name this type: " + why);
@@ -1803,17 +1804,19 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
             MsHandler mh;
             mh.pos = cpos;
             if (caught != nullptr) {
-                MicrosoftThrow names;
-                std::string why;
-                if (!microsoftThrowNames(caught, caught->size(target_),
-                                         &names, &why))
-                    src_.fail(cpos, "'catch' cannot name this type: " + why);
-                // A type only ever caught still needs its descriptor emitted.
-                finishMicrosoftThrow(names, false);
-                mh.descriptor = names.descriptor;
-                mh.objectSize = caught->size(target_);
                 mh.byReference = byRef;
-                mh.constPointer = names.isConst;
+                if (!waits) {
+                    MicrosoftThrow names;
+                    std::string why;
+                    if (!microsoftThrowNames(caught, caught->size(target_),
+                                             &names, &why))
+                        src_.fail(cpos, "'catch' cannot name this type: " + why);
+                    // A type only ever caught still needs its descriptor emitted.
+                    finishMicrosoftThrow(names, false);
+                    mh.descriptor = names.descriptor;
+                    mh.objectSize = caught->size(target_);
+                    mh.constPointer = names.isConst;
+                }
                 if (!caughtName.empty()) {
                     mh.objectSlot = declare(caughtName, declaredType, cpos);
                     noteDeclaredVar(caughtName, declaredType, cpos);
@@ -1867,7 +1870,7 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
             inMsHandler_ = wasInHandler;
             inHandlerBody_ = wasBody;
             leaveScope();
-            noteMsCatch(caught != nullptr, caughtName.empty(), mh, cpos, handlerMark);
+            noteMsCatch(declaredType, caughtName.empty(), mh, cpos, handlerMark);
             continue;
         }
 
@@ -2089,6 +2092,7 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
         leaveScope();
         const syntax::NodeId catchNode = noteParts(syntax::Kind::Catch, caught == nullptr ? "..." : "", cpos, handlerMark, cpos);
         if (caught != nullptr && caughtName.empty()) unnamedCaught_[catchNode.v] = h.type;
+        if (patternBody_ && caught != nullptr) caughtTypes_[catchNode.v] = declaredType;
         if (caughtCopy != nullptr)
             caughtCopy_[catchNode.v] = MemberBuilt{ caughtCopy->symbol, types_.functionType(types_.get(Kind::Void),
                 std::vector<const Type *>{ types_.pointerTo(caught->unqualified()), caughtCopy->params[0] }, false), false, false };

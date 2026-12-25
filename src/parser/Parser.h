@@ -831,11 +831,13 @@ private:
     bool builtTry_ = false;     // tryStatement returned the `try` itself, not a block of it and its exits
     std::unordered_map<std::uint32_t, std::string> unnamedCaught_;   // `catch (T)` with no name: T's type_info, by `catch` node
     std::map<std::uint32_t, MemberBuilt> caughtCopy_;    // a class caught by value: the copy constructor that copied it, by `catch` node
+    std::unordered_map<std::uint32_t, const Type *> caughtTypes_;   // a read's `catch (T x)`: the type written, by `catch` node
     struct MsUnnamed { std::string descriptor; bool byRef, isConst; };
     std::unordered_map<std::uint32_t, MsUnnamed> msUnnamedCaught_;   // the same on Microsoft: T's descriptor, by `catch` node
-    void noteMsCatch(bool typed, bool unnamed, const MsHandler &mh, std::size_t pos, std::size_t mark) {
-        const syntax::NodeId id = noteParts(syntax::Kind::Catch, typed ? "" : "...", pos, mark, pos);
-        if (typed && unnamed) msUnnamedCaught_[id.v] = MsUnnamed{ mh.descriptor, mh.byReference, mh.constPointer };
+    void noteMsCatch(const Type *typed, bool unnamed, const MsHandler &mh, std::size_t pos, std::size_t mark) {
+        const syntax::NodeId id = noteParts(syntax::Kind::Catch, typed != nullptr ? "" : "...", pos, mark, pos);
+        if (patternBody_ && typed != nullptr) caughtTypes_[id.v] = typed;
+        if (typed != nullptr && unnamed) msUnnamedCaught_[id.v] = MsUnnamed{ mh.descriptor, mh.byReference, mh.constPointer };
     }
     int initFormAhead() const {
         const bool eq = peek().is("=");
