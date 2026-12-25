@@ -230,10 +230,10 @@ template-subst-temporary-call-class-reference x86_64-windows 35 member: substitu
 template-subst-temporary-call-class-reference x86_64-windows 7 class: made from the read with no replay
 template-subst-this-call-returns-reference x86_64-linux 1 substituted with no replay
 template-subst-this-call-returns-reference x86_64-linux 17 class: made from the read with no replay
-template-subst-this-call-returns-reference x86_64-linux 57 member: substituted with no replay
+template-subst-this-call-returns-reference x86_64-linux 64 member: substituted with no replay
 template-subst-this-call-returns-reference x86_64-windows 1 substituted with no replay
 template-subst-this-call-returns-reference x86_64-windows 17 class: made from the read with no replay
-template-subst-this-call-returns-reference x86_64-windows 57 member: substituted with no replay
+template-subst-this-call-returns-reference x86_64-windows 64 member: substituted with no replay
 template-subst-throw-fixed-class x86_64-linux 26 class: made from the read with no replay
 template-subst-throw-fixed-class x86_64-linux 54 member: substituted with no replay
 template-subst-throw-fixed-class x86_64-windows 26 class: made from the read with no replay
@@ -1346,3 +1346,17 @@ template-subst-returned-lvalue tms6747 6 substituted with no replay
 member-template-returns-class x86_64-linux 5 member template: substituted with no replay
 member-template-returns-class x86_64-windows 5 member template: substituted with no replay
 member-template-returns-class tms6747 5 member template: substituted with no replay
+template-subst-own-reference-call x86_64-linux 17 member: substituted with no replay
+template-subst-own-reference-call x86_64-linux 2 substituted with no replay
+template-subst-own-reference-call x86_64-windows 17 member: substituted with no replay
+template-subst-own-reference-call x86_64-windows 2 substituted with no replay
+template-subst-own-reference-call tms6747 17 member: substituted with no replay
+template-subst-own-reference-call tms6747 2 substituted with no replay
+template-subst-staticthrough x86_64-linux 6 member: substituted with no replay
+template-subst-staticthrough x86_64-linux 1 substituted with no replay
+template-subst-staticthrough x86_64-windows 6 member: substituted with no replay
+template-subst-staticthrough x86_64-windows 1 substituted with no replay
+template-subst-staticthrough tms6747 6 member: substituted with no replay
+template-subst-staticthrough tms6747 1 substituted with no replay
+template-subst-this-call-returns-reference tms6747 64 member: substituted with no replay
+template-subst-this-call-returns-reference tms6747 1 substituted with no replay

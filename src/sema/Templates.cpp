@@ -5198,11 +5198,11 @@ std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted
     // R5-f: a class returned is the call's temporary, the lowering's as any call's (classResult; destroyedResult at the full end).
     const Type *rt = ft->returns();
     // An lvalue reference returned is its referent's lvalue ([expr.call]/11): a scalar's, or a class's returned as the body's own
-    // reference, destroyed by name or discarded; any other use of a class's lvalue replays.
+    // reference, discarded, assigned, copied by a return or a member of it named; any other use of a class's lvalue replays.
     const syntax::Kind uk = use.valid() ? st.node(use).kind : syntax::Kind::Null;
     const bool kept = rt->isReference() && !rt->isRValueReference() &&
                       (rt->referent()->isScalar() || uk == syntax::Kind::ExprStmt || (uk == syntax::Kind::Return && bodyReturns_ == rt) ||
-                       (uk == syntax::Kind::Member && st.text(use).compare(0, 2, ".~") == 0));
+                       uk == syntax::Kind::Member || uk == syntax::Kind::Assign || uk == syntax::Kind::Return);     // asked once chosen
     if (rt->isReference() && !kept) return "a member call through `this` of a function returning a reference";
     if (!kept && !(rt->isVoid() || rt->isScalar()) && (!rt->isStructOrUnion() || !rt->isComplete() || rt->unqualified()->kind() == Kind::Union))
         return "a member call through `this` of a function returning a class the binding does not complete, or a union";
