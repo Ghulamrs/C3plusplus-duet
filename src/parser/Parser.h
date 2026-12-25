@@ -270,8 +270,9 @@ private:
     int patternStrings_ = 0;
     int &stringLabel() { return unit_ != nullptr && current_ != unit_ ? patternStrings_ : strings_; }
     std::map<std::string, StringLit> patternLiterals_;     // a pattern's strings, which no program holds, by their labels
+    std::map<std::string, StringLit> askedStrings_;        // one only a call's ranking typed, in no program till the made body is lowered
     std::map<std::string, std::string> madeLabels_;        // and the unit's label each made body gives one, by "body|label"
-    const std::string &madeString(const std::string &label, const std::string &body);
+    const std::string &madeString(const std::string &label, const std::string &body, bool asked = false);
     struct ReplayUses {
         Parser *p; bool was; Program *into;
         explicit ReplayUses(Parser *parser) : p(parser), was(parser->patternUses_), into(parser->current_) {

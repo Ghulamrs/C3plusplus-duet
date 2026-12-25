@@ -329,6 +329,7 @@ private:
     const Type *literal(syntax::NodeId id);
     const Type *named(syntax::NodeId id, syntax::NodeId *decl);
     // Slice 2b: while a read body is typed, each template parameter's type is its argument's; else nothing is bound.
+    bool asking_ = false;
     std::string binding_;                                   // the symbol whose Templates::Bound is in force, empty for none
     std::string lowered_;     // the binding of the read typeBody last returned, which the lowering asks after binding_ is cleared
     TypeId bound(TypeId t) const;

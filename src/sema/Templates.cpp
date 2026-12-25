@@ -1458,7 +1458,7 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
             continue;
         }
         if (q == p_.lookup_.functions_.size() || !f.owner.empty()) return "a dependent-name call the definition's lookup found a member (or no recorded function) for";
-        const char *why = f.variadic || f.deleted || p_.overload_.leastArguments(f) != f.params.size() ? "a dependent-name call of a function with a default, variadic arguments or deleted" : !(f.returns->isVoid() || f.returns->isScalar()) ? "a dependent-name call of a function returning a class or a reference" : nullptr;
+        const char *why = f.deleted || p_.overload_.leastArguments(f) != f.params.size() ? "a dependent-name call of a function with a default or deleted" : !(f.returns->isVoid() || f.returns->isScalar()) ? "a dependent-name call of a function returning a class or a reference" : nullptr;
         for (std::size_t k = 0; why == nullptr && k < f.params.size(); k++)     // R6: a reference, bound below as it is
             why = f.params[k]->isScalar() || f.params[k]->isReference() ? nullptr : "a dependent-name call of a function over a class or a reference";
         if (why != nullptr) return why;
@@ -1501,9 +1501,10 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
     }
     for (std::size_t k = 0; k < set.size(); k++) {
         const Signature &f = p_.lookup_.functions_[set[k]];
-        if (f.params.size() != given.size()) continue;
+        if (f.variadic ? f.params.size() > given.size() : f.params.size() != given.size()) continue;
         std::vector<Rank> rank;
         for (std::size_t q = 0; q < given.size() && (rank.empty() || rank.back() != Rank::None); q++) {
+            if (q >= f.params.size()) { rank.push_back(Rank::Ellipsis); continue; }     // `printf("%d", v)`
             RankedArgument a;
             a.type = (argTypes[q]->isReference() ? argTypes[q]->referent() : given[q])->id();     // an lvalue ranked with its cv ([over.ics.ref])
             a.lvalue = argTypes[q]->isReference();
@@ -1515,6 +1516,8 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
     if (best < 0) return "a dependent-name call with no best candidate, which the replay refuses";
     *chosen = viable[static_cast<std::size_t>(best)];
     const Signature &f = p_.lookup_.functions_[*chosen];
+    for (std::size_t q = f.params.size(); q < given.size(); q++)
+        if (!given[q]->isScalar() && !given[q]->isArray()) return "a dependent-name call passing a class through `...`";
     for (std::size_t q = 0; q < given.size() && q < f.params.size(); q++) {     // a reference binds the argument's own lvalue, no temporary
         if (f.params[q]->isScalar() && given[q]->isStructOrUnion()) {     // a class, a closure say, by its conversion function
             const std::string why = classCast(argTypes[q]->isReference() ? argTypes[q]->referent() : argTypes[q], f.params[q], st.child(call, static_cast<std::uint32_t>(q + 1)));

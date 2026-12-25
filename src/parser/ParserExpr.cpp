@@ -3927,11 +3927,23 @@ const Type *Parser::literalType(syntax::NodeId id) const {
 
 // A pattern's string a made body types (M8.2): a label of the unit's for that body, as its replay's read would give it, the bytes
 // put in the program under it once.
-const std::string &Parser::madeString(const std::string &label, const std::string &body) {
-    const std::map<std::string, std::string>::const_iterator m = madeLabels_.find(body + "|" + label);
-    if (m != madeLabels_.end()) return m->second;
-    StringLit lit = patternLiterals_.at(label);
-    lit.label = ".L.str." + std::to_string(strings_++);
-    if (current_ != nullptr) current_->module.data.strings.push_back(lit);
-    return madeLabels_[body + "|" + label] = lit.label;
+const std::string &Parser::madeString(const std::string &label, const std::string &body, bool asked) {
+    const std::string key = body + "|" + label;
+    std::map<std::string, std::string>::iterator m = madeLabels_.find(key);
+    const bool first = m == madeLabels_.end();
+    if (first) {
+        StringLit lit = patternLiterals_.at(label);
+        lit.label = ".L.str." + std::to_string(strings_++);
+        m = madeLabels_.insert(std::make_pair(key, lit.label)).first;
+        askedStrings_[key] = lit;
+    }
+    const std::map<std::string, StringLit>::iterator waits = asked ? askedStrings_.end() : askedStrings_.find(key);
+    if (waits != askedStrings_.end() && current_ != nullptr) {     // in its label's place among the program's
+        std::vector<StringLit> &all = current_->module.data.strings;
+        std::size_t at = all.size();
+        while (at > 0 && std::stoi(all[at - 1].label.substr(7)) > std::stoi(waits->second.label.substr(7))) at--;
+        all.insert(all.begin() + static_cast<std::ptrdiff_t>(at), waits->second);
+        askedStrings_.erase(waits);
+    }
+    return m->second;
 }

@@ -1445,3 +1445,15 @@ template-subst-virtual-both tms6747 4 substituted with no replay
 template-subst-destroyed-base x86_64-linux 22 member: substituted with no replay
 template-subst-destroyed-base x86_64-windows 22 member: substituted with no replay
 template-subst-destroyed-base tms6747 22 member: substituted with no replay
+template-subst-dependent-printf x86_64-linux 15 member: substituted with no replay
+template-subst-dependent-printf x86_64-linux 5 substituted with no replay
+template-subst-dependent-printf x86_64-windows 15 member: substituted with no replay
+template-subst-dependent-printf x86_64-windows 5 substituted with no replay
+template-subst-dependent-printf tms6747 15 member: substituted with no replay
+template-subst-dependent-printf tms6747 5 substituted with no replay
+template-printf-in-based-ctor x86_64-linux 2 member: substituted with no replay
+template-printf-in-based-ctor x86_64-linux 1 substituted with no replay
+template-printf-in-based-ctor x86_64-windows 2 member: substituted with no replay
+template-printf-in-based-ctor x86_64-windows 1 substituted with no replay
+template-printf-in-based-ctor tms6747 2 member: substituted with no replay
+template-printf-in-based-ctor tms6747 1 substituted with no replay

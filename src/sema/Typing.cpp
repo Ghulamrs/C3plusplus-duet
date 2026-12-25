@@ -317,7 +317,7 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         const std::string &body = binding_.empty() ? lowered_ : binding_;
         const bool made = str != p_.stringLiterals_.end() && p_.patternLiterals_.count(str->second.first) != 0;     // a pattern's, in a made body
         if (made) p_.tmpl_.stringsLaid(body);
-        tree_.setLiteral(t, token, str == p_.stringLiterals_.end() ? std::string() : made ? p_.madeString(str->second.first, body) : str->second.first);
+        tree_.setLiteral(t, token, str == p_.stringLiterals_.end() ? std::string() : made ? p_.madeString(str->second.first, body, asking_) : str->second.first);
         // An integer or character literal's value is a fact of the token; a floating one is its token's dvalue.
         if (token.kind == TokenKind::Num && !token.isFloat && tree_.node(t).type != nullptr)
             tree_.setFolded(t, token.value, TypeTable::id(tree_.node(t).type));
@@ -1399,7 +1399,10 @@ TypedId Typer::typeBody(syntax::NodeId fn, const std::string &symbol) {
 }
 
 TypeId Typer::typeUnder(syntax::NodeId e, const std::string &binding) {
-    return TypeTable::id(tree_.node(typedUnder(e, binding)).type);
+    struct Asked { bool &on; ~Asked() { on = false; } } asked = { asking_ };
+    asking_ = true;     // the type alone: a body refused after it leaves no string (Parser::madeString)
+    const TypedId t = typedUnder(e, binding);
+    return TypeTable::id(tree_.node(t).type);
 }
 
 TypedId Typer::typedUnder(syntax::NodeId e, const std::string &binding) {
