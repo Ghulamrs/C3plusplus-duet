@@ -3204,7 +3204,10 @@ std::string Templates::boundAssign(syntax::NodeId id, const Substituted &s, bool
     const bool dependentCall = from == nullptr && to != nullptr && byCall != nullptr && st.node(v).kind == syntax::Kind::Call && st.node(v).count != 0 &&
                                st.node(st.child(v, 0)).kind == syntax::Kind::Name &&
                                ((st.node(st.child(v, 0)).marks & syntax::DependentName) != 0 || functorCallee(st.child(v, 0), s));     // `effects[k] = effectsOf(e.ins)`
-    if (dependentCall && st.text(id) == "=" && !to->isConst() && to->unqualified()->isComplete()) {     // `c = controlOf(e.ins)`: once it is chosen
+    // `from = ++mid`: the lvalue its class's own prefix operator returns, asked once the walk has chosen that operator
+    const bool stepped = from == nullptr && to != nullptr && byCall != nullptr && st.node(v).kind == syntax::Kind::Unary && st.node(v).count == 1 &&
+                         (st.text(v) == "++" || st.text(v) == "--") && boundObjectType(st.child(v, 0), s, classBound, &unnamed) != nullptr;
+    if ((dependentCall || stepped) && st.text(id) == "=" && !to->isConst() && to->unqualified()->isComplete()) {     // `c = controlOf(e.ins)`: once it is chosen
         byCall->push_back(id.v);
         return std::string();
     }
@@ -6632,9 +6635,12 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const Type *to = boundObjectType(p_.syntaxTree_.child(a, 0), s, classBound, &unnamed);
         if (to == nullptr) to = fixedLvalueClass(p_.syntaxTree_.child(a, 0));
         const Type *r = c != calls->end() ? p_.lookup_.functions_[c->second].returns : nullptr;
+        const bool lvalue = r != nullptr && r->isReference() && !r->isRValueReference() && p_.syntaxTree_.node(v).kind == Kind::Unary;     // `from = ++mid`
+        if (lvalue) r = r->referent();
+        else if (p_.syntaxTree_.node(v).kind == Kind::Unary) r = nullptr;     // its prvalue: a temporary the replay lays a slot for
         if (r == nullptr || r->isReference() || to == nullptr || r->unqualified() != to->unqualified())
             return "an operator, an assignment or a return over a class's object; an assignment of a call the walk chose no function of its class for";
-        const std::string why = assignOperator(to->unqualified(), !r->isConst(), v, assigns);     // [over.ics.rank]: `const C` binds no `C &&`
+        const std::string why = assignOperator(to->unqualified(), !lvalue && !r->isConst(), v, assigns);     // [over.ics.rank]: `const C` binds no `C &&`
         if (!why.empty()) return "an operator, an assignment or a return over a class's object; " + why;
     }
     for (std::size_t q = 0; q < passed.size(); q++) {     // bound by an lvalue reference to its own class: reached, not copied
