@@ -615,6 +615,8 @@ public:
                            std::map<std::uint32_t, std::size_t> *calls, Needing *needing,
                            std::map<std::uint32_t, const Type *> *members = nullptr);     // each requestCall, in the doors' order
     const std::vector<TemplateDecl> *ownMemberTemplates(syntax::NodeId call) const;
+    bool templatesBeside(syntax::NodeId call, const Substituted &s) const;
+    void makeTemplatesBeside(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls);
     std::string ownMemberTemplateCall(const std::vector<TemplateDecl> &set, syntax::NodeId call, const Substituted &s,
                                       const std::map<std::uint32_t, std::size_t> &calls, std::size_t *chosen, const Type **full);
     // `calls` the body's records so far, null before any is asked: an argument that is a call then waits for its request.
