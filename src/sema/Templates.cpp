@@ -435,6 +435,14 @@ Templates::Substitution Templates::substituteIn(const Substituted &s, const Type
         if (m == nullptr) r.at = t;
         return r;
     }
+    if ((t->isMemberFunctionPointer() || t->isMemberPointer()) && t->enclosing() != nullptr) {
+        r = substituteIn(s, t->enclosing(), below, maker, pos);
+        const Type *const cls = r.type;
+        if (r.carried()) r = substituteIn(s, t->pointee(), below, maker, pos);
+        if (r.carried() && cls->isStructOrUnion())
+            r.type = t->isMemberPointer() ? p_.types_.memberPointerTo(cls, r.type) : p_.types_.memberFunctionPointerTo(cls, r.type, p_.target_);
+        return r;
+    }
     if (bound >= 0) r.why = "an array bound over a non-type parameter the binding gives no value";
     else if (t->kind() == Kind::TemplateParam) r.why = "a template parameter the binding does not carry";
     else if (!t->isFunction() && (p_.dependentType(t) || readIds_.count(t) != 0 || t->kind() == Kind::PackExpansion))
@@ -444,7 +452,7 @@ Templates::Substitution Templates::substituteIn(const Substituted &s, const Type
     r = substituteIn(s, t->returns(), below, maker, pos);
     const Substitutions params = substituteList(s, t->params(), maker, pos, below);
     if (r.carried()) r.why = params.why, r.at = params.at;
-    r.type = p_.types_.functionType(r.type, params.types, t->isVariadicFn());
+    r.type = p_.types_.functionType(r.type, params.types, t->isVariadicFn(), t->refQualifier(), t->isConstThisFn());
     return r;
 }
 
@@ -5159,6 +5167,8 @@ const Type *Templates::pointerCallee(syntax::NodeId call, const Substituted &s) 
         }
         t = t != nullptr && t->unqualified()->isPointer() ? t->unqualified()->pointee() : nullptr;
         f = t == nullptr ? nullptr : t->unqualified()->isPointer() ? t->unqualified()->pointee() : t;
+    } else if (const Type *t = memberPointerHeld(callee)) {
+        f = substitute(s, t->pointee()).type;
     }
     if (f == nullptr || !f->isFunction() || f->isVariadicFn() || p_.dependentType(f) || f->params().size() + 1 != st.node(call).count)
         return nullptr;
@@ -5166,7 +5176,29 @@ const Type *Templates::pointerCallee(syntax::NodeId call, const Substituted &s) 
         const Type *by = f->params()[q];     // a class by value: copied as bytes, or by its own constructor (pointerCallsBind)
         if (!by->isScalar() && !by->isReference() && !by->isStructOrUnion()) return nullptr;
     }
-    return f->returns()->isVoid() || f->returns()->isScalar() || f->returns()->isStructOrUnion() ? f : nullptr;
+    const bool referred = f->returns()->isReference() && st.node(callee).kind == syntax::Kind::Binary;
+    return referred || f->returns()->isVoid() || f->returns()->isScalar() || f->returns()->isStructOrUnion() ? f : nullptr;
+}
+
+// [expr.mptr.oper]: `o.*m` or `p->*m` as the read has it, m a pointer to a member function; m's type, else null.
+const Type *Templates::memberPointerHeld(syntax::NodeId id) const {
+    const syntax::Tree &st = p_.syntaxTree_;
+    while (st.node(id).kind == syntax::Kind::Paren && st.node(id).count == 1) id = st.child(id, 0);
+    if (st.node(id).kind != syntax::Kind::Binary || st.node(id).count != 2 || (st.text(id) != ".*" && st.text(id) != "->*")) return nullptr;
+    syntax::NodeId m = st.child(id, 1);
+    while (st.node(m).kind == syntax::Kind::Paren && st.node(m).count == 1) m = st.child(m, 0);
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(m.v);
+    const Type *t = r != p_.resolutions_.end() ? r->second.type : nullptr;
+    if (t != nullptr && t->isReference()) t = t->referent();
+    return t != nullptr && t->unqualified()->isMemberFunctionPointer() ? t->unqualified() : nullptr;
+}
+
+// The function type its call is recorded with, `this` first as the parser gives it ([expr.mptr.oper]/6).
+const Type *Templates::memberPointerCalled(const Type &f) const {
+    const Type *const none = p_.types_.get(Kind::Void);
+    std::vector<const Type *> params(1, p_.types_.pointerTo(f.isConstThisFn() ? p_.types_.withConst(none) : none));
+    params.insert(params.end(), f.params().begin(), f.params().end());
+    return p_.types_.functionType(f.returns(), params, f.isVariadicFn());
 }
 
 // R5-c step 21, [over.call.object]/1: `m(x)` for a data member or a local m whose type under the binding is a class - its own
@@ -9102,9 +9134,10 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
         if (r.kind == 'I') {     // a read's call of a dependent callee: completeCall's slot for each class copied by value, through a pointer or `*`
             const syntax::NodeId call(static_cast<std::uint32_t>(r.serial));
             const Type *f = b != nullptr ? pointerCallee(call, s) : nullptr;
-            if (f != nullptr && f->returns()->isStructOrUnion()) bound.push_back(f->returns());
+            const Type *const m = f != nullptr ? memberPointerHeld(p_.syntaxTree_.child(call, 0)) : nullptr;     // its read laid what it could
+            if (f != nullptr && f->returns()->isStructOrUnion() && (m == nullptr || p_.dependentType(m->pointee()->returns()))) bound.push_back(f->returns());
             for (std::size_t q = 0; f != nullptr && q < f->params().size(); q++) {
-                if (!f->params()[q]->isStructOrUnion()) continue;
+                if (!f->params()[q]->isStructOrUnion() || (m != nullptr && !p_.dependentType(m->pointee()->params()[q]))) continue;
                 bound.push_back(f->params()[q]);
                 if (p_.destructorOf(f->params()[q]) == nullptr) continue;     // one its copy constructor built: its guard flag, as 'G' lays a copy's
                 bound.push_back(p_.types_.intType());

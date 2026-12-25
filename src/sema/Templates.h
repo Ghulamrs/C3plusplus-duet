@@ -413,6 +413,8 @@ public:
     std::size_t fixedStaticCall(syntax::NodeId call) const;     // `C::f(a)`, C no binding changes: the read's function
     const Type *overReadObject(syntax::NodeId member, const Substituted &s);     // `a.m`'s, `a` of a class read over the parameters
     const Type *pointerCallee(syntax::NodeId call, const Substituted &s) const;     // `o.fp(x)`'s function type (R5, m8r5e16)
+    const Type *memberPointerHeld(syntax::NodeId id) const;
+    const Type *memberPointerCalled(const Type &f) const;
     // [expr.cond]/7: `c ? p : 0` - the pointer arm's type when the other is a literal 0 or a nullptr_t, else null (m8r5e18).
     static const Type *pointerBesideNull(const syntax::Tree &st, syntax::NodeId cond, const Type *x, const Type *y);
     static bool zeroLiteral(const syntax::Tree &st, syntax::NodeId id);     // an integer literal whose value is 0

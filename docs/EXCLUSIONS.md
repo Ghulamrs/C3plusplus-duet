@@ -166,14 +166,14 @@ is left:
   `tests/cases/nontype-pack-explicit-then-deduce-refused.cpp`
 - **a pack expanded inside a nested template-id of a partial specialization's
   arguments**, `K<B<R...> >` - the pattern would bind R to the whole of B's
-  list; `R...` as an argument of its own matches. `src/sema/Templates.cpp:11599`,
+  list; `R...` as an argument of its own matches. `src/sema/Templates.cpp:11632`,
   `tests/cases/nontype-pack-nested-partial-refused.cpp`
 - **a member template of a class made from a template whose declaration its read
   record cannot carry under the class's binding** - the class body is not read
   again; no case of the suite or the self-host reaches it (R3 3R-h).
-  `src/sema/Templates.cpp:13823`
+  `src/sema/Templates.cpp:13856`
 - **a nested class of a class template whose read kept no record of it** - the class body is not
-  read again; no case of the suite reaches it (R3 3R-g). `src/sema/Templates.cpp:13477`
+  read again; no case of the suite reaches it (R3 3R-g). `src/sema/Templates.cpp:13510`
 - **a non-type template parameter that is not an integer type** -
   `src/parser/ParserTemplate.cpp:1258`
 - **a non-type template parameter whose type is built from an earlier one**,
@@ -209,7 +209,7 @@ is left:
   `src/parser/ParserType.cpp:128`
 - **`sizeof` of a template parameter in a signature outside a template argument
   or a `decltype`** - an array bound, `void f(T, int (*)[sizeof(T)])`, whose
-  Itanium spelling was not measured. `src/parser/ParserExpr.cpp:3916`
+  Itanium spelling was not measured. `src/parser/ParserExpr.cpp:3917`
 
 ## Classes, members and friends
 
@@ -318,7 +318,7 @@ many, or has no object of its own:
   `src/parser/ParserExpr.cpp:1764`
 - **an overloaded function's name passed where a template deduces from it** - [temp.deduct.call]/6
   would try each function of the set; a parameter of a known type picks one ([over.over]), a
-  deduced one does not - `src/sema/Templates.cpp:10890`
+  deduced one does not - `src/sema/Templates.cpp:10923`
 - **an overloaded function's name as an argument on a call road that resolves without asking
   its parameter's type** - the roads through `resolveOverload` and a known callee pick one; this
   is the backstop for any other - `src/parser/ParserExpr.cpp:885`
@@ -528,7 +528,7 @@ judgement in a program. They are named here instead:
   Microsoft linkage name. Internal: reaching either means a type was built that
   the mangler was never taught, which is a bug in this compiler and not a
   statement about the language.
-- `src/sema/Templates.cpp:10838` - a template instantiating itself past
+- `src/sema/Templates.cpp:10871` - a template instantiating itself past
   the nesting limit. An implementation limit ([implimits] recommends 1024
   recursive instantiations, and this stops at 2048), not a construct refused.
 

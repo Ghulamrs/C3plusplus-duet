@@ -153,9 +153,12 @@ bool Typer::pointerCall(const Parser &p, const std::string &binding, syntax::Nod
 
 // `o.fp(x)` returning a class: the record completeCall gives a call through a pointer, its function type bound.
 Resolution Typer::pointerCallRecord(const Parser &p, const std::string &binding, syntax::NodeId id) {
-    if (!pointerCall(p, binding, id) || !p.tmpl_.pointerCallee(id, p.tmpl_.bound_.at(binding).s)->returns()->isStructOrUnion()) return Resolution();
-    Parser::Resolved r = Parser::resolvedAs(Parser::Resolved::Call, p.tmpl_.pointerCallee(id, p.tmpl_.bound_.at(binding).s), std::string());
-    r.indirect = true;
+    if (!pointerCall(p, binding, id)) return Resolution();
+    const Type &f = *p.tmpl_.pointerCallee(id, p.tmpl_.bound_.at(binding).s);
+    const bool member = p.tmpl_.memberPointerHeld(p.syntaxTree_.child(id, 0)) != nullptr;
+    if (!member && !f.returns()->isStructOrUnion()) return Resolution();
+    Parser::Resolved r = Parser::resolvedAs(Parser::Resolved::Call, member ? p.tmpl_.memberPointerCalled(f) : &f, std::string());
+    r.indirect = true, r.hasThis = member;
     return copied(r);
 }
 
@@ -738,7 +741,7 @@ std::string Typer::recordDiffers(const Parser &p, const TypedTree &tree, TypedId
     if (!chosen && n.resolved == 0 && pointerCall(p, binding, n.syntax)) pr = p.resolutions_.end();
     const Resolution through = chosen ? Resolution() : pointerCallRecord(p, binding, n.syntax);
     if (through.what != Resolution::None && (n.resolved == 0 || tree.resolution(t).what != through.what || tree.resolution(t).type != through.type ||
-                                             !tree.resolution(t).symbol.empty() || tree.resolution(t).hasThis || !tree.resolution(t).indirect))
+                                             !tree.resolution(t).symbol.empty() || tree.resolution(t).hasThis != through.hasThis || !tree.resolution(t).indirect))
         return "the record of the call through the pointer";
     if (through.what != Resolution::None) pr = p.resolutions_.end();
     if (chosen) {
