@@ -2386,6 +2386,8 @@ std::string Templates::scopedCall(syntax::NodeId call, const Substituted &s, con
     cls = cls == nullptr ? nullptr : (cls->isReference() ? cls->referent() : cls)->unqualified();
     if (cls == nullptr || !cls->isStructOrUnion() || p_.dependentType(cls) || !cls->isComplete())
         return "a static call through a scope the binding makes no complete class of";
+    if (p_.memberTemplateOwner(cls, w.second) != nullptr)     // the set holds the specializations made so far, not the one this call deduces
+        return "a call through a scope the binding makes of a member template, which the replay deduces";
     const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(cls->tag() + "::" + w.second);
     if (set == nullptr) return "a static call through a scope the binding makes, whose class declares no function of the name";
     const Type *const into = madeIn(s.from, s.to);
