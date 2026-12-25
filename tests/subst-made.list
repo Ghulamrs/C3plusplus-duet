@@ -1614,3 +1614,6 @@ template-subst-member-move tms6747 4 substituted with no replay
 template-subst-static-sized x86_64-linux 6 substituted with no replay
 template-subst-static-sized x86_64-windows 6 substituted with no replay
 template-subst-static-sized tms6747 6 substituted with no replay
+template-subst-assign-class-array-element x86_64-linux 23 member: substituted with no replay
+template-subst-assign-class-array-element x86_64-windows 23 member: substituted with no replay
+template-subst-assign-class-array-element tms6747 23 member: substituted with no replay
