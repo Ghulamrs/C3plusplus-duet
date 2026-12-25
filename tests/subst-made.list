@@ -526,9 +526,9 @@ template-subst-depref-member tms6747 16 member: substituted with no replay
 template-subst-memberarg x86_64-linux 4 member: substituted with no replay
 template-subst-memberarg x86_64-windows 4 member: substituted with no replay
 template-subst-memberarg tms6747 4 member: substituted with no replay
-template-template-deduction x86_64-linux 10 substituted with no replay
-template-template-deduction x86_64-windows 10 substituted with no replay
-template-template-deduction tms6747 10 substituted with no replay
+template-template-deduction x86_64-linux 11 substituted with no replay
+template-template-deduction x86_64-windows 11 substituted with no replay
+template-template-deduction tms6747 11 substituted with no replay
 template-subst-ttbound x86_64-linux 2 substituted with no replay
 template-subst-ttbound x86_64-windows 2 substituted with no replay
 template-subst-ttbound tms6747 2 substituted with no replay
@@ -1328,3 +1328,12 @@ template-subst-case-labels tms6747 6 substituted with no replay
 template-subst-reinterpret-address x86_64-linux 6 substituted with no replay
 template-subst-reinterpret-address x86_64-windows 6 substituted with no replay
 template-subst-reinterpret-address tms6747 6 substituted with no replay
+template-subst-nested-object x86_64-linux 2 substituted with no replay
+template-subst-nested-object x86_64-windows 2 substituted with no replay
+template-subst-nested-object tms6747 2 substituted with no replay
+template-signature-caller-local x86_64-linux 2 substituted with no replay
+template-signature-caller-local x86_64-windows 2 substituted with no replay
+template-signature-caller-local tms6747 2 substituted with no replay
+template-subst-sigid x86_64-linux 5 member: substituted with no replay
+template-subst-sigid x86_64-windows 5 member: substituted with no replay
+template-subst-sigid tms6747 5 member: substituted with no replay

@@ -516,7 +516,7 @@ public:
     bool lateAssign(syntax::NodeId id, const Substituted &s, bool classBound, std::map<std::uint32_t, std::size_t> *calls,
                     std::map<std::uint32_t, const Type *> *members, std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns);
     bool scalarMember(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
-                      const std::map<std::uint32_t, const Type *> &members, const Type *from);
+                      const std::map<std::uint32_t, const Type *> &members, const Type *from, bool reached = false);
     bool scalarOperator(syntax::NodeId op, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                         const std::map<std::uint32_t, const Type *> &members);
     const Type *armUnder(syntax::NodeId arm, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -928,6 +928,7 @@ public:
     bool valueInitBound(syntax::NodeId a, const Type *param) const;     // m8r5e81: `V()` bound by a `const V &` or `V &&`
     const Type *memberTypeCalled(syntax::NodeId callee, const Substituted &s);     // R5-e: the member type a callee names, or null
     const Type *temporarySignature(std::size_t f) const;     // R5-e: constructor `f`'s function type, `this` first
+    bool unbuilt(const Type *cls) const;
     bool plainAggregate(const Type *cls) const;
     bool fillsAggregate(syntax::NodeId var, const Type *cls, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                         const std::map<std::uint32_t, const Type *> &members);

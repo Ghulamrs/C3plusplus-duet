@@ -2669,10 +2669,21 @@ std::string Templates::ownedShape(syntax::NodeId var, const Type *cls, bool arra
     return l != p_.localBuilt_.end() && l->second.defaulted ? "the read's constructor with default arguments" : std::string();
 }
 
+// A class default-initialisation leaves as it is ([dcl.init]/7.3): nothing builds it, nor any member of it.
+bool Templates::unbuilt(const Type *cls) const {
+    if (cls->kind() == Kind::Union || p_.lookup_.overloadsOf(Parser::constructorKey(cls->tag())) != nullptr || !cls->bases().empty() || cls->polymorphic() ||
+        cls->hasDestructor() || p_.hasMemberInitialiser(cls->tag())) return false;
+    for (const Member &m : cls->members()) {
+        const Type *t = m.type;
+        while (t->isArray()) t = t->pointee();
+        if (!t->isScalar() && !(t->unqualified()->isStructOrUnion() && unbuilt(t->unqualified()))) return false;
+    }
+    return true;
+}
+
 // [dcl.init.aggr]/1 with no constructor built for a member: public members alone, each a scalar or a class copied as its bytes.
 bool Templates::plainAggregate(const Type *cls) const {
-    if (cls->kind() == Kind::Union || !cls->bases().empty() || cls->polymorphic() || cls->hasDestructor() || p_.hasMemberInitialiser(cls->tag()) ||
-        p_.lookup_.overloadsOf(Parser::constructorKey(cls->tag())) != nullptr) return false;
+    if (!unbuilt(cls)) return false;
     for (const Member &m : cls->members()) {
         const Type *t = m.type->unqualified();
         if (m.access != Access::Public || m.isBitField() || m.anonUnion != nullptr || !(t->isScalar() || (t->isStructOrUnion() && plainAggregate(t)))) return false;
@@ -2735,14 +2746,7 @@ std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, cons
         for (std::size_t q = 0; copies && q < argTypes.size(); q++)
             if (argTypes[q]->isReference() && argTypes[q]->referent()->unqualified()->isStructOrUnion())
                 copies = argumentSlotRead(p_.syntaxTree_.child(var, static_cast<std::uint32_t>(q)));
-        bool empty = argTypes.empty() && p_.lookup_.overloadsOf(Parser::constructorKey(cls->tag())) == nullptr && cls->bases().empty() &&
-                     !cls->polymorphic() && !cls->hasDestructor() && !p_.hasMemberInitialiser(cls->tag()) &&
-                     p_.varForms_.count(var.v) == 0 && p_.varParens_.count(var.v) == 0;     // `C c;` or `Two<T, T> r;`: nothing built
-        for (const Member &m : cls->members()) {     // R6: of scalars alone, default-initialised ([dcl.init]/7.3)
-            const Type *t = m.type;
-            while (t != nullptr && t->isArray()) t = t->pointee();
-            empty = empty && t != nullptr && t->isScalar();
-        }
+        const bool empty = argTypes.empty() && p_.varForms_.count(var.v) == 0 && p_.varParens_.count(var.v) == 0 && unbuilt(cls);     // `C c;` or `Two<T, T> r;`
         if (!empty && (f = constCopy(cls, argTypes)) == nullptr &&     // `T keep(v)` of a const lvalue: its copy constructor, no template's trial
             !(why = constructorFor(cls, argTypes, "a class local over the parameters", &f, Ranking::over(&zeros).withLosersBuilt().withTemplatesMade(asked).withCopies(copies))).empty())
             return why;
@@ -5487,9 +5491,10 @@ bool Templates::lateAssign(syntax::NodeId id, const Substituted &s, bool classBo
     return boundOperator(id, s, classBound, calls, members).empty();
 }
 
-// Whether `e.m` or `e->m` at `id` is a scalar data member, or an array of them, of the class of an lvalue `e` typed under `s`.
+// Whether `e.m` or `e->m` at `id` is a scalar data member, or an array of them, of the class of an lvalue `e` typed under `s`;
+// a class's one too where it is `reached`: assigned, or a member of it named.
 bool Templates::scalarMember(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
-                             const std::map<std::uint32_t, const Type *> &members, const Type *from) {
+                             const std::map<std::uint32_t, const Type *> &members, const Type *from, bool reached) {
     const std::string &op = p_.syntaxTree_.text(id);
     const bool arrow = op.compare(0, 2, "->") == 0;
     bool lvalue = false;
@@ -5499,7 +5504,7 @@ bool Templates::scalarMember(syntax::NodeId id, const Substituted &s, const std:
     const Member *m = c->unqualified()->findMember(op.substr(arrow ? 2 : 1));
     const Type *e = m != nullptr ? m->type : nullptr;
     while (e != nullptr && e->isArray()) e = e->pointee();
-    return e != nullptr && e->isScalar() && !m->isBitField() && !m->isVolatile && m->inVirtualBase == nullptr && m->anonUnion == nullptr && !m->ambiguous &&
+    return e != nullptr && (e->isScalar() || (reached && e->unqualified()->isStructOrUnion())) && !m->isBitField() && !m->isVolatile && m->inVirtualBase == nullptr && m->anonUnion == nullptr && !m->ambiguous &&
            (m->access == Access::Public || p_.accessibleIn(from, std::string(), c, *m));
 }
 
@@ -5686,7 +5691,9 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     std::vector<std::uint32_t> switches;     // `switch (e)` over a dependent e
     std::vector<LateOperand> lateMembers;     // `static_cast<N *>(x)->value.v`: a scalar data member, its object typed once the walk ends
     std::vector<LateOperand> lateOperands;     // `*(*q) + 1`: a scalar's operator, its operand typed once each operator* is chosen
-    std::set<std::uint32_t> lateAssigns;     // lateOperands' assignments, their operands reached, not copied
+    std::set<std::uint32_t> heldAssigns;     // `a = b` neither side of which the walk typed, late once an operand is a class
+    std::set<std::uint32_t> reachedMembers;     // lateMembers' that may be a class: assigned, or the object of another member
+    std::set<std::uint32_t> lateUsers;     // the assignments and returns asked once the walk ends, their operands reached, not copied
     std::vector<std::uint32_t> elementOperators;    // `a[i] == b[i]` of a struct: its operator asked once each operator[] is chosen
     const auto resultOf = [&](syntax::NodeId member) {     // `f().m`'s `f()`, past parentheses
         syntax::NodeId o = p_.syntaxTree_.node(member).count == 1 ? p_.syntaxTree_.child(member, 0) : syntax::NodeId();
@@ -5716,10 +5723,17 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         while (p_.syntaxTree_.node(at).kind == Kind::Paren && p_.syntaxTree_.node(at).count == 1) at = p_.syntaxTree_.child(at, 0);
         return p_.syntaxTree_.node(at).kind == Kind::Member && p_.syntaxTree_.text(at).compare(0, 1, ".") == 0 && resultOf(at).valid();
     };
-    const auto ofLateAssign = [&](syntax::NodeId at) {
+    const auto ofLateUser = [&](syntax::NodeId at) {
         std::unordered_map<std::uint32_t, syntax::NodeId>::const_iterator u = up.find(at.v);
-        while (u != up.end() && p_.syntaxTree_.node(u->second).kind == Kind::Paren) u = up.find(u->second.v);
-        return u != up.end() && lateAssigns.count(u->second.v) != 0;
+        while (u != up.end() && (p_.syntaxTree_.node(u->second).kind == Kind::Paren ||
+                                 (p_.syntaxTree_.node(u->second).kind == Kind::Subscript && p_.syntaxTree_.child(u->second, 0).v == u->first)))
+            u = up.find(u->second.v);     // `k.row[1] = c`, by its element
+        if (u == up.end() || (lateUsers.count(u->second.v) == 0 && heldAssigns.count(u->second.v) == 0)) return false;
+        if (heldAssigns.erase(u->second.v) != 0) {     // `m.v = k.next->in.a` over a class: its operator asked once the walk ends
+            lateOperands.push_back(LateOperand{ u->second, "an assignment over a class-typed member the walk did not type" });
+            lateUsers.insert(u->second.v);
+        }
+        return true;
     };
     const bool classBound = classBoundIn(s.to);
     // Pass 1 the shapes the slice covers; pass 2 what the read records apart from any replay, refused at parse time (m82g).
@@ -5814,6 +5828,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                             : negated ? notConverted(id, s)     // m8r5k37: `!a` by a's conversion function
                             : n.kind == Kind::Return && n.count == 1 ? (own.empty() && given == bodyReturns_ ? std::string()
                                                                        : boundReturn(p_.syntaxTree_.child(id, 0), s, classBound, id)) : std::string("-");
+            if (n.kind == Kind::Assign && !compound && why.empty()) lateUsers.insert(id.v);     // chosen: its operands reached, not copied
             if (!binary && n.kind == Kind::Binary && (why = derefDeduced(id, s, classBound)) == DeducedCall) {     // `*i == *j`: asked once made
                 requests->push_back(id);
                 continue;
@@ -5843,7 +5858,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     const std::string shape = "an operator, an assignment or a return over a class's object; " + operatorShape(id, p_.syntaxTree_.child(id, c), s);
                     if (n.kind == Kind::Unary || n.kind == Kind::Postfix || (n.kind != Kind::Assign && boundObjectType(p_.syntaxTree_.child(id, c), s, classBound, &unnamed) != nullptr)) return shape;
                     lateOperands.push_back(LateOperand{ id, shape });
-                    if (n.kind == Kind::Assign) lateAssigns.insert(id.v);
+                    if (n.kind == Kind::Assign) lateUsers.insert(id.v);
                 }
             const std::unordered_map<std::uint32_t, const Type *>::const_iterator v =
                 n.kind == Kind::Var ? p_.declaredTypes_.find(id.v) : p_.declaredTypes_.end();
@@ -5932,7 +5947,9 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     lateMembers.push_back(LateOperand{ id, std::string("a member that is no data member of a bound class reached by name; its object ") + memberObjectShape(id, s) });
                     syntax::NodeId o = p_.syntaxTree_.child(id, 0);
                     while (p_.syntaxTree_.node(o).kind == Kind::Paren && p_.syntaxTree_.node(o).count == 1) o = p_.syntaxTree_.child(o, 0);
-                    assigned.push_back(o.v);     // reached, not copied
+                    if (p_.syntaxTree_.node(o).kind == Kind::Subscript) o = p_.syntaxTree_.child(o, 0);     // `k.row[1].v`
+                    assigned.push_back(o.v), reachedMembers.insert(o.v);     // reached, not copied
+                    if (ofLateUser(id)) reachedMembers.insert(id.v);
                     continue;
                 }
                 const Type::StaticMember *sm = c != nullptr && namesHeld_ != nullptr && n.count == 1 && !name.empty() && name.find_first_of(":~< ") == std::string::npos &&
@@ -5954,10 +5971,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 const std::unordered_map<std::uint32_t, syntax::NodeId>::const_iterator caller = via != up.end() ? up.find(via->second.v) : up.end();
                 const bool calledOn = caller != up.end() && p_.syntaxTree_.node(via->second).kind == Kind::Member && p_.syntaxTree_.node(caller->second).kind == Kind::Call &&
                                       p_.syntaxTree_.child(caller->second, 0).v == via->second.v && calls->count(caller->second.v) != 0;
-                if (e == nullptr || (!e->isScalar() && std::find(assigned.begin(), assigned.end(), id.v) == assigned.end() && !ofLateAssign(id) &&
+                if (e == nullptr || (!e->isScalar() && std::find(assigned.begin(), assigned.end(), id.v) == assigned.end() && !ofLateUser(id) &&
                                      !reachedOnly(id, m.type, c->isConst()) && !call.valid() && !calledOn))
                     return "a bound class's member other than a scalar or an array of one, which an operator over it would copy";
-                if (call.valid() && !ofLateAssign(id) && std::find(assigned.begin(), assigned.end(), id.v) == assigned.end() && !reachedOnly(id, m.type, c->isConst())) {
+                if (call.valid() && !ofLateUser(id) && std::find(assigned.begin(), assigned.end(), id.v) == assigned.end() && !reachedOnly(id, m.type, c->isConst())) {
                     passed.push_back(std::make_pair(call.v, index));
                     passedTypes.push_back(std::make_pair(m.type, c->isConst()));
                 }
@@ -5966,7 +5983,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 continue;
             }
             case Kind::Assign: {
-                if (lateAssigns.count(id.v) != 0) continue;
+                if (lateUsers.count(id.v) != 0) continue;
                 // `a.m = b.m` of a class-typed member: the operator= the replay's assignValue calls (copyAssignFor), or its bytes.
                 const Type *to[2] = { nullptr, nullptr };
                 bool scalar = false;
@@ -5983,7 +6000,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 if (scalar && to[0] == nullptr && p_.syntaxTree_.text(id) == "=" && p_.resolutions_.count(id.v) == 0 &&
                     fixedLvalueClass(p_.syntaxTree_.child(id, 0)) != nullptr)
                     return "an assignment to a class the read fixed of a scalar the binding types, whose operator= the replay chooses";
-                if (to[0] == nullptr && to[1] == nullptr) continue;
+                if (to[0] == nullptr && to[1] == nullptr) {
+                    if (p_.syntaxTree_.text(id) == "=") heldAssigns.insert(id.v);
+                    continue;
+                }
                 if (to[0] == nullptr && n.count == 2) to[0] = fixedLvalueClass(p_.syntaxTree_.child(id, 0));     // `out.m = b.m`, out fixed
                 bool unnamedSide = false;
                 for (std::uint32_t c = 0; c < 2 && n.count == 2; c++)     // `last = e.second`, `e.second = last`: the other side the class's own by name
@@ -5992,7 +6012,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 if (p_.syntaxTree_.text(id) != "=" || to[0] == nullptr || to[1] == nullptr || to[0]->unqualified() != to[1]->unqualified() ||
                     to[0]->isConst()) {
                     lateOperands.push_back(LateOperand{ id, "an assignment over a bound class's class-typed member other than `a.m = b.m` of one class, which the replay converts" });
-                    lateAssigns.insert(id.v);
+                    lateUsers.insert(id.v);
                     continue;
                 }
                 const Type *cls = to[0]->unqualified();
@@ -6047,7 +6067,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                                          p_.syntaxTree_.text(u->second).compare(0, 2, "->") == 0 && rt->isReference() && !rt->isRValueReference() &&
                                          rt->referent()->unqualified()->isStructOrUnion() &&
                                          p_.lookup_.findMemberOwner(rt->referent()->unqualified(), "operator->") == rt->referent()->unqualified();
-                    if (!reached && !named && !operand && !arrowed && !(rt->isReference() && ofLateAssign(id)) && !(rt->isReference() ? rt->referent() : rt)->unqualified()->isScalar())     // `const E &e = s[k]`: bound, not copied
+                    if (!reached && !named && !operand && !arrowed && !(rt->isReference() && ofLateUser(id)) && !(rt->isReference() ? rt->referent() : rt)->unqualified()->isScalar())     // `const E &e = s[k]`: bound, not copied
                         return "a subscript of a class the read named over its parameter, its element a class, whose operators the replay chooses";
                     (*calls)[id.v] = chosen, (*members)[id.v] = full;
                     continue;
@@ -6736,6 +6756,9 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             passedHeld_->push_back(held);
             continue;
         }
+        const Type *copied = p_.syntaxTree_.node(syntax::NodeId(held.call)).kind == Kind::Var && calls->count(held.call) == 0
+                             ? need(s, p_.declaredTypes_.at(held.call)).type->unqualified() : nullptr;     // `T t = b.v;` by its bytes
+        if (copied == held.member->unqualified() && !copied->nonTrivialCopy() && !copied->hasDestructor()) continue;
         const std::string why = passedFits(*calls, held);
         if (!why.empty()) return why;
     }
@@ -6757,7 +6780,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         }
     }
     for (const LateOperand &l : lateMembers)
-        if (!scalarMember(l.op, s, *calls, *members, madeClass)) return l.why;
+        if (!scalarMember(l.op, s, *calls, *members, madeClass, reachedMembers.count(l.op.v) != 0)) return l.why;
     for (const LateOperand &l : lateOperands)
         if (!scalarOperator(l.op, s, *calls, *members) && !lateAssign(l.op, s, classBound, calls, members, assigns)) return l.why;
     for (std::size_t q = 0; q < conditionals.size(); q++) conditionalCensus_[conditionals[q]]++;
