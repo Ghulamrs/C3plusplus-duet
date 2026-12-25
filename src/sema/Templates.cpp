@@ -13955,8 +13955,6 @@ void Templates::readStands(std::size_t start, const Type *made, Substituted *s) 
     const Type *apart = own == readOwn_.end() || own->second.empty() ? nullptr : p_.lookup_.findTypedef(own->second);
     if (apart != nullptr && apart != readClass_.at(start) && apart->isStructOrUnion()) s->from.push_back(apart), s->to.push_back(made);
     nestedStand(start, made, s);
-    s->from.push_back(readClass_.at(start));
-    s->to.push_back(made);
     for (const MemberRecord &r : orderOf(start)) {     // slice 3r: each named member enumeration the made class's (3R-k: its record's name)
         if (r.enumAt == static_cast<std::size_t>(-1) || !r.enumPlain || r.enumTag.empty()) continue;
         const Type *mine = nullptr;     // the read's, by a data member of it or (3aa) a member function's return or parameter
@@ -13976,6 +13974,8 @@ void Templates::readStands(std::size_t start, const Type *made, Substituted *s) 
         const Type *theirs = made == nullptr || mine == nullptr ? nullptr : p_.lookup_.findTypedef(p_.tagKey("enum", made->tag() + "::" + r.enumTag));
         if (mine != nullptr && (made == nullptr || theirs != nullptr)) s->from.push_back(mine), s->to.push_back(theirs);
     }
+    s->from.push_back(readClass_.at(start));
+    s->to.push_back(made);
 }
 
 // A specialization or a class nested in one the map does not carry (`Tree<$T0>::It`; `inner<int>` read inside `outer`'s read).

@@ -1292,3 +1292,6 @@ template-subst-valueinit-dtor x86_64-windows 78 member: substituted with no repl
 template-subst-assign-class-data-member x86_64-windows 13 member: substituted with no replay
 template-subst-valueinit-dtor tms6747 78 member: substituted with no replay
 template-subst-assign-class-data-member tms6747 13 member: substituted with no replay
+template-subst-enum-member x86_64-linux 7 member: substituted with no replay
+template-subst-enum-member x86_64-windows 7 member: substituted with no replay
+template-subst-enum-member tms6747 7 member: substituted with no replay
