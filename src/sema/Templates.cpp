@@ -731,7 +731,7 @@ static bool writtenValue(const TemplateArg &a) {
 bool Templates::argsUnder(const Substituted &s, const Type *o, const std::string &name, std::vector<TemplateArg> *args, Templates *maker,
                           std::size_t pos) const {
     std::string written;
-    const bool bound = (readId(o, &written, nullptr) && written != name) || (maker != nullptr && (maker->recordWritten_ || maker->needing_ != nullptr) && readPartials_.count(o) == 0);
+    const bool bound = (readId(o, &written, nullptr) && written != name) || ((maker == nullptr || maker->recordWritten_ || maker->needing_ != nullptr) && readPartials_.count(o) == 0 && p_.laidClasses_.count(o) == 0);
     for (std::size_t k = 0; k < args->size(); k++)
         if (!argUnder(s, &(*args)[k], bound, maker, pos)) return false;
     return true;
@@ -12295,6 +12295,8 @@ const Type *Templates::makeClass(const TemplateDecl &decl, const std::string &ta
         std::vector<const Type *> wanted;
         const std::string first = classBefore(start, useParams, useBinding, &s, &wanted);
         met = first.compare(0, 18, "made from the read") != 0 ? first : fromReadWhyNot(start);
+        struct Written { bool *w, was; ~Written() { *w = was; } } written{ &recordWritten_, recordWritten_ };
+        recordWritten_ = true;     // `Arr<T, 2> row;`: the value written in the id kept
         for (std::size_t k = 0; met.empty() && k < wanted.size(); k++) {
             const Substitution m = substitute(s, wanted[k], At{pos});
             if (m.carried()) s.from.push_back(wanted[k]), s.to.push_back(m.type);     // an id's argument, as the next one reads it
@@ -12511,7 +12513,7 @@ bool Templates::earlyArgs(const Substituted &s, const Type *e, const Type *read,
     for (std::size_t k = 0; k < args->size(); k++) {
         TemplateArg &a = (*args)[k];
         const TemplateParam &q = d->second.params[k];
-        if (q.type != nullptr && !q.isPack && (argValued(s, &a) || (written != *name && writtenValue(a)))) continue;
+        if (q.type != nullptr && !q.isPack && (argValued(s, &a) || ((written != *name || p_.laidClasses_.count(e) == 0) && writtenValue(a)))) continue;     // the read's own holds stand-ins
         bool carried = !itself && q.isPack && a.isPack && !a.isTemplate && argUnder(s, &a, false);     // `X<Ts...>`: its members, as the replay lists them
         for (std::size_t m = 0; carried && m < a.pack.size(); m++) {
             const Type *u = a.pack[m]->unqualified();
