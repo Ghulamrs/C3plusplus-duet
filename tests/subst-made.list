@@ -1457,3 +1457,9 @@ template-printf-in-based-ctor x86_64-windows 2 member: substituted with no repla
 template-printf-in-based-ctor x86_64-windows 1 substituted with no replay
 template-printf-in-based-ctor tms6747 2 member: substituted with no replay
 template-printf-in-based-ctor tms6747 1 substituted with no replay
+template-subst-noexcept-call x86_64-linux 4 member: substituted with no replay
+template-subst-noexcept-call x86_64-linux 2 substituted with no replay
+template-subst-noexcept-call x86_64-windows 4 member: substituted with no replay
+template-subst-noexcept-call x86_64-windows 2 substituted with no replay
+template-subst-noexcept-call tms6747 4 member: substituted with no replay
+template-subst-noexcept-call tms6747 2 substituted with no replay

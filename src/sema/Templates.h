@@ -709,7 +709,7 @@ public:
     const Type *boundMemberRange(syntax::NodeId range, const Substituted &s) const;
     std::string rangeEnds(syntax::NodeId range, const Substituted &s, RangeMade *out);
     struct Bound { syntax::NodeId read; Substituted s; std::map<std::uint32_t, std::size_t> calls, values; std::map<std::uint32_t, const Type *> members;
-                   std::map<std::uint32_t, std::pair<std::string, const Type *> > assigns; bool folds = false, throws = false;
+                   std::map<std::uint32_t, std::pair<std::string, const Type *> > assigns; bool folds = false;
                    std::map<std::uint32_t, Deleted> deletes;     // deletes: `delete p` of a class, by its node
                    Copies copies;     // a member call's class temporary passed by value: the constructor that copies it, by the argument's node
                    std::vector<std::size_t> shapeUses;     // what substShape itself marked used (an exception object's copy, a temporary's destructor)
@@ -738,7 +738,6 @@ public:
     std::string staticUnder(const Substituted &s, const Type *owner, const std::string &symbol, bool folded, bool tls, syntax::NodeId id, Bound *made);
     // calls: callee and call nodes; values: 2f's folds, each + 2^31; members: a member call's function type, `this` first;
     // assigns: `a.m = b.m`'s operator= (Parser::assignCalls_'s fact), by the value's node; folds: 3R-d's, each value on its node;
-    // throws: a noexcept member's deduced call that may throw - [except.spec]/9's wrap where the body lays no pads (m8r5e11)
     std::map<std::string, Bound> bound_;
     bool caseLabels(const std::vector<std::uint32_t> &cases, Bound *made) const;
     bool madeConstant(const Bound &b, syntax::NodeId id, int depth, bool *sized, long long *out) const;     // R5: foldUnder's over constantOf
@@ -950,7 +949,7 @@ public:
     const Signature *constCopy(const Type *cls, const std::vector<const Type *> &argTypes) const;     // `C(c)`, c a const C lvalue
     bool templateDeduces(const std::string &key, const std::vector<const Type *> &argTypes);     // a constructor template a candidate
     std::vector<FrameEvent> guardedFrame(const std::vector<FrameEvent> &read, std::size_t guards) const;     // with the guards' slots
-    bool throwsWrapped(const Bound &b, std::size_t start, bool guarded) const;     // m8r5e11: Bound::throws's wrap, after layFrame
+    bool throwsWrapped(const Bound &b, std::size_t start, bool guarded) const;     // m8r5e11: a noexcept body's wrap, after layFrame
     std::string builtApart(const std::string &symbol, const Built &own) const;
     std::vector<std::string> builtFailed_;      // -check=templates: a covered body whose members' constructors differ, by place
     void memberNamed(const PendingBody &body, Function *g) const;     // its display name; a constructor's or destructor's alias

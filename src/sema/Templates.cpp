@@ -9091,7 +9091,7 @@ void Templates::memberFrame(const PendingBody &body, const Substituted &given, c
     int raised = 0;
     std::vector<int> laid;
     const MadeReturns returns(this, symbol);
-    const bool throws = b != bound_.end() && b->second.throws;     // m8r5e11: laid alone first, for its pads, then with the wrap's slot
+    const bool throws = b != bound_.end();     // m8r5e11: laid alone first, for its pads, then with the wrap's slot
     if (throws && layFrame(read, std::vector<FrameEvent>(), s, replayed.front().kind == 'z' ? replayed.front().align : 0, &raised, &laid,
                            &b->second).empty() && throwsWrapped(b->second, readOf(body), (stops.empty() ? guards.size() : owed) != 0))
         read = guardedFrame(read, 1);
@@ -9361,7 +9361,7 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
     *why = layFrame(frame, std::vector<FrameEvent>(), s, startAlign, &raised, &laid, b != bound_.end() ? &b->second : nullptr);
     if (!why->empty()) return *why = "the frame: " + *why, false;
     // m8r5e11: [except.spec]/9's wrap, as wrapUp lays it where the body has no pads - its pointer slot, then the frame laid again
-    const bool wraps = member != nullptr && b != bound_.end() && throwsWrapped(b->second, readAt(sp), guarded);
+    const bool wraps = b != bound_.end() && throwsWrapped(b->second, readAt(sp), guarded);
     if (wraps && !(*why = layFrame(frame = guardedFrame(frame, 1), std::vector<FrameEvent>(), s, startAlign, &raised, &laid, &b->second)).empty())
         return *why = "the frame: " + *why, false;
     for (std::map<std::uint32_t, std::size_t>::const_iterator c = b != bound_.end() ? b->second.calls.begin() : std::map<std::uint32_t, std::size_t>::const_iterator();
@@ -9433,11 +9433,17 @@ std::vector<FrameEvent> Templates::guardedFrame(const std::vector<FrameEvent> &r
     return out;
 }
 
-// m8r5e11: wrapUp's [except.spec]/9 wrap over a noexcept member whose deduced call may throw, where layFrame's last laid no pads.
+// m8r5e11: wrapUp's [except.spec]/9 wrap (Itanium) over a noexcept function where a call the binding chose may throw and
+// layFrame's last laid no pads.
 bool Templates::throwsWrapped(const Bound &b, std::size_t start, bool guarded) const {
     const std::map<std::size_t, std::size_t>::const_iterator f = readFnAt_.find(start);
-    return b.throws && !guarded && !guardLaid_ && !ownedPads_ && !p_.target_.microsoftNames() && f != readFnAt_.end() &&
-           !readFns_[f->second].hasLandingPads();
+    bool throws = false;
+    for (const std::pair<const std::uint32_t, std::size_t> &c : b.calls) {
+        const Signature &g = p_.lookup_.functions_[c.second];
+        throws = throws || (!g.isNoexcept && g.name[0] != '~');
+    }
+    return throws && f != readFnAt_.end() && readFns_[f->second].isNoexcept() && !guarded && !guardLaid_ && !ownedPads_ &&
+           !p_.target_.microsoftNames() && !readFns_[f->second].hasLandingPads();
 }
 
 // [except.spec]/9's wrap the replay gives a noexcept body whose read made no pads: mayThrow_ is cleared once per replayInlineBodies
@@ -14000,10 +14006,6 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     const std::string asked = requestAll(cls, &requests, s, &made->calls, &needing, &made->members);
     plainsHeld_ = outerPlains;
     if (!asked.empty()) return "replayed: under the class's binding, " + asked;
-    // A noexcept member's requested call that may throw: the replay's [except.spec]/9 wrap, which madeWithoutReplay lays (Itanium).
-    for (std::size_t q = 0; !data && q < requests.size() && p_.lookup_.functions_[body.which].isNoexcept; q++)
-        if (made->calls.count(requests[q].v) != 0 && !p_.lookup_.functions_[made->calls.at(requests[q].v)].isNoexcept)
-            made->throws = !p_.target_.microsoftNames();
     returnsConverted_ = &made->converts;
     const std::string placed = placedAfter(s, made->calls, &made->deletes);
     returnsConverted_ = outerReturned;
