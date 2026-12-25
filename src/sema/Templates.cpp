@@ -14840,6 +14840,7 @@ const Signature *Templates::declareFormedMember(const TemplateDecl &mt, const Ow
                                    mt.patternConst, mt.patternRef, mt.staticMember, w.pos);
     memberTemplateMade_[made] = at;
     if (mt.isExplicit) p_.lookup_.functions_[at].isExplicit = true;     // as instantiateMemberTemplate marks it
+    p_.lookup_.functions_[at].isNoexcept = mt.patternNoexcept;
     if (!owe) return &p_.lookup_.functions_[at];
     owedFormed_.push_back(OwedFormed());     // built member by member: the self-host lowers no aggregate of these
     owedFormed_.back().mt = mt;

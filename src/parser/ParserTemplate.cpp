@@ -374,10 +374,10 @@ const Type *Parser::readTemplateDeclaration(const TemplateDecl &decl,
                 if (tokens_[q].is("&") || tokens_[q].is("&&")) patternQuals_.ref = tokens_[q].is("&") ? RefQual::LValue : RefQual::RValue;
                 q++;
             }
-            patternQuals_.other = patternQuals_.other || tokens_[q].is("noexcept") || tokens_[q].is("throw");
             if (tokens_[q].is("noexcept") && !tokens_[q + 1].is("(")) patternNoexcept_ = true;
             if (tokens_[q].is("throw") && tokens_[q + 1].is("(") && tokens_[q + 2].is(")"))
                 patternNoexcept_ = true;
+            patternQuals_.other = patternQuals_.other || (!patternNoexcept_ && (tokens_[q].is("noexcept") || tokens_[q].is("throw")));
         }
         // `template <class T> auto f(T) -> T`: the pattern's return type is the trailing one.
         if (tmpl_.mentionsDeduced(written) && tokens_[skipFunctionQualifiers(at_)].is("->")) {
