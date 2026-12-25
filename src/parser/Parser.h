@@ -2062,8 +2062,11 @@ private:
     bool keysWatched_ = false;     // while its decl-specifiers are read
     void loggedKey(bool isEnum) {
         if (logging_ == nullptr || !keysWatched_) return;
-        if (!isEnum) { if (logging_->classKeyAt == static_cast<std::size_t>(-1)) logging_->classKeyAt = at_; }
-        else if (logging_->enumAt == static_cast<std::size_t>(-1)) logging_->enumAt = at_;
+        if (!isEnum) {
+            if (logging_->classKeyAt != static_cast<std::size_t>(-1)) return;
+            logging_->classKeyAt = at_;
+            logging_->unnamedUnion = tokens_[at_].is("union") && tokens_[at_ + 1].is("{");
+        } else if (logging_->enumAt == static_cast<std::size_t>(-1)) logging_->enumAt = at_;
         else logging_->enumsOther = true;
     }
     bool plainEnum(std::size_t at) const;

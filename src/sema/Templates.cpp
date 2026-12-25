@@ -12851,7 +12851,7 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
             if (c != 0) within.bounds = nestedBounds[c];
             return dataUnder(within, m);
         };
-        if (m.anonUnion != nullptr) return "replayed: an anonymous union";
+        if (m.anonUnion != nullptr && (!m.anonUnion->isComplete() || substitute(*s, m.type).type != m.type)) return "replayed: an anonymous union over the parameters";
         const Type *t = typed(), *e = t;
         if (pointsAtOwn(m.type)) continue;     // `__hash_node *next`: a pointer, the made class once readStands maps it
         if (ownMember(m.type->unqualified())) continue;     // slice 3r: `Kind kind`, `Node *head`, likewise
@@ -13006,6 +13006,14 @@ void Templates::laidFromRead(const Type *read, const Substituted &s, Type *type,
     for (const Parser::LaidField &f : was.fields) {
         if (!f.named) { p_.layField(head, read->kind(), substitute(s, f.type).type, f.width, was.pack); continue; }
         const Member &m = *own[next++];
+        if (m.anonUnion != nullptr) {     // [class.union]/5: its members are this class's, at one offset
+            const long long at = p_.layMember(head, read->kind(), f.type, 0, was.pack);
+            for (std::size_t i = 0; i < f.type->members().size(); i++) {
+                head.members.push_back(i == 0 ? m : *own[next++]);
+                head.members.back().offset = static_cast<int>(at) + f.type->members()[i].offset;
+            }
+            continue;
+        }
         const Type *t = dataUnder(s, m), *slot = t->isReference() ? p_.types_.pointerTo(t->referent()) : t;
         std::pair<long long, long long> at(0, 0);
         if (f.width >= 0) at = p_.layField(head, read->kind(), t, f.width, was.pack);
@@ -13990,7 +13998,9 @@ std::string Templates::beyondInOrder(std::size_t start) const {
     for (const MemberRecord &r : order)     // a static_assert is classShape's: kept when its condition folds true under the values
         if (r.kind == MemberRecord::Using) return "replayed: a using-declaration";     // a member typedef or alias is the read's
         else if (r.kind == MemberRecord::Friend) return "replayed: a friend";
-        else if (r.classKeyAt != static_cast<std::size_t>(-1) && !nestedAt(nested, r.classKeyAt)) return "replayed: a nested or elaborated class";
+        else if (r.classKeyAt != static_cast<std::size_t>(-1) && !nestedAt(nested, r.classKeyAt) &&
+                 !(r.unnamedUnion && r.dataNames.empty()))     // an anonymous one's members are its own
+            return "replayed: a nested or elaborated class";
     return std::string();
 }
 

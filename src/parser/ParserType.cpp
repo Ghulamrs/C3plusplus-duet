@@ -609,7 +609,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
             const std::size_t none = static_cast<std::size_t>(-1);
             log->push_back(MemberRecord{ MemberRecord::Declaration, at_, none, none, false, false, false, members.size(), type->staticMembers().size(),
                                          lookup_.enums_.size(), lookup_.functions_.size(), lookup_.typedefs_.size(), {}, {}, {}, none, std::string(), {}, {}, {}, 0, 0, peek().is("using"), 0, 0, {},
-                                         peek().is("static_assert"), {} });
+                                         peek().is("static_assert"), {}, false });
             logging_ = &log->back();
         }
 

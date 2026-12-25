@@ -191,6 +191,7 @@ struct MemberRecord {
     std::vector<std::pair<std::string, std::size_t> > dataNames;     // 3R-l: each non-static data member's name and its position
     bool assertWritten;     // 3R-l: it is a `static_assert`
     std::vector<OutlineMark> outline;     // 3R-l step 7: its tokens namedLater asks, in order (logOutline, at the body's `}`)
+    bool unnamedUnion;     // the first class key opens `union {`
 };
 
 // R3 3R-j: a read class's `#pragma pack` and `alignas`; 3R-l step 9: its tokens' outline before its first member (all, if none).
