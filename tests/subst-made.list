@@ -1271,3 +1271,9 @@ binary-search-forward x86_64-linux 10 substituted with no replay
 binary-search-forward x86_64-windows 10 substituted with no replay
 binary-search-forward tms6747 10 substituted with no replay
 template-dependent-less tms6747 4 substituted with no replay
+enum-class x86_64-linux 1 substituted with no replay
+template-subst-enumeration-enumerator x86_64-linux 12 substituted with no replay
+enum-class x86_64-windows 1 substituted with no replay
+template-subst-enumeration-enumerator x86_64-windows 12 substituted with no replay
+enum-class tms6747 1 substituted with no replay
+template-subst-enumeration-enumerator tms6747 12 substituted with no replay

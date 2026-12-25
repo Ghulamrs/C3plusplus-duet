@@ -1762,6 +1762,8 @@ std::string Templates::callArgTypes(syntax::NodeId call, const Substituted &s, c
                 lvalue = object ? 1 : argumentCategory(st, right);
                 if (lvalue < 0) lvalue = objectCategory(right);
             }
+            if (lvalue < 0 && st.node(inner).kind == syntax::Kind::Name && ownEnumerator(inner, s))     // `show(T::e)`: the enumeration's prvalue
+                lvalue = 0, bound_[" argument"].enumerators = *enumeratorsHeld_;
             if (lvalue < 0) {
                 restore();
                 return std::string("a call a function template may answer over an argument whose value category the read does not decide here: a ") +
@@ -3489,6 +3491,19 @@ static bool apartClasses(const Type *a, const Type *b) {
     return true;
 }
 
+// `T::e` with T bound to an enumeration: its own enumerator, of its type (scoped or not), held as substShape holds a class's.
+bool Templates::ownEnumerator(syntax::NodeId id, const Substituted &s) {
+    const auto scope = p_.resolutions_.count(id.v) == 0 ? p_.scopedStatics_.find(id.v) : p_.scopedStatics_.end();
+    const Type *in = scope != p_.scopedStatics_.end() && scope->second.first != nullptr ? need(s, scope->second.first).type : nullptr;
+    if (in == nullptr || enumeratorsHeld_ == nullptr || p_.dependentType(in) || !in->unqualified()->isEnumeration()) return false;
+    for (const std::pair<std::string, long long> &own : in->unqualified()->enumerators())
+        if (own.first == scope->second.second) {
+            (*enumeratorsHeld_)[id.v] = std::make_pair(own.second, in->unqualified());
+            return true;
+        }
+    return false;
+}
+
 // `(T)e`, `T(e)` or a named cast but dynamic_cast to an arithmetic type, void or a pointer, its record the read's under the
 // binding (castRecord), over an operand typed to match: the conversion the lowering makes of any cast ([expr.cast]/4).
 std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> *calls) {
@@ -3506,6 +3521,7 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
     if (!pointer && (to == nullptr || p_.dependentType(to) || !(to->isVoid() || to->isArithmetic())))
         return "a cast to a type other than an arithmetic type or void under the binding, which the replay converts";
     if (st.node(id).count != 1) return "a cast other than a static_cast to a reference, which the read records no type for";
+    ownEnumerator(st.child(id, 0), s);     // the walk reaches the cast before its operand
     Bound under;
     under.s = s;
     if (calls != nullptr) under.calls = *calls;
@@ -6389,6 +6405,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
         const auto scope = n.kind == Kind::Name && r == p_.resolutions_.end() ? p_.scopedStatics_.find(id.v) : p_.scopedStatics_.end();
         std::size_t named = Parser::PendingBody::npos();
+        if (scope != p_.scopedStatics_.end() && ownEnumerator(id, s)) continue;
         if (scope != p_.scopedStatics_.end()) {     // `&C<T>::f`: a static member function named as a value, its address under the binding
             const std::string why = scopedAddress(scope->second, s, &named);
             if (!why.empty()) return why;

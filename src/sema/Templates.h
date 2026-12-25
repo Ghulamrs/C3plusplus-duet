@@ -375,6 +375,7 @@ public:
                            std::map<std::uint32_t, const Type *> *members, std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns,
                            std::vector<syntax::NodeId> *requests, std::map<std::uint32_t, Deleted> *deletes,
                            std::map<std::uint32_t, std::size_t> *addresses);     // requests: calls a function template answers
+    bool ownEnumerator(syntax::NodeId id, const Substituted &s);
     std::string scopedAddress(const std::pair<const Type *, std::string> &scope, const Substituted &s, std::size_t *chosen);
     const Type *boundObjectType(syntax::NodeId id, const Substituted &s, bool classBound, bool *unnamed);     // boundObject's class
     const Type *memberElement(syntax::NodeId member, const Substituted &s) const;     // `o.p[i]`'s class, of a bound object's member
