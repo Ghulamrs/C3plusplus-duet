@@ -1307,6 +1307,7 @@ bool Templates::foldUnder(syntax::NodeId id, const std::map<std::string, int> &p
     } else if ((n.kind == syntax::Kind::Paren || n.kind == syntax::Kind::Unary) && n.count == 1) {
         if (!foldUnder(st.child(id, 0), params, consts, depth + 1, &a, sized)) return false;
         if (n.kind == syntax::Kind::Paren || op == "+") *out = a;
+        else if (sized != nullptr && (op == "-" || op == "~") && st.node(st.child(id, 0)).kind != syntax::Kind::IntLit) return false;     // unsigned, maybe
         else if (op == "-") *out = -a;
         else if (op == "~") *out = ~a;
         else if (op == "!") *out = !a;
@@ -1314,6 +1315,7 @@ bool Templates::foldUnder(syntax::NodeId id, const std::map<std::string, int> &p
     } else if (n.kind == syntax::Kind::Binary && n.count == 2) {
         if (!foldUnder(st.child(id, 0), params, consts, depth + 1, &a, sized) || !foldUnder(st.child(id, 1), params, consts, depth + 1, &b, sized)) return false;
         if ((op == "/" || op == "%") && (b == 0 || (a == INT_MIN && b == -1))) return false;
+        if (sized != nullptr && op == "-" && a < b) return false;     // a `sizeof`'s, which wraps
         if (op == "+") *out = a + b; else if (op == "-") *out = a - b; else if (op == "*") *out = a * b;
         else if (op == "/") *out = a / b; else if (op == "%") *out = a % b;
         else if (op == "&") *out = a & b; else if (op == "|") *out = a | b; else if (op == "^") *out = a ^ b;
@@ -1323,6 +1325,10 @@ bool Templates::foldUnder(syntax::NodeId id, const std::map<std::string, int> &p
         else return false;
     } else if (n.kind == syntax::Kind::Sizeof && sized != nullptr && sizedUnder(*sized, id) != nullptr) {     // a bound's `sizeof(T)`
         *out = measuredUnder(*sized, id);
+    } else if (n.kind == syntax::Kind::Cast && n.count == 1 && sized != nullptr && p_.castTypes_.count(id.v) != 0) {
+        const Type *const to = substitute(*sized, p_.castTypes_.at(id.v)).type;
+        if (to == nullptr || !to->isInteger() || !foldUnder(st.child(id, 0), params, consts, depth + 1, &a, sized)) return false;
+        *out = to->unqualified() == p_.types_.get(Kind::Bool) ? a != 0 : p_.constant_.narrowTo(a, to->unqualified());
     } else {
         return false;
     }
@@ -9203,7 +9209,7 @@ const Function &Templates::definedBy(const std::vector<Function> &fns) {
 }
 
 void Templates::staticNamed(const std::string &symbol, const std::string &name, int block, bool named) {
-    readStatics_.push_back(ReadStatic{ symbol, name, block, named, false, false, false, false, Global() });
+    readStatics_.push_back(ReadStatic{ symbol, name, block, named, false, false, false, false, Global(), syntax::NodeId() });
 }
 
 int Templates::staticAt(const std::string &symbol) const {
@@ -9212,10 +9218,28 @@ int Templates::staticAt(const std::string &symbol) const {
     return 0;
 }
 
+// Whether an expression of a read holds what a binding may change: a dependent name, or a type over the parameters that a
+// cast, a `sizeof` or a `noexcept` asks.
+bool Templates::holdsParameters(syntax::NodeId e) const {
+    const syntax::Tree &st = p_.syntaxTree_;
+    if (!e.valid()) return false;
+    const syntax::Node n = st.node(e);
+    if ((n.marks & (syntax::TypeDependent | syntax::DependentName | syntax::ValueDependent)) != 0) return true;
+    for (const std::unordered_map<std::uint32_t, const Type *> *types : { &p_.castTypes_, &p_.sizeofTypes_ }) {
+        const std::unordered_map<std::uint32_t, const Type *>::const_iterator t = types->find(e.v);
+        if (t != types->end() && t->second != nullptr && p_.dependentType(t->second)) return true;
+    }
+    for (std::uint32_t c = 0; c < n.count; c++)
+        if (holdsParameters(st.child(e, c))) return true;
+    return false;
+}
+
 // The object a read laid for one as data: an instance's too where it holds no address but another static local's of its function.
-void Templates::staticLaid(const Global &g, bool valued, bool typed) {
+void Templates::staticLaid(const Global &g, bool valued, bool typed, syntax::NodeId init) {
     const int at = staticAt(g.symbol);
     if (at == 0) return;
+    const bool folds = !valued && !typed && p_.types_.type(g.type)->isInteger() && holdsParameters(init);     // `static int n = sizeof(T);`
+    readStatics_[at - 1].sized = folds ? init : syntax::NodeId();
     readStatics_[at - 1].laid = g, readStatics_[at - 1].valued = valued, readStatics_[at - 1].typed = typed;
     readStatics_[at - 1].data = !valued || g.init.size() == 1;
     for (const GlobalPiece &piece : g.init)
@@ -9232,7 +9256,8 @@ bool Templates::staticMakes(syntax::NodeId var) const {
     const std::unordered_map<std::uint32_t, const Type *>::const_iterator cast = init.valid() ? p_.castTypes_.find(init.v) : p_.castTypes_.end();
     if (readStatics_[at - 1].typed)     // `static T v;`, `static T v = T();`: madeWithoutReplay's zero where T is a scalar
         return n.count == 0 || (init.valid() && p_.syntaxTree_.node(init).count == 0 && cast != p_.castTypes_.end() && cast->second == l.type->unqualified());
-    return !p_.dependentType(l.type) && (readStatics_[at - 1].valued || !p_.syntaxTree_.holds(var, syntax::ValueDependent));     // valued: valueShape's fold
+    if (p_.dependentType(l.type)) return false;
+    return readStatics_[at - 1].valued || !holdsParameters(var) || readStatics_[at - 1].sized.valid();     // valued: valueShape's fold
 }
 
 // Each static local of a read's own frame with the symbol `owner`, made from that read, names it by - in the read's order, as
@@ -9607,6 +9632,13 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
         g.name = g.symbol = named.made, g.isStatic = !shared, g.isInline = shared;
         for (GlobalPiece &piece : g.init) piece.symbol = staticLocalUnder(sp.symbol, piece.symbol);
         if (e.valued) g.init[0].value = b->second.laid.at(named.read);
+        if (e.sized.valid()) {
+            long long v = 0;
+            if (g.init.size() != 1 || !foldUnder(e.sized, std::map<std::string, int>(), std::map<std::string, int>(), 0, &v, &s))
+                return *why = "a static local, its value one the binding gives and foldUnder does not", false;
+            const Type *const to = named.type->unqualified();
+            g.init[0].value = to == p_.types_.get(Kind::Bool) ? v != 0 : p_.constant_.narrowTo(v, to);
+        }
         if (e.typed) g.type = TypeTable::id(named.type), g.isConst = named.type->isConst();
         if (e.typed && g.hasInit) g.init.assign(1, GlobalPiece{ 0, named.type->size(p_.target_), 0, std::string() });
     }

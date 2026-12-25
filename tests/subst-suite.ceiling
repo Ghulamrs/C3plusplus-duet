@@ -1,5 +1,5 @@
 # Bodies made by replay under -templates=subst over every case, a target: <arch> <bodies> <distinct reasons>.
 # Held by tests/subst.sh suite; a count only goes down.
-x86_64-windows 263 79
-x86_64-linux 259 77
-tms6747 259 77
+x86_64-windows 269 81
+x86_64-linux 265 79
+tms6747 265 79

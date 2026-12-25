@@ -511,6 +511,7 @@ Kept Parser::declarationBody() {
             const std::size_t mine = locals_.size() - 1;
             Init dynamic;
             bool dependentInit = false;
+            syntax::NodeId laidFrom;
             if (parenInit || consume("=") || atBracedInitialiser(d.name)) {
                 OverloadTarget hold(*this, d.type);
                 Init in = parenInit ? parenthesisedInitialiser(d)
@@ -519,6 +520,7 @@ Kept Parser::declarationBody() {
                     d.type = types_.arrayOf(d.type->pointee(),
                                             inferredLength(in, d.type->pointee(), d.pos));
                 dependentInit = d.type->isConst() && valueDependentRead(syn(in.value));
+                if (in.value != nullptr) laidFrom = in.value->syntax();
                 const sema::Constexpr::StandIn standIn(constant_, dependentInit);
                 // [stmt.dcl]/4: one that is not a constant expression is initialised the
                 // first time control passes, under the guard a constructor gets; a constant
@@ -551,7 +553,7 @@ Kept Parser::declarationBody() {
             current_->module.data.globals.back().isInline = sharedStaticLocal(symbol);
             current_->module.data.globals.back().align = quals.alignAs;
             current_->module.data.globals.back().isThreadLocal = quals.isThreadLocal;
-            if (patternBody_ && dynamic.value == nullptr && !dynamic.isList) tmpl_.staticLaid(current_->module.data.globals.back(), dependentInit, dependentType(d.type));
+            if (patternBody_ && dynamic.value == nullptr && !dynamic.isList) tmpl_.staticLaid(current_->module.data.globals.back(), dependentInit, dependentType(d.type), laidFrom);
             if (dynamic.value != nullptr || dynamic.isList) {
                 std::vector<Kept> body;
                 std::vector<InitStep> path;

@@ -872,11 +872,12 @@ public:
     void keepRead(std::size_t at, const Function &f);
     // A read's static local: what named it (Linkage::staticSymbolIn's) and, laid as data, its object - a made function's own by them.
     // valued: a const int over the parameters; typed: of a type over them, a scalar's zero under the binding
-    struct ReadStatic { std::string symbol, name; int block; bool named, data, threadLocal, valued, typed; Global laid; };
+    struct ReadStatic { std::string symbol, name; int block; bool named, data, threadLocal, valued, typed; Global laid; syntax::NodeId sized; };
     std::vector<ReadStatic> readStatics_;
     void staticNamed(const std::string &symbol, const std::string &name, int block, bool named);
     int staticAt(const std::string &symbol) const;     // its place in readStatics_ from 1; 0 where the read named none
-    void staticLaid(const Global &g, bool valued, bool typed);
+    void staticLaid(const Global &g, bool valued, bool typed, syntax::NodeId init);
+    bool holdsParameters(syntax::NodeId e) const;
     bool staticMakes(syntax::NodeId var) const;
     struct StaticMade { std::string read, made; const Type *type; };
     std::vector<StaticMade> staticsUnder(const std::vector<FrameEvent> &read, const std::string &owner, bool shared, const Substituted &s);
