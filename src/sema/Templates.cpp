@@ -3668,6 +3668,7 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
     ownEnumerator(st.child(id, 0), s);     // the walk reaches the cast before its operand
     Bound under;
     under.s = s;
+    if (needing_ != nullptr) under.s.needed.insert(under.s.needed.end(), needing_->made.begin(), needing_->made.end());
     if (calls != nullptr) under.calls = *calls;
     if (enumeratorsHeld_ != nullptr) under.enumerators = *enumeratorsHeld_;
     bound_[" operand"] = under;
@@ -3677,11 +3678,12 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
     syntax::NodeId o = st.child(id, 0);
     while (st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
     // `(T *)f(n)` or `(int)a.size()`: the walk reaches the cast before it chooses the call, so it is asked again over the chosen calls (castsAfter).
-    bool callIn = false;     // `(long)(f(n) * k)`: a call beneath it, as unchosen as the cast's own
+    bool callIn = false;     // `(long)(f(n) * k)`: a call beneath it, or an operator, as unchosen as the cast's own
     for (std::vector<syntax::NodeId> work(1, o); !work.empty() && !callIn; ) {
         const syntax::NodeId w = work.back();
         work.pop_back();
-        callIn = st.node(w).kind == syntax::Kind::Call;
+        const syntax::Kind k = st.node(w).kind;
+        callIn = k == syntax::Kind::Call || ((k == syntax::Kind::Subscript || k == syntax::Kind::Unary || k == syntax::Kind::Postfix || k == syntax::Kind::Binary) && p_.resolutions_.count(w.v) == 0);
         for (std::uint32_t c = 0; c < st.node(w).count; c++) work.push_back(st.child(w, c));
     }
     if (calls == nullptr && castsHeld_ != nullptr && callIn && (v == nullptr || p_.dependentType(v))) {
@@ -5890,6 +5892,11 @@ const Type *Templates::sizedUnder(const Substituted &s, syntax::NodeId id) const
     for (const Type *a = z->second; m == nullptr && a != nullptr && (a->isArray() || a->isReference()); a = a->isArray() ? a->pointee() : a->referent())
         if (a->isArray() && a->boundExpr() < 0) return nullptr;     // a bound the read may hold as a value, not as the parameter's
     if (m == nullptr) m = substitute(s, z->second, Keyed).type;
+    if (m != nullptr && p_.dependentType(m) && needing_ != nullptr && !needing_->made.empty()) {     // `sizeof(Arr<T, 7>)`: made at the door
+        Substituted under = s;
+        under.needed.insert(under.needed.end(), needing_->made.begin(), needing_->made.end());
+        m = substitute(under, z->second, Keyed).type;
+    }
     if (m != nullptr && p_.dependentType(m) && p_.syntaxTree_.node(id).count == 1) m = operandUnder(s, p_.syntaxTree_.child(id, 0));
     for (const Type *a = m; a != nullptr && a->unqualified()->isArray(); a = a->unqualified()->pointee())
         if (a->unqualified()->boundParam() >= 0) return nullptr;
@@ -6158,8 +6165,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const syntax::NodeId id = work.back();
         work.pop_back();
         for (std::uint32_t c = p_.syntaxTree_.node(id).count; c-- > 0; ) work.push_back(p_.syntaxTree_.child(id, c));
-        const std::unordered_map<std::uint32_t, const Type *>::const_iterator t = p_.syntaxTree_.node(id).kind == Kind::Var ? p_.declaredTypes_.find(id.v) : p_.declaredTypes_.end();
-        if (t != p_.declaredTypes_.end() && t->second != nullptr && overRead(t->second)) need(s, t->second);
+        for (const std::unordered_map<std::uint32_t, const Type *> *types : { &p_.declaredTypes_, &p_.sizeofTypes_ }) {
+            const std::unordered_map<std::uint32_t, const Type *>::const_iterator t = types->find(id.v);
+            if (t != types->end() && t->second != nullptr && overRead(t->second)) need(s, t->second);
+        }
     }
     for (int pass = 1; pass <= 2; pass++)
     for (std::vector<syntax::NodeId> work(1, body); !work.empty(); ) {
