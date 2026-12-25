@@ -9877,7 +9877,7 @@ std::string Templates::constexprMade(const PendingBody &body, const std::string 
 
 // The replay folds a const arithmetic local's initialiser, and a call there to a body still held makes that body at once
 // (Constexpr::instantiateForConstant), ahead of its batch: the made body would emit it later. Such a body replays. The fold
-// goes left to right and stops at a name that is no constant, so a call after one is never reached.
+// goes left to right and stops at a name that is no constant or a call it cannot enter, so a call after one is never reached.
 std::string Templates::foldsHeld(const std::string &symbol, std::vector<std::string> *held) const {
     const syntax::Tree &st = p_.syntaxTree_;
     const Bound &b = bound_.at(symbol);
@@ -9899,8 +9899,10 @@ std::string Templates::foldsHeld(const std::string &symbol, std::vector<std::str
                 return false;
             if (en.kind == syntax::Kind::Call) {
                 const std::map<std::uint32_t, std::size_t>::const_iterator k = b.calls.find(e.v);
-                if (k != b.calls.end()) callees.insert(p_.lookup_.functions_[k->second].symbol);
-                else if (r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Call) callees.insert(symbolUnder(r->second.symbol));
+                const std::string callee = k != b.calls.end() ? p_.lookup_.functions_[k->second].symbol
+                                         : r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Call ? symbolUnder(r->second.symbol) : std::string();
+                if (!callee.empty()) callees.insert(callee);
+                if (!enteredByFold(callee)) return false;
             }
             for (std::uint32_t c = 0; c < en.count; c++)
                 if (!reach(st.child(e, c))) return false;
@@ -9912,6 +9914,13 @@ std::string Templates::foldsHeld(const std::string &symbol, std::vector<std::str
     for (std::set<std::string>::const_iterator c = callees.begin(); c != callees.end(); ++c)
         if (heldBody(*c)) { any = true; if (held != nullptr) held->push_back(*c); }
     return any ? "a const local's initialiser calling a held member body, which the replay's fold makes ahead of its batch" : std::string();
+}
+
+// Whether the fold enters a call of `symbol` (Constexpr::functionNamed): a constexpr function it has, or a body still held, which
+// it makes. Any other ends the fold there. A constructor, or a callee the read did not name, is taken as entered.
+bool Templates::enteredByFold(const std::string &symbol) const {
+    if (symbol.empty() || symbol.find("C1E") != std::string::npos || symbol.find("C2E") != std::string::npos) return true;
+    return p_.constant_.constexprFns_.count(symbol) != 0 || heldBody(symbol);
 }
 
 // Whether `symbol` is a class specialization's member body still held for its batch.

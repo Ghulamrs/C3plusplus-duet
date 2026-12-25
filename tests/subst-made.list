@@ -1632,3 +1632,9 @@ template-subst-access x86_64-windows 8 member: substituted with no replay
 template-subst-friend-defined-in-class x86_64-windows 22 member: substituted with no replay
 template-subst-access tms6747 8 member: substituted with no replay
 template-subst-friend-defined-in-class tms6747 22 member: substituted with no replay
+template-subst-fold-ends-at-plain-call x86_64-linux 4 class: made from the read with no replay
+template-subst-fold-ends-at-plain-call x86_64-linux 12 member: substituted with no replay
+template-subst-fold-ends-at-plain-call x86_64-windows 4 class: made from the read with no replay
+template-subst-fold-ends-at-plain-call x86_64-windows 12 member: substituted with no replay
+template-subst-fold-ends-at-plain-call tms6747 4 class: made from the read with no replay
+template-subst-fold-ends-at-plain-call tms6747 12 member: substituted with no replay

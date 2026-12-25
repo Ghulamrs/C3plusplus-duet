@@ -120,6 +120,11 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
         for m in "" -templates=subst; do $CXX1 -nologo -arch $a $m -S tests/cases/template-lambda-strings.cpp -o "$OUT/strings$m.s" > /dev/null 2>&1; done
         cmp -s "$OUT/strings.s" "$OUT/strings-templates=subst.s" || { echo "FAIL template-lambda-strings ($a): its strings in another order under substitution"; bad=$((bad + 1)); }
     done
+    # A made body makes no callee ahead of itself that the replay's fold never reaches: the default mode's order of functions.
+    for a in x86_64-linux x86_64-windows tms6747; do
+        for m in "" -templates=subst; do $CXX1 -nologo -arch $a $m -S tests/cases/template-subst-fold-ends-at-plain-call.cpp -o "$OUT/foldends$m.s" > /dev/null 2>&1; done
+        cmp -s "$OUT/foldends.s" "$OUT/foldends-templates=subst.s" || { echo "FAIL template-subst-fold-ends-at-plain-call ($a): its functions in another order under substitution"; bad=$((bad + 1)); }
+    done
     # template-subst and template-subst-refused, decision ii's two: every body M8.2's, none by reason, the stand-in taking none.
     for p in template-subst template-subst-refused; do for how in plain check g; do
         grep -q '^template-census: .* by-substitution=0$' "$OUT/$p.$how" || { echo "FAIL $p ($how): the stand-in substituted"; bad=$((bad + 1)); }
