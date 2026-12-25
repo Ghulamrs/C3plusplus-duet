@@ -1,3 +1,3 @@
 arm64-darwin  clang calls `__cxa_free_exception` where the operand of a throw may throw itself: emission, not spelling (1 names).
 x86_64-linux  clang calls `__cxa_free_exception` where the operand of a throw may throw itself: emission, not spelling; beside it C1 and D1 forms (3 names).
-x86_64-windows  OPEN, owed: a thrown enumerator's ThrowInfo is its int's, `_TI1H`, where clang writes `_TI1?AW4Level@@`; the ThrowInfo of a `const short *` is `_TI2CPEAF`, the order cl writes (ssa-ms-throw.nonames), and `_TIC2PEAF` by clang (8 names).
+x86_64-windows  the ThrowInfo of a `const short *`: cxx1 writes `_TI2CPEAF`, as cl writes (ssa-ms-throw.nonames), where clang writes `_TIC2PEAF`; and clang emits two more catchable-type arrays for `int`, `_CTA1H.1` and `_CTA1H.2`, an LLVM uniquing artefact referenced by nothing, as in function-try-block.nonames (4 names).
