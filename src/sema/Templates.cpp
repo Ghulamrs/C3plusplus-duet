@@ -3488,7 +3488,7 @@ const Type *Templates::classPrvalue(syntax::NodeId id, const Substituted &s) {
         f = nullptr;
     const Type *ret = f != nullptr && f->isFunction() && !p_.dependentType(f->returns()) ? f->returns() : nullptr;
     const Type *over = ret == nullptr && st.node(callee).kind == syntax::Kind::Member && needing_ != nullptr ? overReadObject(callee, s) : nullptr;
-    if (over != nullptr && memberCallOn(id, s, std::map<std::uint32_t, std::size_t>(), over, st.text(callee).substr(1), &chosen, &f).empty())
+    if (over != nullptr && memberCallOn(id, s, std::map<std::uint32_t, std::size_t>(), over, st.text(callee).substr(st.text(callee)[0] == '-' ? 2 : 1), &chosen, &f).empty())
         ret = p_.lookup_.functions_[chosen].returns;     // `a.base()`, `a` of a class the read named over its parameter
     if (ret == nullptr || ret->isReference() || !ret->unqualified()->isStructOrUnion() || !ret->unqualified()->isComplete()) return nullptr;
     return ret->unqualified()->hasDestructor() ? nullptr : ret->unqualified();
@@ -3822,19 +3822,24 @@ const Type *Templates::fixedObjectClass(syntax::NodeId member) const {
 }
 
 // R5 (m8r5e40): `a.f` - `a` a parameter or local whose read type names a class over the parameters (`const basic_string<C> &`),
-// that class made at first need as boundObjectType makes it, cv kept; else null. `a[i]`'s `a` alike (m8r5e64).
+// that class made at first need as boundObjectType makes it, cv kept; else null. `a[i]`'s `a` alike (m8r5e64), and what a
+// pointer or an array of them reaches: `p->f`, `(*p).f`, `p[i].f`.
 const Type *Templates::overReadObject(syntax::NodeId member, const Substituted &s) {
     const syntax::Tree &st = p_.syntaxTree_;
     const bool element = st.node(member).kind == syntax::Kind::Subscript && st.node(member).count == 2;
-    if (!element && (st.node(member).count != 1 || st.text(member).compare(0, 1, ".") != 0)) return nullptr;
+    const bool arrow = !element && st.text(member).compare(0, 2, "->") == 0;
+    if (!element && (st.node(member).count != 1 || (!arrow && st.text(member).compare(0, 1, ".") != 0))) return nullptr;
     syntax::NodeId o = st.child(member, 0);
     while (st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
+    const bool reached = !element && !arrow && ((st.node(o).kind == syntax::Kind::Unary && st.text(o) == "*") || st.node(o).kind == syntax::Kind::Subscript);
+    if (reached) o = st.child(o, 0);
     const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(o.v);
     if (st.node(o).kind != syntax::Kind::Name || r == p_.resolutions_.end() || r->second.what != Parser::Resolved::Local ||
         r->second.type == nullptr || !overRead(r->second.type))     // a member template's read id over its own parameter is no dependent type
         return nullptr;
     const Type *t = need(s, r->second.type).type;
     if (t != nullptr && t->isReference()) t = t->referent();
+    if (t != nullptr && (arrow || reached)) t = t->isPointer() || (reached && t->isArray()) ? t->pointee() : nullptr;
     return t != nullptr && !p_.dependentType(t) && t->unqualified()->isStructOrUnion() && t->unqualified()->isComplete() ? t : nullptr;
 }
 
@@ -6291,7 +6296,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 const Type *over = callee.valid() && p_.syntaxTree_.node(callee).kind == Kind::Member && needing_ != nullptr ? overReadObject(callee, s) : nullptr;
                 if (over != nullptr) {     // R5 (m8r5e40): `a.size()`, `a` of a class the read named over its parameter
                     const Type *full = nullptr;
-                    const std::string why = memberCallOn(id, s, *calls, over, p_.syntaxTree_.text(callee).substr(1), &chosen, &full);
+                    const std::string &t = p_.syntaxTree_.text(callee);
+                    const std::string why = memberCallOn(id, s, *calls, over, t.substr(t[0] == '-' ? 2 : 1), &chosen, &full);
                     if (!why.empty()) return why + "; its callee a member of a class the read named over its parameter";
                     const Type *rt = p_.lookup_.functions_[chosen].returns;
                     syntax::NodeId at = id;

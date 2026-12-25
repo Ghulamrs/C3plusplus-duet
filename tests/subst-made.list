@@ -1424,3 +1424,9 @@ template-subst-mcall x86_64-windows 1 member: substituted with no replay
 template-subst-mcall x86_64-windows 6 substituted with no replay
 template-subst-mcall tms6747 1 member: substituted with no replay
 template-subst-mcall tms6747 6 substituted with no replay
+template-subst-reached-object x86_64-linux 8 member: substituted with no replay
+template-subst-reached-object x86_64-linux 4 substituted with no replay
+template-subst-reached-object x86_64-windows 8 member: substituted with no replay
+template-subst-reached-object x86_64-windows 4 substituted with no replay
+template-subst-reached-object tms6747 8 member: substituted with no replay
+template-subst-reached-object tms6747 4 substituted with no replay

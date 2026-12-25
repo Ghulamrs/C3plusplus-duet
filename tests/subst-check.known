@@ -46,6 +46,8 @@ template-subst-own-reference-call x86_64-linux 1
 template-subst-own-reference-call x86_64-windows 1
 template-subst-ownlocal x86_64-linux 1
 template-subst-ownlocal x86_64-windows 1
+template-subst-reached-object x86_64-linux 1
+template-subst-reached-object x86_64-windows 1
 template-subst-return-value-init-defaults x86_64-linux 1
 template-subst-return-value-init-defaults x86_64-windows 1
 template-subst-returnclass x86_64-linux 1
