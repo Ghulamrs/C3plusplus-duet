@@ -1677,3 +1677,12 @@ nested-parse-state tms6747 2 member template: substituted with no replay
 template-subst-member-template-noexcept x86_64-linux 9 member template: substituted with no replay
 template-subst-member-template-noexcept x86_64-windows 9 member template: substituted with no replay
 template-subst-member-template-noexcept tms6747 9 member template: substituted with no replay
+template-subst-sfinaector x86_64-linux 4 member template: substituted with no replay
+template-subst-sfinaector x86_64-windows 4 member template: substituted with no replay
+template-subst-sfinaector tms6747 4 member template: substituted with no replay
+template-subst-void-cast-class-local x86_64-linux 3 member template: substituted with no replay
+template-subst-void-cast-class-local x86_64-windows 3 member template: substituted with no replay
+template-subst-void-cast-class-local tms6747 3 member template: substituted with no replay
+template-subst-void-cast-class-local x86_64-linux 4 member: substituted with no replay
+template-subst-void-cast-class-local x86_64-windows 4 member: substituted with no replay
+template-subst-void-cast-class-local tms6747 4 member: substituted with no replay

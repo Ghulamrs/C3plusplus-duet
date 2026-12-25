@@ -3687,7 +3687,7 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
     if (pointer && t.compare(0, 17, "reinterpret_cast<") == 0 && v != nullptr && v->isPointer() && apartClasses(v->pointee()->unqualified(), to->pointee()->unqualified()))
         return std::string();     // [expr.reinterpret.cast]/7: the same address
     if (pointer) return pointerCast(v, to, t.compare(0, 12, "static_cast<") == 0);
-    if (v != nullptr && v->isStructOrUnion() && convertsHeld_ != nullptr) return classCast(v, to, st.child(id, 0));
+    if (v != nullptr && v->isStructOrUnion() && (convertsHeld_ != nullptr || discardedLocal(st.child(id, 0), to))) return classCast(v, to, st.child(id, 0));
     if (v == nullptr || !v->isScalar() || v->isMemberPointer())     // `(void)p`, `(int)e` of an enumeration, `(bool)p`
         return "a cast over an operand the typed tree does not type a scalar, which the replay converts";
     // m8r5e48: `(long)(to - from)` with ptrdiff_t long - a prvalue the replay keeps as its operand, the lowering converts to itself.
@@ -3705,11 +3705,15 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
 
 // m8r5k29: `(bool)a` over a class lvalue, made by the conversion function the parser's convertNode chooses ([class.conv.fct]),
 // declared in a's own class, public, non-virtual and giving `to` itself - what the lowering's convertedCast calls.
-std::string Templates::classCast(const Type *v, const Type *to, syntax::NodeId operand) {
+// `(void)x`: a class local named and discarded, no conversion ([expr.static.cast]/6).
+bool Templates::discardedLocal(syntax::NodeId operand, const Type *to) const {
     const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator named = p_.resolutions_.find(operand.v);
-    if (p_.syntaxTree_.node(operand).kind == syntax::Kind::Name && to->isVoid() && named != p_.resolutions_.end() &&
-        named->second.what == Parser::Resolved::Local && !named->second.isVolatile)
-        return std::string();     // `(void)x`: a class local named and discarded, no conversion ([expr.static.cast]/6)
+    return p_.syntaxTree_.node(operand).kind == syntax::Kind::Name && to->isVoid() && named != p_.resolutions_.end() &&
+           named->second.what == Parser::Resolved::Local && !named->second.isVolatile;
+}
+
+std::string Templates::classCast(const Type *v, const Type *to, syntax::NodeId operand) {
+    if (discardedLocal(operand, to)) return std::string();
     if (p_.syntaxTree_.node(operand).kind != syntax::Kind::Name || to->isVoid())
         return "a cast over a class operand other than a name, or to void, which the replay converts";
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *const into = convertsHeld_ != nullptr ? convertsHeld_ : returnsConverted_;
