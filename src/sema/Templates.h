@@ -369,6 +369,7 @@ public:
     std::string literalShape(syntax::NodeId id) const;     // R5-l's census: a refused sizeof's or literal's form
     const Type *sizedUnder(const Substituted &s, syntax::NodeId id) const;     // R5-l: a dependent sizeof's type, or null
     long long measuredUnder(const Substituted &s, syntax::NodeId id) const;
+    const Type *operandNeeded(const Substituted &s, syntax::NodeId e);
     const Type *operandUnder(const Substituted &s, syntax::NodeId e) const;
     std::size_t plainRecord(syntax::NodeId call) const;
     // The first thing a read body holds apart, or empty; `calls` takes each dependent-name call's function, by its node.
@@ -500,6 +501,7 @@ public:
     std::map<std::uint32_t, int> *slotsHeld_ = nullptr;     // and its Bound::slots
     std::set<std::uint32_t> *stepsHeld_ = nullptr;     // and its Bound::steps
     bool basedOn(const Type *from, const Type *to) const;
+    bool referenceCast(syntax::NodeId id, const Type *to, const Substituted &s);
     bool plainTemporaryClass(const Type *cls) const;     // `C()` its zeroed bytes, the parser's plain temporary
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *convertsHeld_ = nullptr;     // m8r5k29: the function door's Bound::converts
     std::unordered_map<std::uint32_t, const Type *> operandTypes_;     // `s[j].label == t`: an operand typed after the walk

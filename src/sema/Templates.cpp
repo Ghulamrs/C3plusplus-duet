@@ -3941,7 +3941,9 @@ const Type *Templates::castObjectClass(syntax::NodeId member, const Substituted 
     while (st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
     const std::unordered_map<std::uint32_t, const Type *>::const_iterator r =
         st.node(o).kind == syntax::Kind::Cast && p_.refCastTypes_.count(o.v) == 0 ? p_.castTypes_.find(o.v) : p_.castTypes_.end();
-    const Type *c = r != p_.castTypes_.end() && r->second != nullptr ? need(s, r->second).type : nullptr;
+    const bool referred = !arrow && st.node(o).kind == syntax::Kind::Cast && p_.refCastTypes_.count(o.v) != 0;     // `static_cast<N<V> &>(l).m`
+    const Type *c = referred ? need(s, p_.refCastTypes_.at(o.v).first).type : r != p_.castTypes_.end() && r->second != nullptr ? need(s, r->second).type : nullptr;
+    if (referred && c != nullptr) return !p_.dependentType(c) && c->unqualified()->isStructOrUnion() && c->unqualified()->isComplete() ? c : nullptr;
     if (c == nullptr || p_.dependentType(c) || !(arrow ? c->isPointer() : c->isReference())) return nullptr;
     c = arrow ? c->pointee() : c->referent();
     return c->unqualified()->isStructOrUnion() && c->unqualified()->isComplete() ? c : nullptr;
@@ -4900,6 +4902,25 @@ std::string Templates::castShape(syntax::NodeId id, const Substituted &s) const 
     return "; " + form + " to " + target + (st.node(id).count == 1 ? "" : st.node(id).count == 0 ? ", no operand" : ", operands");
 }
 
+// [expr.static.cast]/2, [expr.const.cast]/4, [expr.reinterpret.cast]/11: whether cast `id` to a reference of `to` renames an lvalue the
+// binding types: to its own type, but for cv, to a base or a derived class of it, or by reinterpret_cast to any object type.
+bool Templates::referenceCast(syntax::NodeId id, const Type *to, const Substituted &s) {
+    const syntax::Tree &st = p_.syntaxTree_;
+    const std::string &t = st.text(id);
+    syntax::NodeId o = st.child(id, 0);
+    while (st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
+    const syntax::Kind k = st.node(o).kind;
+    const Type *of = k == syntax::Kind::Name || k == syntax::Kind::Member || k == syntax::Kind::Subscript || (k == syntax::Kind::Unary && st.text(o) == "*") ? operandNeeded(s, o) : nullptr;
+    if (of != nullptr && of->isReference()) of = of->referent();
+    if (of == nullptr || p_.dependentType(of) || of->isArray() || of->isFunction() || to->isArray() || to->isFunction()) return false;
+    const Type *from = of->unqualified();
+    if (t.compare(0, 17, "reinterpret_cast<") == 0 || from == to->unqualified()) return true;
+    const auto holds = [&](const Type *d, const Type *b) {
+        return d->isStructOrUnion() && b->isStructOrUnion() && d->isComplete() && !d->hasVirtualBase() && p_.accessibleBaseOffset(d, b) >= 0;
+    };
+    return t.compare(0, 12, "static_cast<") == 0 && (holds(from, to->unqualified()) || holds(to->unqualified(), from));
+}
+
 // [over.match.call]/3: `o.f(x)` or `p->f(x)` over a bound class, ranked over the class's members of that name as the replay's
 // memberCallWith ranks them; `full` the record's function type, `this` first - a base's function on the base, as it converts.
 std::string Templates::boundMemberCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -5729,6 +5750,20 @@ const Type *Templates::operandUnder(const Substituted &s, syntax::NodeId e) cons
     }
 }
 
+// operandUnder with the classes the operand's names are of made first.
+const Type *Templates::operandNeeded(const Substituted &s, syntax::NodeId e) {
+    for (std::vector<syntax::NodeId> work(1, e); needing_ != nullptr && !work.empty(); ) {
+        const syntax::NodeId id = work.back();
+        work.pop_back();
+        for (std::uint32_t c = 0; c < p_.syntaxTree_.node(id).count; c++) work.push_back(p_.syntaxTree_.child(id, c));
+        const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
+        if (r != p_.resolutions_.end() && r->second.type != nullptr && overRead(r->second.type)) need(s, r->second.type);
+    }
+    Substituted under = s;
+    if (needing_ != nullptr) under.needed.insert(under.needed.end(), needing_->made.begin(), needing_->made.end());
+    return operandUnder(under, e);
+}
+
 // What sizedUnder's type measures at the node: its size, or its alignment for a read's `alignof(T)`.
 long long Templates::measuredUnder(const Substituted &s, syntax::NodeId id) const {
     const Type *m = sizedUnder(s, id);
@@ -6426,12 +6461,16 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     if (!why.empty()) return why + castShape(id, s);
                     continue;
                 }
-                if (p_.syntaxTree_.text(id).compare(0, 12, "static_cast<") != 0 || c == p_.refCastTypes_.end())
+                if (c == p_.refCastTypes_.end())
                     return "a cast other than a static_cast to a reference, which the read records no type for" + castShape(id, s);
-                if (p_.dependentType(castUnder(s, c->second).first))
+                const Type *target = castUnder(s, c->second).first;
+                if (p_.dependentType(target) || overRead(c->second.first)) target = need(s, c->second.first).type;     // `static_cast<Node<T> &>(l)`, a class made at the cast
+                if (target != nullptr && target->isReference()) target = target->referent();
+                if (target == nullptr || p_.dependentType(target))
                     return "a static_cast to a member type of a class the binding has not made" + castShape(id, s);
-                if (p_.syntaxTree_.node(o).kind != Kind::Name || r == p_.resolutions_.end() || r->second.type == nullptr ||
-                    valueUnder(s, r->second.type)->unqualified() != castUnder(s, c->second).first->unqualified())
+                const bool moves = p_.syntaxTree_.text(id).compare(0, 12, "static_cast<") == 0 && p_.syntaxTree_.node(o).kind == Kind::Name && r != p_.resolutions_.end() &&
+                                   r->second.type != nullptr && valueUnder(s, r->second.type)->unqualified() == target->unqualified();
+                if (!moves && !referenceCast(id, target, s))
                     return "a static_cast to a reference over another type, which the replay converts" + castShape(id, s);
                 continue;
             }

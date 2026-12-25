@@ -312,6 +312,12 @@ ExprPtr Parser::staticCast(std::size_t pos) {
     if (patternBody_ && (dependentType(to) || dependentOperand(v->type()))) {
         if (to->isPointer() && v->type() != nullptr && v->type()->isPointer())     // downcastPointer's slot, if bound to one
             logFrame('C', to, 0, frameSize_, 0, nullptr, false, 0, v->type());
+        if (to->isReference() && !dependentType(to) && to->referent()->unqualified()->isStructOrUnion()) {     // `static_cast<Base &>(t)`: an object of it
+            ExprPtr obj(new Unary('*', zeroOf(types_.pointerTo(to->referent()))));
+            obj->setType(to->referent());
+            if (to->isRValueReference()) obj->setXvalue();
+            return obj;
+        }
         auto z = zeroOf(to);
         if (!dependentType(to) && to->isArithmetic()) z->setType(to->unqualified());     // `static_cast<long long>(t)`: of its written type
         return z;
@@ -513,6 +519,7 @@ ExprPtr Parser::constCast(std::size_t pos) {
     expect("(");
     ExprPtr v = expr();
     expect(")");
+    if (patternBody_ && to->isReference() && (dependentType(to) || dependentOperand(v->type()))) return zeroOf(to);
 
     if (to->isReference()) {
         v = useReference(std::move(v));

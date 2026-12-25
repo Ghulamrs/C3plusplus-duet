@@ -1473,3 +1473,9 @@ template-subst-local-enum-hides x86_64-windows 4 member: substituted with no rep
 template-subst-local-enum-hides x86_64-windows 2 substituted with no replay
 template-subst-local-enum-hides tms6747 4 member: substituted with no replay
 template-subst-local-enum-hides tms6747 2 substituted with no replay
+template-subst-reference-cast x86_64-linux 5 member: substituted with no replay
+template-subst-reference-cast x86_64-linux 3 substituted with no replay
+template-subst-reference-cast x86_64-windows 5 member: substituted with no replay
+template-subst-reference-cast x86_64-windows 3 substituted with no replay
+template-subst-reference-cast tms6747 5 member: substituted with no replay
+template-subst-reference-cast tms6747 3 substituted with no replay
