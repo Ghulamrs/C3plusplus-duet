@@ -1518,7 +1518,7 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
             continue;
         const std::map<std::uint32_t, std::size_t>::const_iterator made = calls.find(arg.v);
         const Type *back = nullptr;
-        if (st.node(arg).kind == syntax::Kind::Call && made != calls.end()) back = p_.lookup_.functions_[made->second].returns;
+        if ((st.node(arg).kind == syntax::Kind::Call || st.node(arg).kind == syntax::Kind::Unary) && made != calls.end()) back = p_.lookup_.functions_[made->second].returns;
         else if (st.node(arg).kind == syntax::Kind::Call && !chosenReturn(arg, &calls, &back).empty()) back = nullptr;
         // `sink(std::forward<T>(x))`: a call returning the reference the parameter takes, bound to what it returns
         const bool passed = back != nullptr && back->isReference() && back->isRValueReference() == f.params[q]->isRValueReference() &&
@@ -1530,7 +1530,7 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
             work.pop_back();
             const bool own = passed && id.v == arg.v;
             viaCall = !own && (calls.count(id.v) != 0 || st.node(id).kind == syntax::Kind::Call);
-            for (std::uint32_t k = own ? 1 : 0; k < st.node(id).count; k++) work.push_back(st.child(id, k));
+            for (std::uint32_t k = own && st.node(id).kind == syntax::Kind::Call ? 1 : 0; k < st.node(id).count; k++) work.push_back(st.child(id, k));
         }
         const bool based = argTypes[q]->isReference() && !f.params[q]->isRValueReference() && basedOn(argTypes[q]->referent(), f.params[q]->referent());     // `g(d)`, to a base's reference
         if (viaCall || (!passed && (!argTypes[q]->isReference() || (!based && argTypes[q]->referent()->unqualified() != f.params[q]->referent()->unqualified()) ||
