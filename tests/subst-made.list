@@ -1467,3 +1467,9 @@ template-subst-thread-local x86_64-linux 1 member: substituted with no replay
 template-subst-thread-local x86_64-linux 1 substituted with no replay
 template-subst-thread-local x86_64-windows 1 member: substituted with no replay
 template-subst-thread-local x86_64-windows 1 substituted with no replay
+template-subst-local-enum-hides x86_64-linux 4 member: substituted with no replay
+template-subst-local-enum-hides x86_64-linux 2 substituted with no replay
+template-subst-local-enum-hides x86_64-windows 4 member: substituted with no replay
+template-subst-local-enum-hides x86_64-windows 2 substituted with no replay
+template-subst-local-enum-hides tms6747 4 member: substituted with no replay
+template-subst-local-enum-hides tms6747 2 substituted with no replay

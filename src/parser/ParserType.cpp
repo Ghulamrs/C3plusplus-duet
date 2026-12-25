@@ -2041,14 +2041,13 @@ const Type *Parser::enumSpecifier() {
         if (localEnum && defining) localEnumOwner_[named] = blockKey;
         if (readLocal && defining) readEnumWritten_[named] = prefix + tag;
         self = types_.enumType(named, underlying != nullptr ? underlying->kind() : Kind::Int);
-        if (named != written) {
-            renamed = named;
-            self->setDisplayTag(prefix + tag);
+        if (named != written || readLocal) renamed = named;
+        if (named != written) self->setDisplayTag(prefix + tag);
+        if (named != written || (readLocal && defining)) {
             const std::map<std::string, const Type *>::const_iterator was = localTypes_.find(tagKey("enum", tag));
             localTypeUndo_.push_back(LocalTypeUndo{ tagKey("enum", tag), was == localTypes_.end() ? nullptr : was->second });
             localTypes_[tagKey("enum", tag)] = self;
         }
-        else if (readLocal) renamed = named;
         // [dcl.enum]/3: a redeclaration says the same thing about scope and base as the first.
         if (before != nullptr && before->unqualified() == self &&
             (self->isScopedEnumeration() != scoped ||
