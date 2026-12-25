@@ -1123,9 +1123,9 @@ template-subst-named-return x86_64-windows 2 member: substituted with no replay
 template-subst-named-return x86_64-windows 3 substituted with no replay
 template-subst-named-return tms6747 2 member: substituted with no replay
 template-subst-named-return tms6747 3 substituted with no replay
-template-subst-callresult x86_64-linux 16 member: substituted with no replay
-template-subst-callresult x86_64-windows 16 member: substituted with no replay
-template-subst-callresult tms6747 16 member: substituted with no replay
+template-subst-callresult x86_64-linux 19 member: substituted with no replay
+template-subst-callresult x86_64-windows 19 member: substituted with no replay
+template-subst-callresult tms6747 19 member: substituted with no replay
 template-subst-staticret x86_64-linux 16 member: substituted with no replay
 template-subst-staticret x86_64-windows 16 member: substituted with no replay
 template-subst-staticret tms6747 16 member: substituted with no replay

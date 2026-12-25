@@ -921,6 +921,7 @@ public:
     };
     std::string foldsHeld(const std::string &symbol, std::vector<std::string> *held = nullptr) const;     // why a fold makes a held body ahead
     bool enteredByFold(const std::string &symbol) const;
+    bool calledOn(syntax::NodeId body, syntax::NodeId call) const;
     bool heldBody(const std::string &symbol) const;     // a class specialization's member body still held for its batch
     struct BuiltBy { std::string symbol; const Type *signature; bool zeroed; bool defaulted; };     // zeroed: `: m()` by an implicit constructor
     typedef std::vector<std::pair<std::string, BuiltBy> > Built;     // by memberBuilt_ keys

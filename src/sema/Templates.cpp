@@ -4539,6 +4539,20 @@ bool Templates::heldUnchosen(syntax::NodeId call, const std::string &why) {
     return true;
 }
 
+// Whether `call` is the object of a member access in `body`: `call.m`, `(call).g()`.
+bool Templates::calledOn(syntax::NodeId body, syntax::NodeId call) const {
+    const syntax::Tree &st = p_.syntaxTree_;
+    for (std::vector<syntax::NodeId> work(1, body); !work.empty(); ) {
+        const syntax::NodeId id = work.back();
+        work.pop_back();
+        for (std::uint32_t c = 0; c < st.node(id).count; c++) work.push_back(st.child(id, c));
+        syntax::NodeId o = st.node(id).kind == syntax::Kind::Member && st.node(id).count != 0 ? st.child(id, 0) : syntax::NodeId();
+        while (o.valid() && st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
+        if (o.valid() && o.v == call.v) return true;
+    }
+    return false;
+}
+
 // `f().g()`: a member call on a call's result, chosen over the class the binding gives that result, recorded as the call's.
 std::string Templates::resultMemberCall(syntax::NodeId call, syntax::NodeId inner, const Substituted &s, std::map<std::uint32_t, std::size_t> *calls,
                                         std::map<std::uint32_t, const Type *> *members) {
@@ -4551,6 +4565,7 @@ std::string Templates::resultMemberCall(syntax::NodeId call, syntax::NodeId inne
     if (obj == nullptr && t.compare(0, 2, "->") == 0 && (obj = resultClass(callee, inner, s, *calls, *members, &temporary, false)) != nullptr)
         obj = temporary ? nullptr : arrowAnswer(obj, p_.syntaxTree_.child(callee, 0));     // `a[i]->f()`: the lvalue's own operator->
     const Signature *d = obj != nullptr && temporary ? p_.destructorOf(obj->unqualified()) : nullptr;     // memberTypeTemporary's rule
+    if (d != nullptr && !d->used && d->access == Access::Public && !d->deleted) p_.noteUsed(static_cast<std::size_t>(d - &p_.lookup_.functions_[0]));
     const std::string why = obj == nullptr ? std::string("a member call on a call's result the binding gives no complete class")
                           : d != nullptr && (!d->used || d->access != Access::Public || d->deleted) ? std::string("a member call on a call's class temporary whose destructor is not public or not used yet")
                                            : memberCallOn(call, s, *calls, obj, t.substr(t.compare(0, 2, "->") == 0 ? 2 : 1), &chosen, &full);
@@ -8792,6 +8807,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
     std::vector<char> tempOwed(1, 0);     // by frame: a 'T' temporary with a destructor laid, its block's pad slot not yet
     std::vector<char> tempPending(1, 0);     // m8r5e85: such a 'T' whose full expression has not ended: 'Y' owes its pad, 'X' none
     bool flushOwed = false;     // the last full expression ended held such a 'T': a return's value is kept past its destructors
+    bool resultPending = false;     // a call's temporary with a destructor in this full expression: no flag and no pad, the value kept
     std::size_t guardSlotAt = static_cast<std::size_t>(-2);     // the read step whose 'H' last laid wrapCleanups' slot
     std::vector<Frame> saved;
     std::set<int> guardedBlocks;     // the read's block groups a 'G' laid a guard in
@@ -9011,6 +9027,8 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
                     p_.lookup_.functions_[b->calls.at(a.v)].owner == p->unqualified()->tag()) slots.push_back(p->unqualified());
             }
             if (fn->returns()->isStructOrUnion()) slots.push_back(fn->returns());
+            if (fn->returns()->isStructOrUnion() && p_.destructorOf(fn->returns()) != nullptr && calledOn(b->read, call))
+                resultPending = true;     // `o.f().g()`: f's temporary, destroyed at the full expression's end
             if (slots.empty()) continue;
             r.kind = 'a', r.type = slots.front(), r.serial = 0;
             bound.insert(bound.end(), slots.begin() + 1, slots.end());
@@ -9071,7 +9089,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             const bool keeps = r.kind == 'Y' && r.node != 0 && b != nullptr && kept != b->deletes.end() && tempPending.back() &&
                                kept->second.defaulted != static_cast<std::size_t>(-1);     // endFullExpression's slot for the placement new's pointer
             if (r.kind == 'Y' && tempPending.back()) tempOwed.back() = true, ownedPads_ = ownedPads_ || saved.empty();
-            flushOwed = r.kind == 'Y' && tempPending.back(), tempPending.back() = false;
+            flushOwed = r.kind == 'Y' && (tempPending.back() || resultPending), tempPending.back() = false, resultPending = false;
             if (!keeps) continue;
             r.kind = 'a', r.type = p_.types_.pointerTo(kept->second.made), r.serial = 0, r.node = 0, castOf = nullptr;
         }
