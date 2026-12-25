@@ -1466,7 +1466,8 @@ Kept Parser::throwStatement(ExprPtr value, std::size_t pos) {
 
 std::vector<Parser::Effect> Parser::throwEffects(ExprPtr value, std::size_t pos) {
     if (patternBody_ && dependentOperand(value->type())) {   // a read's: its slot alone, the type_info and the size the arguments' to give
-        allocateFrameSlot(target_.microsoftNames() ? value->type()->unqualified() : types_.pointerTo(types_.get(Kind::Void)));
+        if (target_.microsoftNames()) logFrame('J', value->type()->unqualified(), 0, frameSize_, static_cast<int>(syn(value).v));     // the object itself
+        else allocateFrameSlot(types_.pointerTo(types_.get(Kind::Void)));
         if (!target_.microsoftNames())     // the slot's guard, where its copy may throw; with a block's pad outside a `try` and its handlers
             logFrame('E', nullptr, 0, frameSize_, static_cast<int>(pos), nullptr, tryChainLabel_.empty() && handlerResumeLabel_.empty());
         refTemps_++;

@@ -5,7 +5,7 @@
 and tms6747's are held and only go down, the next stage's work (see "R5 by Claude Duet: the Windows fallbacks to 0").
     tests/subst-fallbacks.ceiling: x86_64-windows 0
     tests/subst-fallbacks.ceiling: x86_64-linux 0
-    tests/subst-suite.ceiling: x86_64-windows 234 77
+    tests/subst-suite.ceiling: x86_64-windows 230 75
     tests/subst-suite.ceiling: x86_64-linux 230 75
     tests/subst-suite.ceiling: tms6747 230 75
 <!-- end status -->

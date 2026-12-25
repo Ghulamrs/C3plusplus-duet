@@ -1497,7 +1497,7 @@ template-subst-parameter-index tms6747 4 substituted with no replay
 template-subst-throw-value x86_64-linux 3 member: substituted with no replay
 template-subst-throw-value x86_64-linux 5 substituted with no replay
 template-subst-throw-value x86_64-windows 3 member: substituted with no replay
-template-subst-throw-value x86_64-windows 3 substituted with no replay
+template-subst-throw-value x86_64-windows 5 substituted with no replay
 template-subst-throw-value tms6747 3 member: substituted with no replay
 template-subst-throw-value tms6747 5 substituted with no replay
 template-subst-emptylist-base-throw x86_64-linux 6 member: substituted with no replay
@@ -1560,7 +1560,7 @@ template-subst-rethrow tms6747 4 substituted with no replay
 template-subst-throw-object x86_64-linux 14 member: substituted with no replay
 template-subst-throw-object x86_64-linux 6 substituted with no replay
 template-subst-throw-object x86_64-windows 14 member: substituted with no replay
-template-subst-throw-object x86_64-windows 4 substituted with no replay
+template-subst-throw-object x86_64-windows 6 substituted with no replay
 template-subst-throw-object tms6747 14 member: substituted with no replay
 template-subst-throw-object tms6747 6 substituted with no replay
 template-subst-goto x86_64-linux 2 member: substituted with no replay

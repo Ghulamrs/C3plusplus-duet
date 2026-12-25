@@ -8771,16 +8771,22 @@ static const char *frameStepName(char kind) {
     return "a step the check does not know";
 }
 
+// The type of an expression's value under `b`, no reference to it.
+const Type *Templates::typeUnder(syntax::NodeId e, const Bound &b) {
+    bound_[" kept"] = b;
+    const Type *v = p_.types_.type(Typer(p_).typeUnder(e, " kept"));
+    bound_.erase(" kept");
+    if (v != nullptr && v->isReference()) v = v->referent();
+    return v != nullptr && !p_.dependentType(v) ? v->unqualified() : nullptr;
+}
+
 // The scalar or void a full expression is under `b`, the value endFullExpression keeps for the read's dependent one (void: none):
 // what a bound call returns by value, an operator's as the Typer types it; else null.
 const Type *Templates::keptValue(syntax::NodeId e, const Bound &b) {
     const syntax::Tree &st = p_.syntaxTree_;
     if (st.node(e).kind != syntax::Kind::Call && !holdsString(st, e)) {
-        bound_[" kept"] = b;
-        const Type *v = p_.types_.type(Typer(p_).typeUnder(e, " kept"));
-        bound_.erase(" kept");
-        if (v != nullptr && v->isReference()) v = v->referent();
-        return v != nullptr && v->isScalar() && !p_.dependentType(v) ? v->unqualified() : nullptr;
+        const Type *const v = typeUnder(e, b);
+        return v != nullptr && v->isScalar() ? v : nullptr;
     }
     std::map<std::uint32_t, const Type *>::const_iterator m = b.members.find(e.v);
     if (m == b.members.end() && st.node(e).kind == syntax::Kind::Call && st.node(e).count != 0) m = b.members.find(st.child(e, 0).v);     // `throws.push_back(t)`
@@ -8916,6 +8922,12 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             if (held == nullptr) return "a delete's held pointer: a member the read typed void";
             if (held->dtor.empty()) continue;
             r.kind = 'a', r.type = p_.types_.pointerTo(held->made);
+        }
+        if (r.kind == 'J') {     // a read's `throw x`: microsoftThrow's object, its operand's type
+            const Type *u = substitute(s, r.type, At{ p_.at_ }).type;
+            if (p_.dependentType(u) && b != nullptr) u = typeUnder(syntax::NodeId(static_cast<std::uint32_t>(r.serial)), *b);
+            if (u == nullptr || p_.dependentType(u)) return "a thrown object: a type the binding does not carry";
+            r.kind = 'a', r.type = u, r.serial = 0;
         }
         if (r.kind == 'E') {     // a read's `throw x`: throwEffects's guard of the exception's storage, freed if a class's copy throws
             const Signature *copy = nullptr;
