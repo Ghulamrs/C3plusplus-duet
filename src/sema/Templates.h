@@ -474,7 +474,7 @@ public:
                                  std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members);
     std::string implicitMemberCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                                    std::size_t *chosen, const Type **full, syntax::NodeId use = syntax::NodeId());     // why `f(x)` on `this` replays (R5-c)
-    int virtualSlot(const Signature &f) const;
+    int virtualSlot(const Signature &f, const Type *object) const;
     bool foundMembers(syntax::NodeId callee) const;     // the definition's lookup found members alone ([temp.dep.candidate])
     bool overScopedCall(syntax::NodeId call) const;     // an argument is a scoped call, asked after the walk
     bool dependentStaticCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -497,6 +497,7 @@ public:
     std::vector<std::uint32_t> *casesHeld_ = nullptr;     // R6: a function body's `case` over a parameter, folded once valueShape ran
     std::map<std::uint32_t, const Type *> *plainsHeld_ = nullptr;     // and its Bound::plains
     Copies *copiesHeld_ = nullptr;     // and its Bound::copies
+    std::map<std::uint32_t, int> *slotsHeld_ = nullptr;     // and its Bound::slots
     std::set<std::uint32_t> *stepsHeld_ = nullptr;     // and its Bound::steps
     bool basedOn(const Type *from, const Type *to) const;
     bool plainTemporaryClass(const Type *cls) const;     // `C()` its zeroed bytes, the parser's plain temporary
@@ -716,6 +717,7 @@ public:
                    std::map<std::uint32_t, std::pair<std::size_t, const Type *> > converts;     // m8r5k29: a cast's class operand's conversion
                    std::map<std::uint32_t, std::pair<std::size_t, const Type *> > arrows;     // `it->m`: the operand's operator->
                    std::map<std::uint32_t, std::pair<long long, const Type *> > enumerators;     // `T::e`: an enumerator of the bound class
+                   std::map<std::uint32_t, int> slots;     // a virtual member call: its slot in the table of its object's class
                      std::map<std::uint32_t, Named> names;     // `T::s`, `B<T>::m`: a name the read left to the binding
                      std::set<std::uint32_t> steps;     // a call's argument converted to a base's pointer or reference at a nonzero offset
                    std::map<std::uint32_t, const Type *> params;     // a parameter's `var` the binding does not carry: the made function's own

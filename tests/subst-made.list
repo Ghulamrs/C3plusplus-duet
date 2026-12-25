@@ -1412,3 +1412,15 @@ template-subst-vector-assign-count x86_64-windows 2 substituted with no replay
 template-subst-vector-assign-count tms6747 1 member template: substituted with no replay
 template-subst-vector-assign-count tms6747 42 member: substituted with no replay
 template-subst-vector-assign-count tms6747 2 substituted with no replay
+template-subst-virtual-call x86_64-linux 21 member: substituted with no replay
+template-subst-virtual-call x86_64-linux 2 substituted with no replay
+template-subst-virtual-call x86_64-windows 21 member: substituted with no replay
+template-subst-virtual-call x86_64-windows 2 substituted with no replay
+template-subst-virtual-call tms6747 21 member: substituted with no replay
+template-subst-virtual-call tms6747 2 substituted with no replay
+template-subst-mcall x86_64-linux 1 member: substituted with no replay
+template-subst-mcall x86_64-linux 6 substituted with no replay
+template-subst-mcall x86_64-windows 1 member: substituted with no replay
+template-subst-mcall x86_64-windows 6 substituted with no replay
+template-subst-mcall tms6747 1 member: substituted with no replay
+template-subst-mcall tms6747 6 substituted with no replay

@@ -955,7 +955,8 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     struct CopiesBack { Copies *&at, *was; ~CopiesBack() { at = was; } } copiesBack = { copiesHeld_, copiesHeld_ };
     copiesHeld_ = &made.copies;
     struct StepsBack { std::set<std::uint32_t> *&at, *was; ~StepsBack() { at = was; } } stepsBack = { stepsHeld_, stepsHeld_ };
-    stepsHeld_ = &made.steps;
+    struct SlotsBack { std::map<std::uint32_t, int> *&at, *was; ~SlotsBack() { at = was; } } slotsBack = { slotsHeld_, slotsHeld_ };
+    stepsHeld_ = &made.steps, slotsHeld_ = &made.slots;
     bool trailing = false;
     const std::size_t bodyAt = bodyBrace(sp.start, &trailing);     // where the replay's nrvoNamed reads from
     std::vector<std::uint32_t> returnedOperators;
@@ -5187,7 +5188,10 @@ std::string Templates::memberCallOn(syntax::NodeId call, const Substituted &s, c
         *full = nullptr, *chosen = viable[static_cast<std::size_t>(best)];
         return std::string();
     }
-    if (f.isVirtual) return "a bound class's virtual member function, which the replay calls through its slot";
+    const int slot = f.isVirtual ? virtualSlot(f, plain) : -1;
+    if (f.isVirtual && (slot < 0 || slotsHeld_ == nullptr || name.compare(0, 8, "operator") == 0))
+        return "a bound class's virtual member function, which the replay calls through its slot";
+    if (slot >= 0) (*slotsHeld_)[call.v] = (*slotsHeld_)[p_.syntaxTree_.child(call, 0).v] = slot;
     if (obj->isConst() && !f.constThis) return "a bound class's non-const member function on a const object, which the replay refuses";
     std::vector<const Type *> params(1, p_.types_.pointerTo(f.constThis ? p_.types_.withConst(owner) : owner));
     params.insert(params.end(), f.params.begin(), f.params.end());
@@ -5266,8 +5270,10 @@ std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted
     const std::vector<const Type *> params(ft->params().begin() + 1, ft->params().end());
     for (std::size_t k = 0; set != nullptr && k < set->size(); k++) {
         const Signature &f = p_.lookup_.functions_[(*set)[k]];
-        if (f.params != params || f.constThis != self->isConst() || f.isStaticMember || f.isVirtual != (r.vslot >= 0) || f.deleted || f.returns != ft->returns()) continue;
-        if (f.isVirtual && virtualSlot(f) < 0) return "a virtual member function called through `this`, in no table of its class";
+        if (f.params != params || f.constThis != self->isConst() || f.isStaticMember || (!f.isVirtual && r.vslot >= 0) || f.deleted || f.returns != ft->returns()) continue;
+        const int slot = f.isVirtual ? virtualSlot(f, made) : -1;     // overriding what a base over the parameters declares, too
+        if (f.isVirtual && (slot < 0 || slotsHeld_ == nullptr)) return "a virtual member function called through `this`, in no table of its class";
+        if (slot >= 0) (*slotsHeld_)[call.v] = (*slotsHeld_)[st.child(call, 0).v] = slot;
         // A reference parameter or a type-dependent argument: the set ranked over the bound argument types as requestCall ranks it,
         // the read's choice its best, each reference binding its lvalue as it is (bindsAsItIs) - a class's by `&` alone.
         std::vector<const Type *> argTypes;
@@ -5285,11 +5291,13 @@ std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted
     return "a member call through `this` whose function the bound class does not declare with the read's signature";
 }
 
-// The slot of virtual function `f` in its class's table, as memberCallWith finds it; -1 for none.
-int Templates::virtualSlot(const Signature &f) const {
-    const std::map<std::string, std::vector<VSlot> >::const_iterator t = p_.classes_.vtables_.find(f.owner);
-    for (std::size_t i = 0; t != p_.classes_.vtables_.end() && i < t->second.size(); i++)
-        if (p_.classes_.overrides(t->second[i], f.name, f.params, f.constThis, f.refThis)) return static_cast<int>(i);
+// The slot of virtual function `f` in the table of the object's class, else its own class's, as memberCallWith finds it; -1 for none.
+int Templates::virtualSlot(const Signature &f, const Type *object) const {
+    for (const std::string *owner : { &object->unqualified()->tag(), &f.owner }) {
+        const std::map<std::string, std::vector<VSlot> >::const_iterator t = p_.classes_.vtables_.find(*owner);
+        for (std::size_t i = 0; t != p_.classes_.vtables_.end() && i < t->second.size(); i++)
+            if (p_.classes_.overrides(t->second[i], f.name, f.params, f.constThis, f.refThis)) return static_cast<int>(i);
+    }
     return -1;
 }
 
@@ -13910,7 +13918,8 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     struct CopiesBack { Copies *&at, *was; ~CopiesBack() { at = was; } } copiesBack = { copiesHeld_, copiesHeld_ };
     copiesHeld_ = &made->copies;
     struct StepsBack { std::set<std::uint32_t> *&at, *was; ~StepsBack() { at = was; } } stepsBack = { stepsHeld_, stepsHeld_ };
-    stepsHeld_ = &made->steps;
+    struct SlotsBack { std::map<std::uint32_t, int> *&at, *was; ~SlotsBack() { at = was; } } slotsBack = { slotsHeld_, slotsHeld_ };
+    stepsHeld_ = &made->steps, slotsHeld_ = &made->slots;
     std::vector<std::uint32_t> casts, *const outerCasts = castsHeld_;
     castsHeld_ = &casts;
     std::vector<Passed> passes, *const outerPassed = passedHeld_;
