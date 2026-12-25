@@ -511,6 +511,7 @@ void Parser::emitAggregate(const std::string &name, std::vector<InitStep> &path,
 
 void Parser::emitInit(const std::string &name, std::vector<InitStep> &path,
                       const Type *type, Init &in, std::vector<Effect> &out) {
+    if (patternBody_ && in.isList && !type->isComplete() && dependentType(type)) return;     // its members are the binding's
     // Value-initialisation, which for everything that reaches here is zeroing:
     // a class with a constructor to run never does, the declaration parser
     // takes that shape before an `Init` is built for it.

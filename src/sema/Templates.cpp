@@ -2658,9 +2658,37 @@ std::string Templates::ownedShape(syntax::NodeId var, const Type *cls, bool arra
     if (d != nullptr && (d->access != Access::Public || d->deleted)) return "a class whose destructor is not public";
     if (param) return std::string();     // R5 (m8r5e80): Itanium's caller destroys it, Microsoft's callee as a local
     const std::unordered_map<std::uint32_t, int>::const_iterator form = p_.varForms_.find(var.v);
-    if (form != p_.varForms_.end() && form->second >= 2) return "a braced initialiser";
+    if (form != p_.varForms_.end() && form->second >= 2) return plainAggregate(cls) ? std::string() : "a braced initialiser";
     const std::unordered_map<std::uint32_t, Parser::LocalBuilt>::const_iterator l = p_.localBuilt_.find(var.v);
     return l != p_.localBuilt_.end() && l->second.defaulted ? "the read's constructor with default arguments" : std::string();
+}
+
+// [dcl.init.aggr]/1 with no constructor built for a member: public members alone, each a scalar or a class copied as its bytes.
+bool Templates::plainAggregate(const Type *cls) const {
+    if (cls->kind() == Kind::Union || !cls->bases().empty() || cls->polymorphic() || cls->hasDestructor() || p_.hasMemberInitialiser(cls->tag()) ||
+        p_.lookup_.overloadsOf(Parser::constructorKey(cls->tag())) != nullptr) return false;
+    for (const Member &m : cls->members()) {
+        const Type *t = m.type->unqualified();
+        if (m.access != Access::Public || m.isBitField() || m.anonUnion != nullptr || !(t->isScalar() || (t->isStructOrUnion() && plainAggregate(t)))) return false;
+    }
+    return true;
+}
+
+// Whether `C c = { a, b };` of such a class gives each member a value of its own type, or a literal: nothing narrows or converts.
+bool Templates::fillsAggregate(syntax::NodeId var, const Type *cls, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                               const std::map<std::uint32_t, const Type *> &members) {
+    const std::vector<Member> &to = cls->members();
+    if (p_.syntaxTree_.node(var).count > to.size()) return false;
+    for (std::uint32_t c = 0; c < p_.syntaxTree_.node(var).count; c++) {
+        const syntax::NodeId v = p_.syntaxTree_.child(var, c);
+        bool lvalue = false;
+        const Type *t = armUnder(v, s, calls, members, &lvalue), *m = to[c].type->unqualified();
+        const bool literal = p_.syntaxTree_.node(v).kind == syntax::Kind::IntLit;
+        if (t == nullptr || p_.dependentType(t) || (m->isStructOrUnion() && !lvalue)) return false;
+        if (t->unqualified() != m && !(literal && m->isInteger() && m->size(p_.target_) >= t->size(p_.target_)) &&
+            !(m->isPointer() && p_.syntaxTree_.text(v) == "0")) return false;
+    }
+    return true;
 }
 
 // R5-e: the constructor that builds such a local from its declarator's values typed under the binding, as constructorFor chooses.
@@ -6654,6 +6682,12 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     }
     for (std::size_t q = 0; q < owned.size(); q++) {     // R5-e: keyed by its `var` node (Typer::boundCall, localBuilt)
         std::size_t chosen = 0;
+        const std::unordered_map<std::uint32_t, int>::const_iterator form = p_.varForms_.find(owned[q]);
+        if (form != p_.varForms_.end() && form->second >= 2) {
+            if (!fillsAggregate(syntax::NodeId(owned[q]), need(s, p_.declaredTypes_.at(owned[q])).type->unqualified(), s, *calls, *members))
+                return "a local or a parameter of a class by value, which its constructor builds: a braced initialiser, a value of another type than its member";
+            continue;
+        }
         const std::string why = ownedLocal(syntax::NodeId(owned[q]), s, *calls, &chosen);
         if (why == NotChosen && castsHeld_ != nullptr) {     // `T x(f(a))`: f is chosen after the walk (requestAll), x then (castsAfter)
             castsHeld_->push_back(owned[q]);

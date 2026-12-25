@@ -1313,3 +1313,9 @@ constructor-template tms6747 2 member: substituted with no replay
 template-subst-valueinit-dtor x86_64-linux 1 substituted with no replay
 template-subst-valueinit-dtor x86_64-windows 1 substituted with no replay
 template-subst-valueinit-dtor tms6747 1 substituted with no replay
+template-subst-aggregate-local x86_64-linux 11 member: substituted with no replay
+template-subst-aggregate-local x86_64-linux 5 substituted with no replay
+template-subst-aggregate-local x86_64-windows 11 member: substituted with no replay
+template-subst-aggregate-local x86_64-windows 5 substituted with no replay
+template-subst-aggregate-local tms6747 11 member: substituted with no replay
+template-subst-aggregate-local tms6747 5 substituted with no replay
