@@ -622,6 +622,8 @@ ExprPtr Parser::reinterpretCast(std::size_t pos) {
                            "the type has to be wide enough to hold it");
     } else if (to->isPointer() && from->isInteger()) {
         // An integer becoming an address.
+    } else if (patternBody_ && dependentType(from)) {
+        // `reinterpret_cast<const char *>(&c)` in a read: the binding types its operand.
     } else if (to->unqualified() == from->unqualified()) {
         // `reinterpret_cast<int>(n)` where n is already an int. Legal, and
         // does nothing, which is what it should do.
