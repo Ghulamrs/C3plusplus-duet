@@ -1242,11 +1242,20 @@ private:
     typedef sema::ClassLaidOut ClassLaidOut;
     const Type *completeClass(Type *type, const std::string &tag, bool specialization, ClassLaidOut &laid, std::size_t pos);
     struct BaseToLay { const Type *type; Access access; std::size_t written; };     // `written`: its place in the base list
-    std::map<const Type *, std::vector<BaseToLay> > readBases_;     // a read's bases over its parameters, left out (null: one it cannot keep)
+    struct KeptBase : sema::WrittenBase { std::size_t at; };     // `at`: its place among all the head writes
+    std::map<const Type *, std::vector<KeptBase> > readBases_;     // a read's bases over its parameters, left out
     // A read's member marked `override` or `final` whose base or own parameters wait, by its symbol: where the word stands.
     std::map<std::string, std::size_t> overridesWait_;
     bool baseWaits(const std::string &cls) const { return readLayout_ && readBases_.count(lookup_.findTypedef(cls)) != 0; }
     typedef sema::BasesLaid BasesLaid;
+    typedef sema::WrittenBase WrittenBase;
+    typedef sema::ClassHead ClassHead;
+    bool overridesOther(const std::string &cls, const std::string &name, const Type *returns, const std::vector<const Type *> &params,
+                        bool constThis, RefQual refThis, std::size_t pos);
+    void layHead(Type *type, const std::vector<WrittenBase> &written, int pack, const std::string &tag, const char *what, std::size_t pos,
+                 ClassHead *out);
+    void layTail(Type *type, ClassHead &head, bool anyVirtual, long long unionBits, int pack, int classAlign, const std::string &tag,
+                 const char *what, std::size_t pos, ClassLaidOut *laid);
     void layBases(const std::vector<BaseToLay> &order, const Type *primary, int pack, const std::string &tag, const char *what,
                   std::size_t pos, BasesLaid *out);
     static bool emptyClash(const std::vector<Type::EmptyAt> &have, const Type *t, int off);

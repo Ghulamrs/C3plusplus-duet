@@ -2300,6 +2300,22 @@ void Parser::checkNotAbstract(const Type *t, std::size_t pos,
     src_.fail(pos, why + "it has a pure virtual nothing has overridden");
 }
 
+// Whether a member of `cls` overrides a virtual of any of its bases, one whose slots did not come down too.
+bool Parser::overridesOther(const std::string &cls, const std::string &name, const Type *returns, const std::vector<const Type *> &params,
+                            bool constThis, RefQual refThis, std::size_t pos) {
+    const Type *const self = lookup_.findTypedef(cls);
+    for (std::size_t bi = 0; self != nullptr && bi < self->bases().size(); bi++) {
+        const std::map<std::string, std::vector<VSlot> >::const_iterator it = classes_.vtables_.find(self->bases()[bi].type->tag());
+        for (std::size_t i = 0; it != classes_.vtables_.end() && i < it->second.size(); i++) {
+            if (!classes_.overrides(it->second[i], name, params, constThis, refThis)) continue;
+            classes_.checkOverrideReturn(it->second[i], returns, cls, name, pos);
+            checkNotFinal(it->second[i], cls, name, pos);
+            return true;
+        }
+    }
+    return false;
+}
+
 void Parser::declareMember(const std::string &cls, const Declared &d,
                            bool constThis, RefQual refThis, Access access, bool inUnion,
                            bool isVirtual, bool isStatic, bool isPure,
@@ -2369,25 +2385,8 @@ void Parser::declareMember(const std::string &cls, const Declared &d,
         break;
     }
 
-    // **The slots that came down are the primary base's**, and a class may
-    // override a virtual of any base - a second one, or a virtual one, whose
-    // function then takes a new slot here and a thunk in that base's table.
-    if (!isVirtual)
-        if (const Type *self = lookup_.findTypedef(cls)) {
-            const std::vector<Type::BaseSpec> &bs = self->bases();
-            for (std::size_t bi = 0; bi < bs.size() && !isVirtual; bi++) {
-                std::map<std::string, std::vector<VSlot> >::const_iterator it =
-                    classes_.vtables_.find(bs[bi].type->tag());
-                if (it == classes_.vtables_.end()) continue;
-                for (std::size_t i = 0; i < it->second.size(); i++)
-                    if (classes_.overrides(it->second[i], d.name, params, constThis, refThis)) {
-                        classes_.checkOverrideReturn(it->second[i], fn->returns(), cls, d.name, d.pos);
-                        checkNotFinal(it->second[i], cls, d.name, d.pos);
-                        isVirtual = foundBase = true;
-                        break;
-                    }
-            }
-        }
+    // A virtual of another base than the primary: a new slot here, and a thunk in that base's table.
+    if (!isVirtual && overridesOther(cls, d.name, fn->returns(), params, constThis, refThis, d.pos)) isVirtual = foundBase = true;
     // [class.virtual]/4: `override` wants a base's virtual to replace, and `final` a virtual to mark.
     bool waits = baseWaits(cls);
     for (const Type *p : params) waits = waits || (readLayout_ && dependentType(p));

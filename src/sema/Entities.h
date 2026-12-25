@@ -559,6 +559,18 @@ struct BasesLaid {
     bool endsZero = false, leadsZero = false;
 };
 
+// A base as its class's head writes it.
+struct WrittenBase { const Type *type; Access access; bool isVirtual; };
+
+// A class's bases as Parser::layHead lays them, and the class's own members after them: what Parser::layTail completes.
+struct ClassHead : BasesLaid {
+    std::vector<const Type *> vbases;     // the virtual ones, one each, those behind a base too
+    std::vector<Access> vaccess;
+    std::size_t nonVirtualBases = 0;
+    int msVbptrAt = -1;
+    bool firstPolymorphic = false;
+};
+
 // A member function body written inside the class, held until the class closes.
 // `start` is the token the whole declaration begins at, so the replay re-reads the
 // return type and parameters too rather than trying to reconstruct them.

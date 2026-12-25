@@ -1,0 +1,1 @@
+x86_64-windows  a base with virtual functions that is not the first, or a virtual one, is refused by name there: cl lays it first, with vtordisp fields and thunks measured for no class yet (src/parser/ParserType.cpp, layBases and layHead).

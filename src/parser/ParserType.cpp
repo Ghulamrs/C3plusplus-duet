@@ -498,7 +498,6 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     // `class Derived : public Base {` - the base-clause, which may name more than
     // one. Default access is private for a class and public for a struct. Bases are
     // laid down in the order written, which is the order their constructors run in.
-    struct WrittenBase { const Type *type; Access access; bool isVirtual; };
     std::vector<WrittenBase> written;
     bool dependentLaid = false, dependentBase = false;     // a class door's read: a dependent base or member, in no layout
     if (readLayout_) readBases_.erase(type);
@@ -534,8 +533,10 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
             if (readLayout_ && b != nullptr && (b->kind() == Kind::TemplateParam || (b->isSpecialization() && !b->isComplete() &&
                 (dependentArgs(b->templateArgs()) || b->templateName().compare(0, 3, "$TT") == 0)))) {
                 dependentLaid = dependentBase = true;     // M8.3 slice 3j: kept by its type and access, for the class door
-                std::vector<BaseToLay> &kept = readBases_[type];
-                kept.push_back(BaseToLay{ isVirtualBase ? nullptr : b, how, written.size() + kept.size() });     // 3u: `$TT<i><int>` kept too
+                std::vector<KeptBase> &kept = readBases_[type];
+                KeptBase base;
+                base.type = b, base.access = how, base.isVirtual = isVirtualBase, base.at = written.size() + kept.size();
+                kept.push_back(base);     // 3u: `$TT<i><int>` kept too
                 if (!consume(",")) break;
                 continue;
             }
@@ -553,7 +554,6 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
             if (!consume(",")) break;
         }
     }
-    const Type *base = written.empty() ? nullptr : written[0].type;
 
     if (!peek().is("{")) {
         if (tag.empty()) src_.fail(pos, std::string(what) + " needs a tag or a body");
@@ -567,9 +567,13 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     // From here to the '}' this class is the innermost scope, which is what makes `Inner` inside it mean `Outer::Inner`.
     classStack_.push_back(type);
 
-    std::vector<Member> members;
-    int widest = 1;
-    long long bitCursor = 0;
+    ClassHead head;
+    layHead(type, written, pack, tag, what, pos, &head);
+    std::vector<Member> &members = head.members;
+    std::vector<Type::EmptyAt> &empties = head.empties;
+    int &widest = head.widest;
+    long long &bitCursor = head.bitCursor;
+    bool &endsZero = head.endsZero;
     // **The Microsoft ABI allocates bitfields in units of the declared type**, and
     // starts a new unit when the type changes or the unit fills, where Itanium packs
     // them end to end. These two track the open unit; zero means none is open.
@@ -578,133 +582,6 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     long long widestBits = 0;
     // [class.union]/4: at most one member of a union has a brace-or-equal-initializer.
     std::size_t unionInits = 0;
-
-    // **The base subobject is laid down first, at offset 0**, its members
-    // copied in at the offsets they already have - that is what the layout IS,
-    // so `d.b` needs no second search. Access travels through the inheritance.
-    const Type *primary = nullptr;
-    if (!target_.microsoftNames())
-        for (std::size_t bi = 0; bi < written.size() && primary == nullptr; bi++)
-            if (!written[bi].isVirtual && written[bi].type->hasVptr())
-                primary = written[bi].type;
-    type->setPrimaryBase(primary);
-    std::vector<std::size_t> layOrder;
-    for (std::size_t bi = 0; bi < written.size(); bi++)
-        if (!written[bi].isVirtual && written[bi].type == primary)
-            layOrder.push_back(bi);
-    for (std::size_t bi = 0; bi < written.size(); bi++)
-        if (!written[bi].isVirtual && written[bi].type != primary)
-            layOrder.push_back(bi);
-    // The non-virtual bases in that order, laid by the one path a class door's read takes too (layBases).
-    std::vector<BaseToLay> order;
-    for (std::size_t li = 0; li < layOrder.size(); li++)
-        order.push_back(BaseToLay{ written[layOrder[li]].type, written[layOrder[li]].access, layOrder[li] });
-    BasesLaid bases;
-    layBases(order, primary, pack, tag, what, pos, &bases);
-    std::vector<int> baseAt(written.size(), 0);
-    for (std::size_t li = 0; li < layOrder.size(); li++) baseAt[layOrder[li]] = bases.at[li];
-    members.swap(bases.members);
-    std::vector<Type::EmptyAt> empties;
-    empties.swap(bases.empties);
-    bitCursor = bases.bitCursor;
-    widest = bases.widest;
-    long long sizeFloor = bases.sizeFloor;
-    bool endsZero = bases.endsZero, leadsZero = bases.leadsZero;
-    // Recorded in the order written, whatever order they were laid in: the
-    // constructor and the destructor walk this list.
-    for (std::size_t bi = 0; bi < written.size(); bi++)
-        if (!written[bi].isVirtual)
-            type->addBase(written[bi].type, baseAt[bi], written[bi].access,
-                          false, true, static_cast<int>(bi));
-    const std::size_t nonVirtualBases = type->bases().size();
-    // **The virtual bases, one each, and the set is transitive.**
-    struct Gather {
-        // `Dia : D1, D2` writes no `virtual` yet lays V down, "most derived"
-        // being about the object; and the walk is clang's preorder: each
-        // direct base as written, a virtual one as met, then those behind it.
-        static void of(const Type *t, std::vector<const Type *> &out,
-                       std::vector<Access> &how, Access through) {
-            const std::vector<const Type::BaseSpec *> bs = t->directBases();
-            for (std::size_t i = 0; i < bs.size(); i++) {
-                Access a = (bs[i]->access == Access::Private ||
-                            through == Access::Private) ? Access::Private
-                         : (bs[i]->access == Access::Protected ||
-                            through == Access::Protected) ? Access::Protected
-                                                          : Access::Public;
-                if (bs[i]->isVirtual) {
-                    bool seen = false;
-                    for (std::size_t k = 0; k < out.size(); k++)
-                        if (out[k] == bs[i]->type) seen = true;
-                    if (!seen) { out.push_back(bs[i]->type); how.push_back(a); }
-                }
-                of(bs[i]->type, out, how, a);
-            }
-        }
-    };
-    std::vector<const Type *> vbases;
-    std::vector<Access> vaccess;
-    for (std::size_t bi = 0; bi < written.size(); bi++) {
-        if (written[bi].isVirtual) {
-            bool seen = false;
-            for (std::size_t k = 0; k < vbases.size(); k++)
-                if (vbases[k] == written[bi].type) seen = true;
-            if (!seen) { vbases.push_back(written[bi].type);
-                         vaccess.push_back(written[bi].access); }
-        }
-        Gather::of(written[bi].type, vbases, vaccess, written[bi].access);
-    }
-    // The ones this class *wrote* `virtual` for keep the access it wrote and
-    // are its direct bases; the rest are laid down here all the same but
-    // are not - see BaseSpec::direct.
-    std::vector<int> vwritten(vbases.size(), -1);
-    for (std::size_t bi = 0; bi < written.size(); bi++)
-        if (written[bi].isVirtual)
-            for (std::size_t k = 0; k < vbases.size(); k++)
-                if (vbases[k] == written[bi].type && vwritten[k] < 0) {
-                    vwritten[k] = static_cast<int>(bi);
-                    vaccess[k] = written[bi].access;
-                }
-
-    // **A polymorphic virtual base is refused for the Microsoft ABI**: cl
-    // reaches its functions through vtordisp fields and thunks measured for
-    // no class yet, and the Itanium machinery below is not that.
-    if (target_.microsoftNames())
-        for (std::size_t bi = 0; bi < vbases.size(); bi++)
-            if (vbases[bi]->polymorphic())
-                src_.fail(pos, "'" + tag + "' has a virtual base '" +
-                               vbases[bi]->tag() + "' with virtual functions, "
-                               "and the Microsoft ABI dispatches through that "
-                               "base with vtordisp fields and thunks of its "
-                               "own - not supported for this target yet; the "
-                               "Itanium targets and the C6000 compile it");
-    // **Recorded now, at no offset yet**, so that a member function declared
-    // below is seen to override one of theirs; where each sits is settled
-    // once the non-virtual part is measured.
-    for (std::size_t bi = 0; bi < vbases.size(); bi++)
-        type->addBase(vbases[bi], 0, vaccess[bi], true, vwritten[bi] >= 0,
-                      vwritten[bi]);
-
-
-    // **A vptr sits at offset 0**, so the members start after it - measured.
-    const bool inheritsVptr = primary != nullptr;
-
-    // **The Microsoft vbtable pointer goes after the bases**, not in front of them: cl lays `N : A,
-    // virtual V { int n; }` as A 0, vbptr 8, n 16, V 24, and `Q : A, virtual V { int q; virtual
-    // void h(); }` as vfptr 0, A 8, vbptr 16, q 24.
-    int msVbptrAt = -1;
-    if (target_.microsoftNames() && kind != Kind::Union) {
-        bool wantsVbptr = false, carried = false;
-        for (std::size_t bi = 0; bi < written.size(); bi++) {
-            if (written[bi].isVirtual) { wantsVbptr = true; continue; }
-            if (written[bi].type->hasVirtualBase()) wantsVbptr = true;
-            if (written[bi].type->vbptrOffset() >= 0) carried = true;
-        }
-        if (wantsVbptr && !carried) {
-            msVbptrAt = alignTo(static_cast<int>((bitCursor + 7) / 8), 8);
-            bitCursor = static_cast<long long>(msVbptrAt + 8) * 8;
-            if (widest < 8) widest = 8;
-        }
-    }
 
     // **The one difference between the two keywords.**
     Access access = isClass ? Access::Private : Access::Public;
@@ -1548,30 +1425,155 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     expect("}");
     classStack_.pop_back();
 
+    // The open unit's full width counts toward the class's size, not just the bits a field used in it.
+    if (msBits && msUnitBits != 0 && msUnitStart + msUnitBits > bitCursor) bitCursor = msUnitStart + msUnitBits;
+    ClassLaidOut laid;
+    layTail(type, head, !tag.empty() && !classes_.vtables_[tag].empty(), widestBits, pack, classAlign, tag, what, pos, &laid);
+    laid.dependentLaid = dependentLaid;
+    laid.dependentBase = dependentBase;
+    return completeClass(type, tag, !specializationOf.empty(), laid, pos);
+}
+
+// A class's bases, written `written`: the non-virtual ones laid (layBases), the virtual ones recorded at no offset yet, and
+// cl's vbtable pointer after them - one path for the parser's body and a class made from its read.
+void Parser::layHead(Type *type, const std::vector<WrittenBase> &written, int pack, const std::string &tag, const char *what,
+                     std::size_t pos, ClassHead *out) {
+    // **The base subobject is laid down first, at offset 0**, its members
+    // copied in at the offsets they already have - that is what the layout IS,
+    // so `d.b` needs no second search. Access travels through the inheritance.
+    const Type *primary = nullptr;
+    if (!target_.microsoftNames())
+        for (std::size_t bi = 0; bi < written.size() && primary == nullptr; bi++)
+            if (!written[bi].isVirtual && written[bi].type->hasVptr())
+                primary = written[bi].type;
+    type->setPrimaryBase(primary);
+    std::vector<std::size_t> layOrder;
+    for (std::size_t bi = 0; bi < written.size(); bi++)
+        if (!written[bi].isVirtual && written[bi].type == primary)
+            layOrder.push_back(bi);
+    for (std::size_t bi = 0; bi < written.size(); bi++)
+        if (!written[bi].isVirtual && written[bi].type != primary)
+            layOrder.push_back(bi);
+    // The non-virtual bases in that order, laid by the one path a class door's read takes too (layBases).
+    std::vector<BaseToLay> order;
+    for (std::size_t li = 0; li < layOrder.size(); li++)
+        order.push_back(BaseToLay{ written[layOrder[li]].type, written[layOrder[li]].access, layOrder[li] });
+    layBases(order, primary, pack, tag, what, pos, out);
+    std::vector<int> baseAt(written.size(), 0);
+    for (std::size_t li = 0; li < layOrder.size(); li++) baseAt[layOrder[li]] = out->at[li];
+    // Recorded in the order written, whatever order they were laid in: the
+    // constructor and the destructor walk this list.
+    for (std::size_t bi = 0; bi < written.size(); bi++)
+        if (!written[bi].isVirtual)
+            type->addBase(written[bi].type, baseAt[bi], written[bi].access,
+                          false, true, static_cast<int>(bi));
+    out->nonVirtualBases = type->bases().size();
+    // **The virtual bases, one each, and the set is transitive.**
+    struct Gather {
+        // `Dia : D1, D2` writes no `virtual` yet lays V down, "most derived"
+        // being about the object; and the walk is clang's preorder: each
+        // direct base as written, a virtual one as met, then those behind it.
+        static void of(const Type *t, std::vector<const Type *> &out,
+                       std::vector<Access> &how, Access through) {
+            const std::vector<const Type::BaseSpec *> bs = t->directBases();
+            for (std::size_t i = 0; i < bs.size(); i++) {
+                Access a = (bs[i]->access == Access::Private ||
+                            through == Access::Private) ? Access::Private
+                         : (bs[i]->access == Access::Protected ||
+                            through == Access::Protected) ? Access::Protected
+                                                          : Access::Public;
+                if (bs[i]->isVirtual) {
+                    bool seen = false;
+                    for (std::size_t k = 0; k < out.size(); k++)
+                        if (out[k] == bs[i]->type) seen = true;
+                    if (!seen) { out.push_back(bs[i]->type); how.push_back(a); }
+                }
+                of(bs[i]->type, out, how, a);
+            }
+        }
+    };
+    std::vector<const Type *> &vbases = out->vbases;
+    std::vector<Access> &vaccess = out->vaccess;
+    for (std::size_t bi = 0; bi < written.size(); bi++) {
+        if (written[bi].isVirtual) {
+            bool seen = false;
+            for (std::size_t k = 0; k < vbases.size(); k++)
+                if (vbases[k] == written[bi].type) seen = true;
+            if (!seen) { vbases.push_back(written[bi].type);
+                         vaccess.push_back(written[bi].access); }
+        }
+        Gather::of(written[bi].type, vbases, vaccess, written[bi].access);
+    }
+    // The ones this class *wrote* `virtual` for keep the access it wrote and
+    // are its direct bases; the rest are laid down here all the same but
+    // are not - see BaseSpec::direct.
+    std::vector<int> vwritten(vbases.size(), -1);
+    for (std::size_t bi = 0; bi < written.size(); bi++)
+        if (written[bi].isVirtual)
+            for (std::size_t k = 0; k < vbases.size(); k++)
+                if (vbases[k] == written[bi].type && vwritten[k] < 0) {
+                    vwritten[k] = static_cast<int>(bi);
+                    vaccess[k] = written[bi].access;
+                }
+
+    // **A polymorphic virtual base is refused for the Microsoft ABI**: cl
+    // reaches its functions through vtordisp fields and thunks measured for
+    // no class yet, and the Itanium machinery below is not that.
+    if (target_.microsoftNames())
+        for (std::size_t bi = 0; bi < vbases.size(); bi++)
+            if (vbases[bi]->polymorphic())
+                src_.fail(pos, "'" + tag + "' has a virtual base '" +
+                               vbases[bi]->tag() + "' with virtual functions, "
+                               "and the Microsoft ABI dispatches through that "
+                               "base with vtordisp fields and thunks of its "
+                               "own - not supported for this target yet; the "
+                               "Itanium targets and the C6000 compile it");
+    // **Recorded now, at no offset yet**, so that a member function declared
+    // below is seen to override one of theirs; where each sits is settled
+    // once the non-virtual part is measured.
+    for (std::size_t bi = 0; bi < vbases.size(); bi++)
+        type->addBase(vbases[bi], 0, vaccess[bi], true, vwritten[bi] >= 0,
+                      vwritten[bi]);
+
+
+    // **The Microsoft vbtable pointer goes after the bases**, not in front of them: cl lays `N : A,
+    // virtual V { int n; }` as A 0, vbptr 8, n 16, V 24, and `Q : A, virtual V { int q; virtual
+    // void h(); }` as vfptr 0, A 8, vbptr 16, q 24.
+    if (target_.microsoftNames() && type->kind() != Kind::Union) {
+        bool wantsVbptr = false, carried = false;
+        for (std::size_t bi = 0; bi < written.size(); bi++) {
+            if (written[bi].isVirtual) { wantsVbptr = true; continue; }
+            if (written[bi].type->hasVirtualBase()) wantsVbptr = true;
+            if (written[bi].type->vbptrOffset() >= 0) carried = true;
+        }
+        if (wantsVbptr && !carried) {
+            out->msVbptrAt = alignTo(static_cast<int>((out->bitCursor + 7) / 8), 8);
+            out->bitCursor = static_cast<long long>(out->msVbptrAt + 8) * 8;
+            if (out->widest < 8) out->widest = 8;
+        }
+    }
+    out->firstPolymorphic = !written.empty() && written[0].type->polymorphic();
+}
+
+// The class's members read into `head`: its vptr, its virtual bases after the non-virtual part, its size. `unionBits`: a union's widest.
+void Parser::layTail(Type *type, ClassHead &head, bool anyVirtual, long long unionBits, int pack, int classAlign, const std::string &tag,
+                     const char *what, std::size_t pos, ClassLaidOut *laid) {
+    std::vector<Member> &members = head.members;
+    int &widest = head.widest;
+    long long &bitCursor = head.bitCursor;
+    const std::size_t nonVirtualBases = head.nonVirtualBases;
     // Polymorphism is only knowable now, so the vptr slot is made here.
-    const bool anyVirtual = !tag.empty() && !classes_.vtables_[tag].empty();
     // **Polymorphic stays the language's question** - a virtual function,
     // declared or inherited - because `dynamic_cast` and `typeid` hang off it.
-    if (anyVirtual || (base != nullptr && base->polymorphic()))
+    if (anyVirtual || head.firstPolymorphic)
         type->setPolymorphic(true);
 
-    // **A written virtual base earns a vptr as surely as a virtual function
-    // does**, and does not thereby make the class polymorphic: the vptr is
-    // there to reach the base, not to dispatch.
-    bool writesVirtualBase = false;
-    for (std::size_t bi = 0; bi < written.size(); bi++)
-        if (written[bi].isVirtual) writesVirtualBase = true;
-    for (std::size_t bi = 0; bi < written.size() && !writesVirtualBase; bi++)
-        if (written[bi].type->hasVirtualBase()) writesVirtualBase = true;
+    // A written virtual base earns a vptr, to reach the base by, and makes no class polymorphic.
+    const bool writesVirtualBase = !head.vbases.empty();
 
     // **The Microsoft ABI has two pointers where Itanium has one.**
-    if (target_.microsoftNames() && kind != Kind::Union) {
-        const Type *firstNv = nullptr;
-        for (std::size_t bi = 0; bi < written.size(); bi++) {
-            if (written[bi].isVirtual) continue;
-            if (firstNv == nullptr) firstNv = written[bi].type;
-        }
-        const bool inheritsVfptr = firstNv != nullptr && firstNv->polymorphic();
+    if (target_.microsoftNames() && type->kind() != Kind::Union) {
+        const bool inheritsVfptr = nonVirtualBases != 0 && type->bases()[0].type->polymorphic();
         // **The vftable pointer goes in front of everything the class holds**,
         // bases included, and no base supplies one here.
         const int added = anyVirtual && !inheritsVfptr ? 8 : 0;
@@ -1579,27 +1581,27 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
             for (std::size_t i = 0; i < members.size(); i++)
                 members[i].offset += added;
             type->shiftBaseOffsets(added);
-            if (msVbptrAt >= 0) msVbptrAt += added;
+            if (head.msVbptrAt >= 0) head.msVbptrAt += added;
             bitCursor += static_cast<long long>(added) * 8;
             if (widest < 8) widest = 8;
         }
-        if (msVbptrAt >= 0) {
-            type->addVbptr(msVbptrAt, type, nullptr, std::string(), type);
+        if (head.msVbptrAt >= 0) {
+            type->addVbptr(head.msVbptrAt, type, nullptr, std::string(), type);
         } else if (writesVirtualBase) {
             // **Inherited, every one a base holds in its non-virtual part** (`D : C`, C : A, B has two), each keeping
             // the name it had there - cl's `??_8D@@7BA@@@` and `??_8D@@7BB@@@`.
-            const std::vector<Type::BaseSpec> &laid = type->bases();
-            for (std::size_t bi = 0; bi < laid.size(); bi++) {
-                if (laid[bi].isVirtual) continue;
-                const Type *x = laid[bi].type;
+            const std::vector<Type::BaseSpec> &bases = type->bases();
+            for (std::size_t bi = 0; bi < bases.size(); bi++) {
+                if (bases[bi].isVirtual) continue;
+                const Type *x = bases[bi].type;
                 for (const Type::VbPtr &q : x->vbptrs())
                     if (q.offset < x->nvDataSize())
-                        type->addVbptr(laid[bi].offset + q.offset, q.owner, x, q.name,
+                        type->addVbptr(bases[bi].offset + q.offset, q.owner, x, q.name,
                                        q.name == x->tag() ? nullptr : x);
             }
         }
-    } else if ((anyVirtual || writesVirtualBase) && !inheritsVptr &&
-               kind != Kind::Union) {
+    } else if ((anyVirtual || writesVirtualBase) && !(type->primaryBase() != nullptr) &&
+               type->kind() != Kind::Union) {
         // **The same rule on Itanium, and the same correction.** With no
         // primary base to take a vptr from, one goes at offset 0, in front of
         // every base (clang: `Z : A` is vptr 0, A 8, z 12).
@@ -1616,29 +1618,18 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
         if (widest < vptr) widest = vptr;
     }
 
-    // The open unit's full width counts toward the class's size, not just the
-    // bits a field used in it.
-    const long long lastBits = (msBits && msUnitBits != 0 &&
-                                msUnitStart + msUnitBits > bitCursor)
-                             ? msUnitStart + msUnitBits : bitCursor;
-    long long totalBits = (kind == Kind::Union) ? widestBits : lastBits;
+    long long totalBits = type->kind() == Kind::Union ? unionBits : bitCursor;
     // Everything above is the non-virtual part; the virtual bases follow it.
-    // **Recorded only when there are any.**
-    bool anyVirtualBase = false;
-    for (std::size_t bi = 0; bi < written.size(); bi++)
-        if (written[bi].isVirtual) anyVirtualBase = true;
-    for (std::size_t bi = 0; bi < written.size() && !anyVirtualBase; bi++)
-        if (written[bi].type->hasVirtualBase()) anyVirtualBase = true;
     // **cl rounds the non-virtual part up to the class's alignment before it
     // appends the virtual bases**, where Itanium packs them into the padding.
-    if (target_.microsoftNames() && anyVirtualBase && widest > 0)
+    if (target_.microsoftNames() && writesVirtualBase && widest > 0)
         totalBits = alignTo(static_cast<int>((totalBits + 7) / 8), widest) * 8LL;
 
-    if (anyVirtualBase)
+    if (writesVirtualBase)
         type->setNvDataSize(static_cast<int>((totalBits + 7) / 8));
 
-    for (std::size_t bi = 0; bi < vbases.size(); bi++) {
-        const Type *b = vbases[bi];
+    for (std::size_t bi = 0; bi < head.vbases.size(); bi++) {
+        const Type *b = head.vbases[bi];
         const long long byteCursor = (totalBits + 7) / 8;
         const int balign = Packed::to(b->align(target_), pack);
         const int at = static_cast<int>(alignTo(static_cast<int>(byteCursor), balign));
@@ -1651,8 +1642,8 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
             if (b->hasVirtualBase() && m.offset >= b->nvDataSize() + at) continue;
             if (m.declaredIn == nullptr) m.declaredIn = b;
             if (m.access == Access::Private) m.access = Access::Private;
-            else if (vaccess[bi] == Access::Private) m.access = Access::Private;
-            else if (vaccess[bi] == Access::Protected) m.access = Access::Protected;
+            else if (head.vaccess[bi] == Access::Private) m.access = Access::Private;
+            else if (head.vaccess[bi] == Access::Protected) m.access = Access::Protected;
             if (m.inVirtualBase == nullptr) m.inVirtualBase = b;
             members.push_back(m);
         }
@@ -1711,21 +1702,17 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                        "the 2147483647 an object here is measured in");
     if (classAlign > widest) widest = classAlign;
     int size = static_cast<int>(alignTo((totalBits + 7) / 8, widest));
-    if (sizeFloor > size) size = static_cast<int>(alignTo(static_cast<int>(sizeFloor), widest));
+    if (head.sizeFloor > size) size = static_cast<int>(alignTo(static_cast<int>(head.sizeFloor), widest));
     int align = widest;
-    if (members.empty() && totalBits == 0 && sizeFloor == 0) { size = 1; align = 1; }
+    if (members.empty() && totalBits == 0 && head.sizeFloor == 0) { size = 1; align = 1; }
     if (classAlign > align) { align = classAlign; size = static_cast<int>(alignTo(size, align)); }
-    ClassLaidOut laid;
-    laid.members.swap(members);
-    laid.totalBits = totalBits;
-    laid.size = size;
-    laid.align = align;
-    laid.endsZero = endsZero;
-    laid.leadsZero = leadsZero;
-    laid.dependentLaid = dependentLaid;
-    laid.dependentBase = dependentBase;
-    laid.empties.swap(empties);
-    return completeClass(type, tag, !specializationOf.empty(), laid, pos);
+    laid->members.swap(members);
+    laid->totalBits = totalBits;
+    laid->size = size;
+    laid->align = align;
+    laid->endsZero = head.endsZero;
+    laid->leadsZero = head.leadsZero;
+    laid->empties.swap(head.empties);
 }
 
 // Itanium's conflict list: an empty subobject of `t` placed at `off` over one of its type `have` holds already.
