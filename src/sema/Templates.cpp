@@ -6104,7 +6104,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             if (n.kind == Kind::Var && (id.v == body.v || (up.count(id.v) != 0 && p_.syntaxTree_.node(up.at(id.v)).kind == Kind::Catch))) {     // a static data member's own `var` (builtStored) or a handler's object (caughtUnder)
             } else if (readElided) {
                 elided.push_back(id.v);
-            } else if (by != nullptr && by->unqualified()->isStructOrUnion() && (overRead(v->second) || overRead(s, v->second))) {
+            } else if (by != nullptr && by->unqualified()->isStructOrUnion() && (overRead(v->second) || overRead(s, v->second) || substitute(s, v->second).type != v->second)) {
                 const auto dl = p_.declaredLocals_.find(id.v);
                 const bool param = dl != p_.declaredLocals_.end() && dl->second.isParameter;
                 const std::string why = dl == p_.declaredLocals_.end() ? std::string("a declarator the read recorded no local for")
