@@ -7,6 +7,7 @@
 #include "../Operator.h"
 #include "../Source.h"
 
+#include <algorithm>
 #include <climits>
 #include <cstring>
 
@@ -269,7 +270,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     std::size_t pos = peek().pos;
     // `#pragma pack(n)` in force here caps every alignment the layout reads.
     const int pack = src_.packAt(pos);
-    const unsigned alignasFrom = alignasRead_;
+    const unsigned alignasFrom = alignasOver_;
     if (pack != 0 && !target_.loadsUnaligned())
         src_.fail(pos, std::string("this ") + what + " is under '#pragma pack(" +
                        std::to_string(pack) + ")', and the C6000 backend loads words "
@@ -570,16 +571,8 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     ClassHead head;
     layHead(type, written, pack, tag, what, pos, &head);
     std::vector<Member> &members = head.members;
-    std::vector<Type::EmptyAt> &empties = head.empties;
-    int &widest = head.widest;
-    long long &bitCursor = head.bitCursor;
-    bool &endsZero = head.endsZero;
-    // **The Microsoft ABI allocates bitfields in units of the declared type**, and
-    // starts a new unit when the type changes or the unit fills, where Itanium packs
-    // them end to end. These two track the open unit; zero means none is open.
-    const bool msBits = target_.microsoftNames();
-    long long msUnitStart = 0, msUnitBits = 0;
-    long long widestBits = 0;
+    const bool reads = readLayout_ || patternBody_;     // its fields logged, for the classes made from the read
+    if (reads) laidClasses_[type] = LaidClass();
     // [class.union]/4: at most one member of a union has a brace-or-equal-initializer.
     std::size_t unionInits = 0;
 
@@ -962,16 +955,8 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                 if (base->members().empty())
                     src_.fail(tokens_[itemStart].pos, "declaration does not declare anything");
                 const Type *u = base;
-                const int a = Packed::to(u->align(target_), pack);
-                if (a > widest) widest = a;
-                const long long openEnd = (msBits && msUnitBits != 0) ? msUnitStart + msUnitBits : bitCursor;
-                const long long byteCursor = ((bitCursor > openEnd ? bitCursor : openEnd) + 7) / 8;
-                long long at = (kind == Kind::Union) ? 0 : alignTo(byteCursor, a);
-                // The one slot is laid as a member of the union's type would be, the empty-subobject walk included.
-                endsZero = u->endsWithZeroSized();
-                if (!target_.microsoftNames() && kind != Kind::Union)
-                    while (emptyClash(empties, u, static_cast<int>(at))) at += a;
-                addEmpties(empties, u, static_cast<int>(at));
+                const long long at = layMember(head, kind, u, 0, pack);
+                if (reads) laidClasses_[type].fields.push_back(LaidField{ u, -1, 0, true });
                 const std::vector<Member> &inner = u->members();
                 const std::vector<std::size_t> &where = anonUnionMemberPos_[u];
                 for (std::size_t i = 0; i < inner.size(); i++) {
@@ -992,10 +977,6 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                         if (memberInitNamesParam_.erase("::" + inner[i].name) != 0) memberInitNamesParam_.insert(tag + "::" + inner[i].name);
                     }
                 }
-                const long long endBits = (at + u->size(target_)) * 8;
-                if (kind == Kind::Union) { if (endBits > widestBits) widestBits = endBits; }
-                else bitCursor = endBits;
-                msUnitBits = 0;
                 at_++;
                 continue;
             }
@@ -1013,55 +994,16 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                 std::size_t cpos = peek().pos;
                 at_++;
                 long long w = constantExpression("a bit-field width");
-                if (!base->isInteger())
+                const bool later = reads && dependentType(base);     // its type the binding's to give: laid under it
+                if (!later && !base->isInteger())
                     src_.fail(cpos, "a bit-field must have an integer type, not '" +
                                     base->describe() + "'");
-                long long unitBits = base->size(target_) * 8;
-                if (w < 0 || w > unitBits)
+                if (w < 0 || (!later && w > base->size(target_) * 8LL))
                     src_.fail(cpos, "a bit-field of " + std::to_string(w) +
                                     " bits does not fit in '" + base->describe() + "'");
-                // **A zero-width bitfield does not raise the class's alignment on
-                // Itanium**, whatever its type: `{char a; int :0; char b;}` is 5
-                // bytes aligned 1 there and 2 aligned 1 on Microsoft.
-                int a = Packed::to(base->align(target_), pack);
-                if (a > widest && w != 0) widest = a;
-                if (w == 0) {
-                    // Itanium rounds the cursor to the next unit of this type, which
-                    // is what makes the next field start there. **The Microsoft ABI
-                    // asks what the `:0` interrupts**: an open unit is charged whole.
-                    if (msBits) {
-                        if (msUnitBits != 0) {
-                            bitCursor = msUnitStart + msUnitBits;
-                            msUnitBits = 0;
-                            bitCursor = alignTo(bitCursor,
-                                                static_cast<long long>(a) * 8);
-                            if (a > widest) widest = a;
-                        } else {
-                            bitCursor = alignTo(bitCursor, 8);
-                        }
-                    }
-                    else bitCursor = alignTo(bitCursor, unitBits);
-                } else if (kind != Kind::Union) {
-                    if (msBits) {
-                        if (msUnitBits != unitBits ||
-                            bitCursor - msUnitStart + w > msUnitBits) {
-                            const long long full = msUnitBits != 0
-                                ? msUnitStart + msUnitBits : bitCursor;
-                            const long long byteCursor =
-                                ((bitCursor > full ? bitCursor : full) + 7) / 8;
-                            msUnitStart = alignTo(byteCursor, a) * 8;
-                            msUnitBits = unitBits;
-                            bitCursor = msUnitStart;
-                        }
-                        bitCursor += w;
-                    } else {
-                        if (bitCursor % unitBits + w > unitBits)
-                            bitCursor = alignTo(bitCursor, unitBits);
-                        bitCursor += w;
-                    }
-                }
-                if (kind == Kind::Union && w > unitBits) w = unitBits;
-                if (kind == Kind::Union && w > widestBits) widestBits = w;
+                if (!later) layField(head, kind, base, static_cast<int>(w), pack);
+                dependentLaid = dependentLaid || later;
+                if (reads) laidClasses_[type].fields.push_back(LaidField{ base, static_cast<int>(w), 0, false });
                 if (!consume(",")) break;
                 continue;
             }
@@ -1142,10 +1084,10 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                 std::size_t cpos = peek().pos;
                 at_++;
                 long long w = constantExpression("a bit-field width");
-                if (!d.type->isInteger())
+                const bool later = reads && dependentType(d.type);
+                if (!later && !d.type->isInteger())
                     src_.fail(d.pos, "a bit-field must have an integer type, not '" +
                                      d.type->describe() + "'");
-                long long unitBits = d.type->size(target_) * 8;
                 if (w < 0)
                     src_.fail(cpos, "'" + d.name + "' has a bit-field width of " +
                                     std::to_string(w) + ", which cannot be negative");
@@ -1153,47 +1095,16 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                     src_.fail(cpos, "'" + d.name + "' has a bit-field width of 0; "
                                     "only an unnamed bit-field may be zero, and it "
                                     "means 'start the next storage unit'");
-                if (w > unitBits)
+                if (!later && w > d.type->size(target_) * 8LL)
                     src_.fail(cpos, "'" + d.name + "' is " + std::to_string(w) +
                                     " bits, which does not fit in '" +
                                     d.type->describe() + "'");
 
-                int a = Packed::to(d.type->align(target_), pack);
-                if (a > widest) widest = a;
-
-                long long at, bitOff;
-                if (kind == Kind::Union) {
-                    at = 0;
-                    bitOff = 0;
-                    if (w > widestBits) widestBits = w;
-                } else if (msBits) {
-                    // A new unit whenever the declared type is not the one that
-                    // opened the current unit, or what is open cannot hold this
-                    // field. **And a unit occupies its whole width once opened.**
-                    if (msUnitBits != unitBits ||
-                        bitCursor - msUnitStart + w > msUnitBits) {
-                        const long long full = msUnitBits != 0
-                            ? msUnitStart + msUnitBits : bitCursor;
-                        const long long byteCursor =
-                            ((bitCursor > full ? bitCursor : full) + 7) / 8;
-                        msUnitStart = alignTo(byteCursor, a) * 8;
-                        msUnitBits = unitBits;
-                        bitCursor = msUnitStart;
-                    }
-                    at = msUnitStart / 8;
-                    bitOff = bitCursor - msUnitStart;
-                    bitCursor += w;
-                } else {
-                    if (bitCursor % unitBits + w > unitBits)
-                        bitCursor = alignTo(bitCursor, unitBits);
-                    at = (bitCursor / unitBits) * d.type->size(target_);
-                    bitOff = bitCursor % unitBits;
-                    bitCursor += w;
-                }
                 refuseDuplicateMember(members, ownFrom, d.name, tag, d.pos);
-                members.push_back(Member{ d.name, d.type, static_cast<int>(at),
-                                          static_cast<int>(w),
-                                          static_cast<int>(bitOff), access,
+                dependentLaid = dependentLaid || later;
+                if (reads) laidClasses_[type].fields.push_back(LaidField{ d.type, static_cast<int>(w), 0, true });
+                const std::pair<long long, long long> at = later ? std::make_pair(0LL, 0LL) : layField(head, kind, d.type, static_cast<int>(w), pack);
+                members.push_back(Member{ d.name, d.type, static_cast<int>(at.first), static_cast<int>(w), static_cast<int>(at.second), access,
                                           isMutable });
                 members.back().isVolatile = mquals.isVolatile;
                 if (!consume(",")) break;
@@ -1344,40 +1255,11 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
             // declared type stays the reference, which makes every read dereference.
             const Type *slot = d.type->isReference()
                              ? types_.pointerTo(d.type->referent()) : d.type;
-            const Type::DependentLayout laid(readLayout_);
-            int a = Packed::to(slot->align(target_), pack);
+            const Type::DependentLayout laid(readLayout_ || patternBody_);
             refuseWeakAlignas(mquals.alignAs, slot, d.pos);
-            if (mquals.alignAs > a) a = mquals.alignAs;
-            if (a > widest) widest = a;
-            const long long openEnd = (msBits && msUnitBits != 0)
-                ? msUnitStart + msUnitBits : bitCursor;
-            long long byteCursor =
-                ((bitCursor > openEnd ? bitCursor : openEnd) + 7) / 8;
-            long long at = (kind == Kind::Union) ? 0 : alignTo(byteCursor, a);
             refuseDuplicateMember(members, ownFrom, d.name, tag, d.pos);
-            {
-                // A class-typed member, or an array of them, hands its flag on; a
-                // scalar leaves the flag as it stood. On Itanium it also steps past
-                // any empty subobject of its own type, element by element.
-                const Type *element = slot;
-                long long count = 1;
-                while (element->isArray()) { count *= element->length(); element = element->pointee(); }
-                if (element->unqualified()->isStructOrUnion()) {
-                    endsZero = element->unqualified()->endsWithZeroSized();
-                    const int each = element->size(target_);
-                    if (!target_.microsoftNames() && kind != Kind::Union) {
-                        bool clash = true;
-                        while (clash) {
-                            clash = false;
-                            for (long long i = 0; i < count && !clash; i++)
-                                clash = emptyClash(empties, element, static_cast<int>(at + i * each));
-                            if (clash) at += a;
-                        }
-                    }
-                    for (long long i = 0; i < count; i++)
-                        addEmpties(empties, element, static_cast<int>(at + i * each));
-                }
-            }
+            const long long at = layMember(head, kind, slot, mquals.alignAs, pack);
+            if (reads) laidClasses_[type].fields.push_back(LaidField{ d.type, -1, mquals.alignAs, true });
             members.push_back(Member{ d.name, d.type, static_cast<int>(at), 0, 0,
                                       access, isMutable });
             members.back().isVolatile = mquals.isVolatile;
@@ -1410,10 +1292,6 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                 if (skipMemberInitialiser()) memberInitNamesParam_.insert(tag + "::" + d.name);
                 else memberInitNamesParam_.erase(tag + "::" + d.name);
             }
-            long long endBits = (at + slot->size(target_)) * 8;
-            if (kind == Kind::Union) { if (endBits > widestBits) widestBits = endBits; }
-            else bitCursor = endBits;
-            msUnitBits = 0;          // a member that is not a bitfield closes the unit
             dependentLaid = dependentLaid || laid.met() || heldMember;
             if (!consume(",")) break;
         }
@@ -1421,14 +1299,12 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     }
     logged();
     if (log != nullptr) logOutline(*log, at_, logFrom, ownHead), logNested(*log, logFrom);
-    if (ownHead != nullptr) ownHead->pack = pack, ownHead->alignasRead = alignasRead_ != alignasFrom;
+    if (reads) laidClasses_[type].pack = pack, laidClasses_[type].align = classAlign, laidClasses_[type].over = alignasOver_ != alignasFrom;
     expect("}");
     classStack_.pop_back();
 
-    // The open unit's full width counts toward the class's size, not just the bits a field used in it.
-    if (msBits && msUnitBits != 0 && msUnitStart + msUnitBits > bitCursor) bitCursor = msUnitStart + msUnitBits;
     ClassLaidOut laid;
-    layTail(type, head, !tag.empty() && !classes_.vtables_[tag].empty(), widestBits, pack, classAlign, tag, what, pos, &laid);
+    layTail(type, head, !tag.empty() && !classes_.vtables_[tag].empty(), pack, classAlign, tag, what, pos, &laid);
     laid.dependentLaid = dependentLaid;
     laid.dependentBase = dependentBase;
     return completeClass(type, tag, !specializationOf.empty(), laid, pos);
@@ -1555,13 +1431,83 @@ void Parser::layHead(Type *type, const std::vector<WrittenBase> &written, int pa
     out->firstPolymorphic = !written.empty() && written[0].type->polymorphic();
 }
 
-// The class's members read into `head`: its vptr, its virtual bases after the non-virtual part, its size. `unionBits`: a union's widest.
-void Parser::layTail(Type *type, ClassHead &head, bool anyVirtual, long long unionBits, int pack, int classAlign, const std::string &tag,
+// A bit-field of `w` bits, its unit's byte and the bit it starts at there; an unnamed one of none starts the next unit.
+// **The Microsoft ABI allocates bit-fields in units of the declared type**, a new one when the type changes or the unit fills,
+// and a unit occupies its whole width once opened; Itanium packs them end to end.
+std::pair<long long, long long> Parser::layField(ClassHead &head, Kind kind, const Type *t, int w, int pack) {
+    const bool ms = target_.microsoftNames();
+    const long long unitBits = t->size(target_) * 8;
+    const int a = Packed::to(t->align(target_), pack);
+    long long &cursor = head.bitCursor;
+    // **A zero-width bitfield does not raise the class's alignment on Itanium**, whatever its type:
+    // `{char a; int :0; char b;}` is 5 bytes aligned 1 there and 2 aligned 1 on Microsoft.
+    if (a > head.widest && w != 0) head.widest = a;
+    if (kind == Kind::Union) {
+        if (w == 0 && !ms) cursor = alignTo(cursor, unitBits);
+        if (w > head.unionBits) head.unionBits = w;
+        return std::make_pair(0LL, 0LL);
+    }
+    if (w == 0 && !ms) cursor = alignTo(cursor, unitBits);
+    else if (w == 0 && head.msUnitBits == 0) cursor = alignTo(cursor, 8);
+    else if (w == 0) {     // cl asks what the `:0` interrupts: an open unit is charged whole
+        cursor = alignTo(head.msUnitStart + head.msUnitBits, static_cast<long long>(a) * 8);
+        head.msUnitBits = 0;
+        if (a > head.widest) head.widest = a;
+    }
+    if (w == 0) return std::make_pair(0LL, 0LL);
+    if (!ms) {
+        if (cursor % unitBits + w > unitBits) cursor = alignTo(cursor, unitBits);
+        const std::pair<long long, long long> at(cursor / unitBits * t->size(target_), cursor % unitBits);
+        cursor += w;
+        return at;
+    }
+    if (head.msUnitBits != unitBits || cursor - head.msUnitStart + w > head.msUnitBits) {
+        const long long full = head.msUnitBits != 0 ? head.msUnitStart + head.msUnitBits : cursor;
+        head.msUnitStart = alignTo((std::max(cursor, full) + 7) / 8, a) * 8;
+        head.msUnitBits = unitBits;
+        cursor = head.msUnitStart;
+    }
+    const std::pair<long long, long long> at(head.msUnitStart / 8, cursor - head.msUnitStart);
+    cursor += w;
+    return at;
+}
+
+// A data member of type `slot` (a reference's a pointer), its byte: past the open unit, and on Itanium past any empty
+// subobject of its own type, element by element.
+long long Parser::layMember(ClassHead &head, Kind kind, const Type *slot, int alignAs, int pack) {
+    const int a = std::max(Packed::to(slot->align(target_), pack), alignAs);
+    head.widest = std::max(head.widest, a);
+    const long long full = head.msUnitBits != 0 ? head.msUnitStart + head.msUnitBits : head.bitCursor;
+    long long at = kind == Kind::Union ? 0 : alignTo((std::max(head.bitCursor, full) + 7) / 8, a);
+    const Type *element = slot;
+    long long count = 1;
+    while (element->isArray()) count *= element->length(), element = element->pointee();
+    if (element->unqualified()->isStructOrUnion()) {     // a class hands its flag on; a scalar leaves it as it stood
+        head.endsZero = element->unqualified()->endsWithZeroSized();
+        const int each = element->size(target_);
+        for (bool clash = !target_.microsoftNames() && kind != Kind::Union; clash; ) {
+            clash = false;
+            for (long long i = 0; i < count && !clash; i++) clash = emptyClash(head.empties, element, static_cast<int>(at + i * each));
+            if (clash) at += a;
+        }
+        for (long long i = 0; i < count; i++) addEmpties(head.empties, element, static_cast<int>(at + i * each));
+    }
+    const long long endBits = (at + slot->size(target_)) * 8;
+    if (kind == Kind::Union) head.unionBits = std::max(head.unionBits, endBits);
+    else head.bitCursor = endBits;
+    head.msUnitBits = 0;          // a member that is not a bit-field closes the unit
+    return at;
+}
+
+// The class's members laid into `head`: its vptr, its virtual bases after the non-virtual part, its size.
+void Parser::layTail(Type *type, ClassHead &head, bool anyVirtual, int pack, int classAlign, const std::string &tag,
                      const char *what, std::size_t pos, ClassLaidOut *laid) {
     std::vector<Member> &members = head.members;
     int &widest = head.widest;
     long long &bitCursor = head.bitCursor;
     const std::size_t nonVirtualBases = head.nonVirtualBases;
+    // The open unit's full width counts toward the class's size, not just the bits a field used in it.
+    if (head.msUnitBits != 0) bitCursor = std::max(bitCursor, head.msUnitStart + head.msUnitBits);
     // Polymorphism is only knowable now, so the vptr slot is made here.
     // **Polymorphic stays the language's question** - a virtual function,
     // declared or inherited - because `dynamic_cast` and `typeid` hang off it.
@@ -1618,7 +1564,7 @@ void Parser::layTail(Type *type, ClassHead &head, bool anyVirtual, long long uni
         if (widest < vptr) widest = vptr;
     }
 
-    long long totalBits = type->kind() == Kind::Union ? unionBits : bitCursor;
+    long long totalBits = type->kind() == Kind::Union ? head.unionBits : bitCursor;
     // Everything above is the non-virtual part; the virtual bases follow it.
     // **cl rounds the non-virtual part up to the class's alignment before it
     // appends the virtual bases**, where Itanium packs them into the padding.
@@ -1946,7 +1892,6 @@ void Parser::refuseWeakAlignas(int asked, const Type *t, std::size_t pos) {
 // [dcl.align]/2 - one weaker than the type's own is ignored, not an error.
 int Parser::alignasSpecifier() {
     std::size_t pos = peek().pos;
-    alignasRead_++;
     expect("alignas");
     expect("(");
     long long asked;
@@ -1954,6 +1899,7 @@ int Parser::alignasSpecifier() {
         StorageClass sc;
         const Type *t = declarator(specifiers(&sc), true).type;
         const Type::DependentLayout laid(readLayout_);     // a read's `alignas(T)`: T's alignment its pattern's, as a member's
+        alignasOver_ += dependentType(t);
         asked = t->align(target_);
     } else {
         asked = constantExpression("an alignment");

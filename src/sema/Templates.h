@@ -781,6 +781,9 @@ public:
                             std::vector<const Type *> *wanted = nullptr);
     void laidFromRead(const Type *read, const Substituted &s, Type *type, ClassHead &head, bool anyVirtual, ClassLaidOut *laid) const;
     bool overridesOther(const std::string &tag, const Signature &f);
+    const Member *bitField(syntax::NodeId id, const Substituted &s) const;
+    bool bitFieldRead(syntax::NodeId user, syntax::NodeId of, const Substituted &s);
+    LaidClass laidAs(const Type *read) const;
     std::vector<WrittenBase> writtenUnder(const Type *read, const Substituted &s) const;
     std::string vtableHeld(const std::string &readTag, const std::string &tag, const std::map<std::string, std::string> &symbols) const;
     std::map<std::size_t, ReadHead> readHeads_;     // R3 3R-j: by start, its pack and alignas as the read took them

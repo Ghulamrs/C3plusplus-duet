@@ -1703,3 +1703,8 @@ template-subst-second-base tms6747 4 substituted with no replay
 template-subst-virtual-base x86_64-linux 8 member: substituted with no replay
 template-subst-virtual-base x86_64-windows 8 member: substituted with no replay
 template-subst-virtual-base tms6747 8 member: substituted with no replay
+template-subst-class-fields x86_64-linux 5 member: substituted with no replay
+template-subst-class-fields x86_64-windows 5 member: substituted with no replay
+template-subst-class-fields tms6747 5 member: substituted with no replay
+template-subst-class-packed x86_64-linux 2 member: substituted with no replay
+template-subst-class-packed x86_64-windows 2 member: substituted with no replay

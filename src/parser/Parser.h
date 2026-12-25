@@ -1254,8 +1254,13 @@ private:
                         bool constThis, RefQual refThis, std::size_t pos);
     void layHead(Type *type, const std::vector<WrittenBase> &written, int pack, const std::string &tag, const char *what, std::size_t pos,
                  ClassHead *out);
-    void layTail(Type *type, ClassHead &head, bool anyVirtual, long long unionBits, int pack, int classAlign, const std::string &tag,
+    void layTail(Type *type, ClassHead &head, bool anyVirtual, int pack, int classAlign, const std::string &tag,
                  const char *what, std::size_t pos, ClassLaidOut *laid);
+    std::pair<long long, long long> layField(ClassHead &head, Kind kind, const Type *t, int w, int pack);
+    long long layMember(ClassHead &head, Kind kind, const Type *slot, int alignAs, int pack);
+    typedef sema::LaidField LaidField;
+    typedef sema::LaidClass LaidClass;
+    std::map<const Type *, LaidClass> laidClasses_;     // a read class's data members in order, the unnamed bit-fields among them
     void layBases(const std::vector<BaseToLay> &order, const Type *primary, int pack, const std::string &tag, const char *what,
                   std::size_t pos, BasesLaid *out);
     static bool emptyClash(const std::vector<Type::EmptyAt> &have, const Type *t, int off);
@@ -2041,7 +2046,7 @@ private:
     std::size_t memberLogFrom_ = 0;
     typedef sema::ReadHead ReadHead;
     ReadHead *readHead_ = nullptr;     // R3 3R-j: filled at the `}` of the body that takes `memberLog_`
-    unsigned alignasRead_ = 0;     // each `alignas` read, counted
+    unsigned alignasOver_ = 0;     // each `alignas` of a type over the parameters, counted
     MemberRecord *logging_ = nullptr;     // the record of the declaration being read, while its body logs
     std::map<std::size_t, std::vector<MemberRecord> > *nestedLogs_ = nullptr;     // R3 3R-g: a nested body's own, by its class key
     bool nestedLogging_ = false;     // while a nested body logs into `nestedLogs_`

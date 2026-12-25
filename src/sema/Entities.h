@@ -194,7 +194,7 @@ struct MemberRecord {
 };
 
 // R3 3R-j: a read class's `#pragma pack` and `alignas`; 3R-l step 9: its tokens' outline before its first member (all, if none).
-struct ReadHead { int pack = 0; bool alignasRead = false; std::vector<OutlineMark> outline; };
+struct ReadHead { std::vector<OutlineMark> outline; };
 
 struct TypedefName {
     std::string name;
@@ -569,7 +569,12 @@ struct ClassHead : BasesLaid {
     std::size_t nonVirtualBases = 0;
     int msVbptrAt = -1;
     bool firstPolymorphic = false;
+    long long msUnitStart = 0, msUnitBits = 0, unionBits = 0;     // cl's open bit-field unit, none at zero; a union's widest member
 };
+
+// A class's data members as its body wrote them, the unnamed bit-fields among them: `width` a bit-field's, else -1.
+struct LaidField { const Type *type; int width, alignAs; bool named; };
+struct LaidClass { int pack = 0, align = 0; bool over = false; std::vector<LaidField> fields; };     // `over`: an alignas over the parameters
 
 // A member function body written inside the class, held until the class closes.
 // `start` is the token the whole declaration begins at, so the replay re-reads the

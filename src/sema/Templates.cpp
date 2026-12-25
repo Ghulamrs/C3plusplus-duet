@@ -5962,6 +5962,50 @@ long long Templates::measuredUnder(const Substituted &s, syntax::NodeId id) cons
     return p_.alignofs_.count(id.v) != 0 ? m->align(p_.target_) : m->size(p_.target_);
 }
 
+// The bit-field `id` names under `s`, else null.
+const Member *Templates::bitField(syntax::NodeId id, const Substituted &s) const {
+    const std::string &text = p_.syntaxTree_.text(id);
+    const std::size_t from = text.find_first_not_of("->.");
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
+    const Type *owner = nullptr;
+    if (r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Member) owner = r->second.owner != nullptr ? r->second.owner : s.from.empty() ? nullptr : s.from.back();
+    else if (p_.syntaxTree_.node(id).kind == syntax::Kind::Member) owner = operandUnder(s, p_.syntaxTree_.child(id, 0));
+    if (owner != nullptr && owner->isReference()) owner = owner->referent();
+    if (owner != nullptr && owner->isPointer()) owner = owner->pointee();
+    if (owner == nullptr || from == std::string::npos || !owner->unqualified()->isStructOrUnion()) return nullptr;
+    const Member *const m = owner->unqualified()->findMember(text.substr(from));
+    return m != nullptr && m->isBitField() ? m : nullptr;
+}
+
+// Whether `user` takes the bit-field `of`, its operand, by its value or stores to it, and binds nothing to it.
+bool Templates::bitFieldRead(syntax::NodeId user, syntax::NodeId of, const Substituted &s) {
+    typedef syntax::Kind Kind;
+    const syntax::Tree &st = p_.syntaxTree_;
+    const auto typeIn = [&](const std::unordered_map<std::uint32_t, const Type *> &types) {
+        const std::unordered_map<std::uint32_t, const Type *>::const_iterator t = types.find(user.v);
+        const Type *const to = t == types.end() || t->second == nullptr ? nullptr : p_.dependentType(t->second) ? need(s, t->second).type : t->second;
+        return to != nullptr && !to->isReference() && to->isScalar();
+    };
+    switch (st.node(user).kind) {
+    case Kind::Binary: case Kind::Assign: case Kind::ExprStmt: case Kind::If: case Kind::While: case Kind::Do: case Kind::For: case Kind::Switch: return true;
+    case Kind::Comma: return st.child(user, 0).v == of.v;
+    case Kind::Unary: return st.text(user) != "&";
+    case Kind::Return: return bodyReturns_ != nullptr && !bodyReturns_->isReference();
+    case Kind::Cast: return typeIn(p_.castTypes_);
+    case Kind::Var: return typeIn(p_.declaredTypes_);
+    case Kind::Conditional: return st.child(user, 0).v == of.v;
+    case Kind::Subscript: return st.child(user, 1).v == of.v;
+    case Kind::Call: {
+        const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(user.v);
+        const Type *const ft = r != p_.resolutions_.end() ? r->second.type : nullptr;
+        for (std::uint32_t c = 1; ft != nullptr && ft->isFunction() && c < st.node(user).count; c++)
+            if (st.child(user, c).v == of.v) return c > ft->params().size() || (!ft->params()[c - 1]->isReference() && !p_.dependentType(ft->params()[c - 1]));
+        return false;
+    }
+    default: return false;
+    }
+}
+
 static bool parameterItself(const Type *t) { return t != nullptr && t->unqualified()->kind() == Kind::TemplateParam; }
 
 std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std::map<std::uint32_t, std::size_t> *calls,
@@ -6119,6 +6163,12 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         for (std::uint32_t c = from; c < to; c++) work.push_back(p_.syntaxTree_.child(id, c)), up[p_.syntaxTree_.child(id, c).v] = id;
         if (deferred) continue;
         if ((n.marks & syntax::Unfound) != 0) return "a name no scope declares";
+        if (pass == 1 && (n.kind == Kind::Name || n.kind == Kind::Member) && bitField(id, s) != nullptr) {
+            syntax::NodeId user = id, of = id;
+            do of = user, user = up.count(of.v) != 0 ? up.at(of.v) : syntax::NodeId();
+            while (user.valid() && p_.syntaxTree_.node(user).kind == Kind::Paren);
+            if (!user.valid() || !bitFieldRead(user, of, s)) return "a bit-field whose address its use would take, which the replay refuses or copies";
+        }
         if (n.kind == Kind::Var && p_.declaredLocals_.count(id.v) != 0 && !p_.declaredLocals_.at(id.v).staticName.empty() && !staticMakes(id))
             return "a static local, its object the read's under the pattern's name, which the replay defines under its own";     // [stmt.dcl]/4
         if (pass == 1 && (n.marks & (syntax::TypeDependent | syntax::DependentName)) == 0)
@@ -11950,7 +12000,7 @@ std::string Templates::localClassesMade(syntax::NodeId body, const std::string &
         p_.lookup_.declareTypeName(closure ? qualified : p_.tagKey(r->kind() == Kind::Union ? "union" : "struct", qualified), type);
         ClassLaidOut laid;
         Parser::ClassHead head;
-        p_.layHead(type, writtenUnder(r, *s), 0, qualified, "struct", p_.at_, &head);
+        p_.layHead(type, writtenUnder(r, *s), laidAs(r).pack, qualified, "struct", p_.at_, &head);
         laidFromRead(r, *s, type, head, !p_.classes_.vtables_[qualified].empty(), &laid);
         const Type *made = p_.completeClass(type, qualified, false, laid, p_.at_);
         localsMade_[owner + " " + r->tag()] = made;
@@ -12785,6 +12835,14 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
     std::vector<std::map<std::string, long long> > nestedBounds(classes.size());
     for (std::size_t c = 1; c < classes.size(); c++)
         if (!memberBounds(classes[c], *s, params, s->values, &nestedBounds[c])) return "replayed: a nested class's bound the binding does not fold";
+    for (std::size_t c = 0; c < classes.size(); c++) {
+        const Parser::LaidClass laid = laidAs(readClass_.at(classes[c]));
+        for (const Parser::LaidField &f : laid.fields) {     // what the parser refuses by name is the replay's to refuse
+            const Type *t = f.width >= 0 || f.alignAs != 0 ? substitute(*s, f.type).type : nullptr;
+            if (t != nullptr && f.width >= 0 && (!t->isInteger() || f.width > t->size(p_.target_) * 8)) return "replayed: a bit-field its type under the binding does not hold";
+            if (t != nullptr && f.alignAs != 0 && (p_.dependentType(t) || f.alignAs < t->align(p_.target_))) return "replayed: an alignas weaker than its member's type under the binding";
+        }
+    }
     std::vector<std::size_t> dataAt;     // the data members that want ids, where the body declares them
     for (std::size_t c = 0; c < classes.size(); c++)
     for (const Member &m : readClass_.at(classes[c])->members()) {
@@ -12793,7 +12851,7 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
             if (c != 0) within.bounds = nestedBounds[c];
             return dataUnder(within, m);
         };
-        if (m.isBitField() || m.anonUnion != nullptr) return "replayed: a bit-field or an anonymous union";
+        if (m.anonUnion != nullptr) return "replayed: an anonymous union";
         const Type *t = typed(), *e = t;
         if (pointsAtOwn(m.type)) continue;     // `__hash_node *next`: a pointer, the made class once readStands maps it
         if (ownMember(m.type->unqualified())) continue;     // slice 3r: `Kind kind`, `Node *head`, likewise
@@ -12928,46 +12986,41 @@ std::vector<Parser::WrittenBase> Templates::writtenUnder(const Type *read, const
     return out;
 }
 
-// The read class's own data members under `s` after `head`'s bases, laid as the parser lays a class of no bit-field - past an
-// empty subobject of their type on Itanium - and the class's tail, the parser's own (Parser::layTail).
+// The read class's data members as its body wrote them; a closure's, which no body did, as they are.
+Parser::LaidClass Templates::laidAs(const Type *read) const {
+    const std::map<const Type *, Parser::LaidClass>::const_iterator was = p_.laidClasses_.find(read);
+    if (was != p_.laidClasses_.end()) return was->second;
+    Parser::LaidClass out;
+    for (const Member &m : read->members())
+        if (m.declaredIn == nullptr) out.fields.push_back(Parser::LaidField{ m.type, -1, 0, true });
+    return out;
+}
+
+// The read class's own data members under `s` after `head`'s bases, laid by the parser's own steps in the order they were
+// written, the unnamed bit-fields among them, and then the class's tail.
 void Templates::laidFromRead(const Type *read, const Substituted &s, Type *type, Parser::ClassHead &head, bool anyVirtual, ClassLaidOut *laid) const {
-    long long cursor = (head.bitCursor + 7) / 8, widestUnion = 0;
-    for (const Member &m : read->members()) {
-        if (m.declaredIn != nullptr) continue;     // a base's
-        const Type *t = dataUnder(s, m);
-        const Type *slot = t->isReference() ? p_.types_.pointerTo(t->referent()) : t;
-        const int a = slot->align(p_.target_);
-        long long at = read->kind() == Kind::Union ? 0 : (cursor + a - 1) / a * a;
-        const Type *element = slot;
-        long long count = 1;
-        while (element->isArray()) count *= element->length(), element = element->pointee();
-        if (element->unqualified()->isStructOrUnion()) {
-            head.endsZero = element->unqualified()->endsWithZeroSized();
-            const int each = element->size(p_.target_);
-            for (bool clash = !p_.target_.microsoftNames() && read->kind() != Kind::Union; clash; ) {
-                clash = false;
-                for (long long k = 0; k < count && !clash; k++) clash = Parser::emptyClash(head.empties, element, static_cast<int>(at + k * each));
-                if (clash) at += a;
-            }
-            for (long long k = 0; k < count; k++) Parser::addEmpties(head.empties, element, static_cast<int>(at + k * each));
-        }
-        cursor = at + slot->size(p_.target_);
-        widestUnion = std::max(widestUnion, cursor * 8);
-        head.widest = std::max(head.widest, a);
+    std::vector<const Member *> own;     // but a base's
+    for (const Member &m : read->members()) if (m.declaredIn == nullptr) own.push_back(&m);
+    const Parser::LaidClass was = laidAs(read);
+    std::size_t next = 0;
+    for (const Parser::LaidField &f : was.fields) {
+        if (!f.named) { p_.layField(head, read->kind(), substitute(s, f.type).type, f.width, was.pack); continue; }
+        const Member &m = *own[next++];
+        const Type *t = dataUnder(s, m), *slot = t->isReference() ? p_.types_.pointerTo(t->referent()) : t;
+        std::pair<long long, long long> at(0, 0);
+        if (f.width >= 0) at = p_.layField(head, read->kind(), t, f.width, was.pack);
+        else at.first = p_.layMember(head, read->kind(), slot, f.alignAs, was.pack);
         head.members.push_back(m);
         head.members.back().type = t;
-        head.members.back().offset = static_cast<int>(at);
+        head.members.back().offset = static_cast<int>(at.first), head.members.back().bitOffset = static_cast<int>(at.second);
     }
-    head.bitCursor = cursor * 8;
-    p_.layTail(type, head, anyVirtual, widestUnion, 0, 0, type->tag(), "struct", p_.at_, laid);
+    p_.layTail(type, head, anyVirtual, was.pack, was.align, type->tag(), "struct", p_.at_, laid);
 }
 
 static bool nestedAt(const std::vector<std::pair<std::size_t, std::size_t> > &nested, std::size_t t, bool within = false);
 
 // What a class made from the read cannot carry yet, by name: a pack, a member initialiser over a parameter, alignas.
 std::string Templates::fromReadWhyNot(std::size_t start) const {
-    const ReadHead &head = readHeads_.at(start);     // R3 3R-j: each answer as the read kept it
-    if (head.pack != 0) return "replayed: under '#pragma pack'";
     const std::string &readTag = readMembers_.at(start).first;
     const Type *read = readClass_.at(start);
     for (const Member &m : read->members()) {     // slice 3q: one naming no parameter, read where the replay's is
@@ -12982,7 +13035,7 @@ std::string Templates::fromReadWhyNot(std::size_t start) const {
     }
     for (const std::pair<Parser::PendingBody, std::string> &h : readBodies_.at(start))     // a nested class's: its own path's (3v)
         if (!written[h.second] && !nestedAt(nestedByPath(start), h.first.start, true)) return "replayed: a held body of no written member";
-    if (head.alignasRead) return "replayed: alignas";
+    if (laidAs(read).over) return "replayed: an alignas over the parameters";
     return std::string();
 }
 
@@ -13036,7 +13089,7 @@ const Type *Templates::classFromRead(const TemplateDecl &decl, const std::string
         if (p_.memberInitCopy_.count(readTag + "::" + m.name) != 0) p_.memberInitCopy_.insert(tag + "::" + m.name);
     }
     Parser::ClassHead head;
-    p_.layHead(type, writtenUnder(read, s), 0, tag, "struct", pos, &head);
+    p_.layHead(type, writtenUnder(read, s), laidAs(read).pack, tag, "struct", pos, &head);
     p_.lookup_.declareTypeName(p_.tagKey(kind == Kind::Union ? "union" : "struct", tag), type);
     Substituted own = s;     // a pointer to the class itself, or a typedef of it, is one to the class being made
     readStands(start, type, &own);
@@ -13790,7 +13843,7 @@ std::string Templates::classLaid(const Type *read, const Substituted &s, const T
     Parser::ClassHead head;
     Type beside(read->kind());
     const std::map<std::string, std::vector<VSlot> >::const_iterator table = p_.classes_.vtables_.find(made->tag());
-    p_.layHead(&beside, writtenUnder(read, s), 0, std::string(), "struct", p_.at_, &head);
+    p_.layHead(&beside, writtenUnder(read, s), laidAs(read).pack, std::string(), "struct", p_.at_, &head);
     laidFromRead(read, s, &beside, head, table != p_.classes_.vtables_.end() && !table->second.empty(), &laid);
     if (made->bases().size() != beside.bases().size()) return "differ: the number of bases";
     if (made->primaryBase() != beside.primaryBase() || made->polymorphic() != beside.polymorphic()) return "differ: the primary base or polymorphism";
