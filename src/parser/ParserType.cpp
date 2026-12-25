@@ -247,11 +247,11 @@ void Parser::logNested(std::vector<MemberRecord> &log, std::size_t start) const 
         bool plain = close + 1 < end && tokens_[close + 1].is(";");
         for (std::size_t i = t + 3; i < close && plain; i++) {
             const Token &n = tokens_[i];
-            plain = !(n.is("template") || n.is("friend") || n.is("virtual") || n.is("union") || n.is("using") || n.is("default") ||
-                      n.is("delete") || n.is("constexpr") ||
+            const bool keyed = (tokens_[i + 1].is("struct") || tokens_[i + 1].is("class")) && tokens_[i + 3].is(";");
+            if (n.is("friend") && keyed) { i += 3; continue; }     // `friend class N;`
+            plain = !(n.is("template") || n.is("friend") || n.is("union") ||
                       ((n.is("struct") || n.is("class")) && !(tokens_[i + 1].kind == TokenKind::Ident && tokens_[i + 2].is("{"))));
         }
-        for (std::size_t i = close + 2; i < end && plain; i++) plain = !tokens_[i].is("template");     // 3ac: a function after it, held in place
         MemberRecord *on = nullptr;
         for (MemberRecord &r : log) if (r.start <= t) on = &r;
         if (plain && on != nullptr) on->nested.push_back(std::make_pair(t, close)), on->nestedNames.push_back(std::make_pair(tokens_[t + 1].text, tokens_[t].pos));
