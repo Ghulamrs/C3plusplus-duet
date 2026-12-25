@@ -1360,3 +1360,9 @@ template-subst-staticthrough tms6747 6 member: substituted with no replay
 template-subst-staticthrough tms6747 1 substituted with no replay
 template-subst-this-call-returns-reference tms6747 64 member: substituted with no replay
 template-subst-this-call-returns-reference tms6747 1 substituted with no replay
+template-subst-member-result x86_64-linux 11 member: substituted with no replay
+template-subst-member-result x86_64-linux 10 substituted with no replay
+template-subst-member-result x86_64-windows 11 member: substituted with no replay
+template-subst-member-result x86_64-windows 10 substituted with no replay
+template-subst-member-result tms6747 11 member: substituted with no replay
+template-subst-member-result tms6747 10 substituted with no replay

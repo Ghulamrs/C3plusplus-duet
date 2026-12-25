@@ -1047,7 +1047,10 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     if (!inPlace.empty()) return *why = "replayed: " + inPlace, false;
     for (std::uint32_t o : returnedOperators) {
         const std::map<std::uint32_t, std::size_t>::const_iterator c = made.calls.find(o);
-        if (c == made.calls.end() || made.members.count(o) != 0 || p_.lookup_.functions_[c->second].returns->unqualified() != bodyReturns_->unqualified())
+        const Type *t = c != made.calls.end() ? p_.lookup_.functions_[c->second].returns : nullptr;
+        const bool call = p_.syntaxTree_.node(syntax::NodeId(o)).kind == syntax::Kind::Call;     // `return b.copy();`
+        if (call && t != nullptr && t->isReference()) t = t->referent();
+        if (t == nullptr || (!call && made.members.count(o) != 0) || t->unqualified() != bodyReturns_->unqualified())
             return *why = "replayed: a returned operator other than a function's returning the function's class, which its copy would build", false;
     }
     for (const syntax::NodeId r : requests) {     // a deduced operator's class result is the returned value alone: no other user binds it
@@ -2730,6 +2733,13 @@ std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, cons
             *chosen = static_cast<std::size_t>(-1);
             return std::string();
         }
+    } else if (r != nullptr && !r->isReference() && r->unqualified() == cls && plainsHeld_ != nullptr && a.valid() && p_.syntaxTree_.node(a).kind == syntax::Kind::Call &&
+               !cls->polymorphic() && !cls->hasVirtualBase()) {
+        const Signature *d = p_.destructorOf(cls);     // `T x = b.copy()` of a class with a copy or a destructor of its own: x is the call's result too
+        if (d != nullptr && (d->access != Access::Public || d->deleted)) return "a class local from a call's result whose destructor is not public";
+        (*plainsHeld_)[var.v] = cls;
+        *chosen = static_cast<std::size_t>(-1);
+        return std::string();
     } else if (r != nullptr && !r->isReference() && r->unqualified()->isStructOrUnion() && r->unqualified() != cls && returnsConverted_ != nullptr &&
                !r->unqualified()->hasDestructor()) {
         // `const_iterator at = t_.find(k)`: a prvalue of another class, built by x's `C(const D &)` ([dcl.init]/17.6.2)
@@ -6237,7 +6247,11 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     std::unordered_map<std::uint32_t, syntax::NodeId>::const_iterator u = up.find(at.v);
                     while (u != up.end() && p_.syntaxTree_.node(u->second).kind == Kind::Paren) at = u->second, u = up.find(at.v);
                     const bool paired = u != up.end() && prvaluePair(u->second, s) != nullptr;     // `a.base() != b.base()`: boundOperator's pair
-                    if (!paired && !(rt->isReference() ? rt->referent() : rt)->unqualified()->isScalar() && !rt->isVoid())
+                    const Kind by = u != up.end() ? p_.syntaxTree_.node(u->second).kind : Kind::Null;
+                    const Type *of = rt->isReference() ? rt->referent() : rt;     // a `const T &` bound to a temporary has its destructor, the replay's to lay
+                    const bool taken = by == Kind::Member || by == Kind::ExprStmt || ofLateUser(id) ||     // asked of its user once chosen
+                                       (by == Kind::Var && (rt->isReference() || !of->hasDestructor() || !need(s, p_.declaredTypes_.at(u->second.v)).type->isReference()));
+                    if (!paired && !taken && !(rt->isReference() ? rt->referent() : rt)->unqualified()->isScalar() && !rt->isVoid())
                         return "a member call on a class the read named over its parameter, returning a class, whose operators the replay chooses";
                     const std::vector<const Type *> &ps = p_.lookup_.functions_[chosen].params;     // `a.compare(b)`: b's slot as the replay lays it
                     for (std::size_t i = 0; i < ps.size(); i++)
