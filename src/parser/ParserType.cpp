@@ -971,6 +971,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                                 : nullptr;
             if (keyed || (unkeyed != nullptr && unkeyed->unqualified()->isStructOrUnion())) {
                 befriendClass(tag, keyed);
+                if (logging_ != nullptr) logging_->kind = MemberRecord::FriendClass;
                 continue;
             }
             StorageClass fsc;

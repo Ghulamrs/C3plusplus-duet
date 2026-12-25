@@ -1581,3 +1581,9 @@ template-subst-defaulted tms6747 2 substituted with no replay
 template-subst-final-class x86_64-linux 6 member: substituted with no replay
 template-subst-final-class x86_64-windows 6 member: substituted with no replay
 template-subst-final-class tms6747 6 member: substituted with no replay
+template-subst-friend-class x86_64-linux 1 member template: substituted with no replay
+template-subst-friend-class x86_64-linux 4 member: substituted with no replay
+template-subst-friend-class x86_64-windows 1 member template: substituted with no replay
+template-subst-friend-class x86_64-windows 4 member: substituted with no replay
+template-subst-friend-class tms6747 1 member template: substituted with no replay
+template-subst-friend-class tms6747 4 member: substituted with no replay

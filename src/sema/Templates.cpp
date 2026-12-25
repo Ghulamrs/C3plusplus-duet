@@ -12826,6 +12826,23 @@ std::string Templates::fromReadWhyNot(std::size_t start) const {
     return std::string();
 }
 
+// `friend class N;` of the read `read`, for the class `made` of it: a class around or beside them goes by its made one's tag.
+void Templates::befriendsUnder(const Type *read, const Type *made) {
+    const std::map<std::string, std::vector<std::string> >::const_iterator had = p_.friendClasses_.find(read->tag());
+    if (had == p_.friendClasses_.end()) return;
+    const std::vector<std::string> keys = had->second;
+    std::vector<std::string> &under = p_.friendClasses_[made->tag()];
+    for (const std::string &named : keys) {
+        std::string key = named;
+        for (const Type *r = read, *m = made; r != nullptr && m != nullptr; r = r->enclosing(), m = m->enclosing())
+            if (key == r->tag() || key.compare(0, r->tag().size() + 2, r->tag() + "::") == 0) {
+                key = m->tag() + key.substr(r->tag().size());
+                break;
+            }
+        under.push_back(key);
+    }
+}
+
 // Step (1): the class `tag` made from the read under `s` with no replay - the parser's head for a specialization, then its
 // completion tail (completeClass) over the read's members laid under the binding, in the scope a replay reads it in.
 const Type *Templates::classFromRead(const TemplateDecl &decl, const std::string &tag, bool partial, std::size_t start,
@@ -12851,6 +12868,7 @@ const Type *Templates::classFromRead(const TemplateDecl &decl, const std::string
     type->setBeingDefined();
     if (read->isFinal()) type->setFinal();
     const std::string &readTag = readMembers_.at(start).first;
+    befriendsUnder(read, type);
     if (p_.defaulted_.count(readTag) != 0) p_.defaulted_[tag] = Parser::Defaulted(p_.defaulted_.at(readTag));     // `= default`: completeClass's to declare
     for (const Member &m : read->members()) {     // slice 3q: its initialiser's tokens, read where the replay records them
         const std::map<std::string, std::size_t>::const_iterator init = p_.memberInit_.find(readTag + "::" + m.name);

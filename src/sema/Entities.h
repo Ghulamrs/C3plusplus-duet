@@ -172,7 +172,7 @@ struct OutlineMark { std::size_t pos; char what; bool angle; std::string text; b
 // R3 3R-a: one member declaration of a read class body (Parser::memberLog_); kind by branch, the first class key and `enum` its
 // decl-specifiers read (npos if none), and what it added to each table (its sizes before, until the next declaration).
 struct MemberRecord {
-    enum Kind { Declaration, Template, Using, Friend } kind;
+    enum Kind { Declaration, Template, Using, Friend, FriendClass } kind;
     std::size_t start, classKeyAt, enumAt;
     bool enumPlain, enumNamed, enumsOther;     // `enum [E] { ... };` alone, as a class body's enumeration; a second `enum` read
     std::size_t members, statics, enumerators, functions, typedefs;
