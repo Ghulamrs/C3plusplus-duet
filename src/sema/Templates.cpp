@@ -727,11 +727,11 @@ static bool writtenValue(const TemplateArg &a) {
 
 // An id's arguments (idUnder's, of template `name`) under `s`: packs expanded, values folded, types substituted; false at one
 // that stays a parameter. With `maker` (the id step at Made), an id among them made too and one not carried a failure; in a
-// typedef's record there (3R-f, recordWritten_) a value written in the id is kept (`If<true, T, T *>`), as a stand-in's (3t).
+// typedef's record there (3R-f, recordWritten_) or a door's shape a value written in the id is kept (`If<true, T, T *>`), as a stand-in's (3t).
 bool Templates::argsUnder(const Substituted &s, const Type *o, const std::string &name, std::vector<TemplateArg> *args, Templates *maker,
                           std::size_t pos) const {
     std::string written;
-    const bool bound = (readId(o, &written, nullptr) && written != name) || (maker != nullptr && maker->recordWritten_ && readPartials_.count(o) == 0);
+    const bool bound = (readId(o, &written, nullptr) && written != name) || (maker != nullptr && (maker->recordWritten_ || maker->needing_ != nullptr) && readPartials_.count(o) == 0);
     for (std::size_t k = 0; k < args->size(); k++)
         if (!argUnder(s, &(*args)[k], bound, maker, pos)) return false;
     return true;
@@ -6154,6 +6154,13 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             *index = Passed::ByThis, call = u->second;     // `f.effects[k]`: its operator[]'s this
         return call;
     };
+    for (std::vector<syntax::NodeId> work(needing_ != nullptr ? 1 : 0, body); !work.empty(); ) {     // each local's class made where the replay meets it
+        const syntax::NodeId id = work.back();
+        work.pop_back();
+        for (std::uint32_t c = p_.syntaxTree_.node(id).count; c-- > 0; ) work.push_back(p_.syntaxTree_.child(id, c));
+        const std::unordered_map<std::uint32_t, const Type *>::const_iterator t = p_.syntaxTree_.node(id).kind == Kind::Var ? p_.declaredTypes_.find(id.v) : p_.declaredTypes_.end();
+        if (t != p_.declaredTypes_.end() && t->second != nullptr && overRead(t->second)) need(s, t->second);
+    }
     for (int pass = 1; pass <= 2; pass++)
     for (std::vector<syntax::NodeId> work(1, body); !work.empty(); ) {
         const syntax::NodeId id = work.back();

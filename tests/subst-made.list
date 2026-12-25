@@ -1714,3 +1714,9 @@ template-subst-anonymous-union tms6747 6 member: substituted with no replay
 template-subst-local-enum-sized x86_64-linux 5 substituted with no replay
 template-subst-local-enum-sized x86_64-windows 5 substituted with no replay
 template-subst-local-enum-sized tms6747 5 substituted with no replay
+template-subst-written-value x86_64-linux 14 member: substituted with no replay
+template-subst-written-value x86_64-linux 5 substituted with no replay
+template-subst-written-value x86_64-windows 14 member: substituted with no replay
+template-subst-written-value x86_64-windows 5 substituted with no replay
+template-subst-written-value tms6747 14 member: substituted with no replay
+template-subst-written-value tms6747 5 substituted with no replay
