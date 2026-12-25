@@ -12380,8 +12380,6 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         std::vector<TemplateArg> args;
         if (real != nullptr && (real->kind() != Kind::Struct || !real->isComplete() || (real->polymorphic() && !tableFrom(start, real)) || real->hasVirtualBase() || real->isFinal()))
             return "replayed: a base over its parameters: a polymorphic, final, incomplete or union class, or one of a virtual base";
-        if (read->polymorphic() && (real == nullptr || !real->members().empty()))     // its own vptr leads and the base follows it
-            return "replayed: a base over its parameters that holds data, in a class with a vptr of its own";
         if (real != nullptr) s->from.push_back(u), s->to.push_back(real);
         else if (wanted != nullptr && earlyArgs(*s, u, read, &name, &args, false, wanted, true, true))
             wanted->insert(wanted->begin() + static_cast<std::ptrdiff_t>(baseIds++), u);
@@ -12571,7 +12569,7 @@ std::vector<Type::BaseSpec> Templates::basesUnder(const Type *read, const Substi
 
 // The read class's data members under `s`, laid as the parser lays a class of no bit-field: its bases by layBases,
 // the parser's own path, then its own members from that cursor, past an empty subobject of their type on Itanium.
-void Templates::laidFromRead(const Type *read, const Substituted &s, ClassLaidOut *laid) const {
+void Templates::laidFromRead(const Type *read, const Substituted &s, ClassLaidOut *laid, int *front) const {
     Parser::BasesLaid bases;
     basesUnder(read, s, &bases);
     long long cursor = (bases.bitCursor + 7) / 8;
@@ -12611,6 +12609,7 @@ void Templates::laidFromRead(const Type *read, const Substituted &s, ClassLaidOu
         const int vptr = ms ? 8 : p_.pointerBytes(), shift = ms ? 8 : alignTo(vptr, widest);
         for (Member &m : laid->members) m.offset += shift;
         cursor += shift, widest = std::max(widest, vptr);
+        if (front != nullptr) *front = shift;     // its bases' places too (Type::shiftBaseOffsets)
     }
     laid->totalBits = cursor * 8;
     laid->size = alignTo(static_cast<int>(std::max(cursor, bases.sizeFloor)), widest);
@@ -12690,7 +12689,9 @@ const Type *Templates::classFromRead(const TemplateDecl &decl, const std::string
     Substituted laidAs = s;     // slice 3r: its named member enumerations declared now
     readStands(start, type, &laidAs);
     ClassLaidOut laid;
-    laidFromRead(read, laidAs, &laid);
+    int front = 0;
+    laidFromRead(read, laidAs, &laid, &front);
+    type->shiftBaseOffsets(front);
     std::vector<const Type *> outerClasses;
     outerClasses.swap(p_.classStack_);
     const Type *outerCurrent = p_.currentClass_;
@@ -13212,7 +13213,7 @@ void Templates::membersFromRead(std::size_t start, const std::string &tag, Subst
     readStands(start, made, &s);
     const std::pair<std::string, std::vector<Signature> > &r = readMembers_.at(start);
     std::map<std::string, std::size_t> at;     // the read's symbol, its function here
-    const bool own = made->polymorphic() && made->bases().empty();     // slice 3w: a table of its own, seeded from the read's
+    const bool own = made->polymorphic() && (made->bases().empty() || !made->bases()[0].type->polymorphic());     // slice 3w: a table of its own, seeded from the read's
     if (own) p_.classes_.vtables_[tag] = p_.classes_.vtables_[r.first];
     const bool seeded = !own && made->polymorphic() && !readClass_.at(start)->polymorphic();
     std::vector<VSlot> none;
@@ -13404,18 +13405,18 @@ std::string Templates::templatesHeld(const std::string &readTag, const Substitut
 // The read's members laid under `s` (laidFromRead), held against `made`, the replay's.
 std::string Templates::classLaid(const Type *read, const Substituted &s, const Type *made) const {
     if (!made->isComplete()) return "differ: the replay's class is incomplete";
-    if (made->hasVptr() && !made->bases().empty() && !made->bases()[0].type->polymorphic()) return "differ: the replay's class has a vptr of its own";
     Parser::BasesLaid laidBases;
     const std::vector<Type::BaseSpec> mineBases = basesUnder(read, s, &laidBases);
+    ClassLaidOut laid;
+    int front = 0;
+    laidFromRead(read, s, &laid, &front);
     if (made->bases().size() != mineBases.size()) return "differ: the number of bases";
     if (made->primaryBase() != read->primaryBase() || made->polymorphic() != read->polymorphic()) return "differ: the primary base or polymorphism";
     for (std::size_t i = 0; i < made->bases().size(); i++) {
         const Type::BaseSpec &a = mineBases[i], &b = made->bases()[i];
-        if (a.type != b.type || a.offset != b.offset || a.access != b.access || a.isVirtual != b.isVirtual || a.direct != b.direct || a.written != b.written)
+        if (a.type != b.type || a.offset + front != b.offset || a.access != b.access || a.isVirtual != b.isVirtual || a.direct != b.direct || a.written != b.written)
             return "differ: a base's class, offset or access";
     }
-    ClassLaidOut laid;
-    laidFromRead(read, s, &laid);
     const bool noData = laid.members.empty() && laid.totalBits == 0;     // completeClass's data size and cl's flags from `laid`
     if (made->dataSize() != (noData ? 0 : laid.size) && made->dataSize() != static_cast<int>((laid.totalBits + 7) / 8)) return "differ: the data size";
     if (made->endsWithZeroSized() != (noData || laid.endsZero) || made->leadsWithZeroSized() != (noData || laid.leadsZero))

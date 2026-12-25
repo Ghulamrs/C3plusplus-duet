@@ -675,9 +675,9 @@ template-subst-folded-static-constants tms6747 3 substituted with no replay
 template-subst-own-vptr-over-base x86_64-linux 1 class: made from the read with no replay
 template-subst-own-vptr-over-base x86_64-windows 1 class: made from the read with no replay
 template-subst-own-vptr-over-base tms6747 1 class: made from the read with no replay
-template-subst-own-vptr-over-base x86_64-linux 2 member: substituted with no replay
-template-subst-own-vptr-over-base x86_64-windows 2 member: substituted with no replay
-template-subst-own-vptr-over-base tms6747 2 member: substituted with no replay
+template-subst-own-vptr-over-base x86_64-linux 4 member: substituted with no replay
+template-subst-own-vptr-over-base x86_64-windows 4 member: substituted with no replay
+template-subst-own-vptr-over-base tms6747 4 member: substituted with no replay
 partial-skips-primary-out-of-line x86_64-linux 5 member: substituted with no replay
 partial-skips-primary-out-of-line x86_64-windows 5 member: substituted with no replay
 partial-skips-primary-out-of-line tms6747 5 member: substituted with no replay
@@ -1430,3 +1430,9 @@ template-subst-reached-object x86_64-windows 8 member: substituted with no repla
 template-subst-reached-object x86_64-windows 4 substituted with no replay
 template-subst-reached-object tms6747 8 member: substituted with no replay
 template-subst-reached-object tms6747 4 substituted with no replay
+template-subst-own-vptr-made x86_64-linux 12 member: substituted with no replay
+template-subst-own-vptr-made x86_64-linux 2 substituted with no replay
+template-subst-own-vptr-made x86_64-windows 12 member: substituted with no replay
+template-subst-own-vptr-made x86_64-windows 2 substituted with no replay
+template-subst-own-vptr-made tms6747 12 member: substituted with no replay
+template-subst-own-vptr-made tms6747 2 substituted with no replay
