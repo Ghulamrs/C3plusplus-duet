@@ -690,7 +690,8 @@ public:
     bool overRead(const Substituted &s, const Type *t) const;     // a class the read named over its parameter, the map lacks
     const Type *nestedUnder(const Substituted &s, const Type *t) const;
     bool tableFrom(std::size_t start, const Type *base) const;
-    VSlot *slotTaken(const std::string &tag, const Signature &f);
+    std::size_t slotTaken(const std::string &tag, const Signature &f);
+    void slotFromRead(const std::string &tag, const Signature &f, const VSlot *written, std::size_t at);
     void nestedStand(std::size_t start, const Type *made, Substituted *s) const;
     void declareNested(std::size_t start, const Type *made);
     Type *namedEnum(const Type *within, const std::string &tag);

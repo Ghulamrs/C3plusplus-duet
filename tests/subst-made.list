@@ -1172,9 +1172,9 @@ template-subst-member-of-result tms6747 8 substituted with no replay
 template-subst-classlocal x86_64-linux 6 member: substituted with no replay
 template-subst-classlocal x86_64-windows 6 member: substituted with no replay
 template-subst-classlocal tms6747 6 member: substituted with no replay
-template-subst-delete-incomplete x86_64-linux 13 member: substituted with no replay
-template-subst-delete-incomplete x86_64-windows 13 member: substituted with no replay
-template-subst-delete-incomplete tms6747 13 member: substituted with no replay
+template-subst-delete-incomplete x86_64-linux 14 member: substituted with no replay
+template-subst-delete-incomplete x86_64-windows 14 member: substituted with no replay
+template-subst-delete-incomplete tms6747 14 member: substituted with no replay
 template-subst-returned-call x86_64-linux 5 substituted with no replay
 template-subst-returned-call x86_64-windows 5 substituted with no replay
 template-subst-returned-call tms6747 5 substituted with no replay
@@ -1436,3 +1436,9 @@ template-subst-own-vptr-made x86_64-windows 12 member: substituted with no repla
 template-subst-own-vptr-made x86_64-windows 2 substituted with no replay
 template-subst-own-vptr-made tms6747 12 member: substituted with no replay
 template-subst-own-vptr-made tms6747 2 substituted with no replay
+template-subst-virtual-both x86_64-linux 34 member: substituted with no replay
+template-subst-virtual-both x86_64-linux 4 substituted with no replay
+template-subst-virtual-both x86_64-windows 34 member: substituted with no replay
+template-subst-virtual-both x86_64-windows 4 substituted with no replay
+template-subst-virtual-both tms6747 34 member: substituted with no replay
+template-subst-virtual-both tms6747 4 substituted with no replay
