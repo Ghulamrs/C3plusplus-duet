@@ -1479,3 +1479,12 @@ template-subst-reference-cast x86_64-windows 5 member: substituted with no repla
 template-subst-reference-cast x86_64-windows 3 substituted with no replay
 template-subst-reference-cast tms6747 5 member: substituted with no replay
 template-subst-reference-cast tms6747 3 substituted with no replay
+template-subst-postfix-target x86_64-linux 12 member: substituted with no replay
+template-subst-postfix-target x86_64-linux 7 substituted with no replay
+template-subst-postfix-target x86_64-windows 12 member: substituted with no replay
+template-subst-postfix-target x86_64-windows 7 substituted with no replay
+template-subst-postfix-target tms6747 12 member: substituted with no replay
+template-subst-postfix-target tms6747 7 substituted with no replay
+template-subst-outside-replayed x86_64-linux 1 substituted with no replay
+template-subst-outside-replayed x86_64-windows 1 substituted with no replay
+template-subst-outside-replayed tms6747 1 substituted with no replay

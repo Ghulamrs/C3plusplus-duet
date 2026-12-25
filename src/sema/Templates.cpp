@@ -3338,10 +3338,10 @@ std::string Templates::boundOperator(syntax::NodeId id, const Substituted &s, bo
 // with its dummy int), as the read's resolveOperator, where no template of that name deduces; returning void, a scalar, a reference to
 // a scalar or a class, or a class with no destructor by value. On `calls`, a member's on `members`.
 std::string Templates::boundUnary(syntax::NodeId id, const Substituted &s, bool classBound, std::map<std::uint32_t, std::size_t> *calls,
-                                  std::map<std::uint32_t, const Type *> *members) {
+                                  std::map<std::uint32_t, const Type *> *members, const Type *object, bool lvalue) {
     const syntax::Tree &st = p_.syntaxTree_;
     bool unnamed = false;
-    const Type *l = st.node(id).count == 1 ? boundObjectType(st.child(id, 0), s, classBound, &unnamed) : nullptr;
+    const Type *l = object != nullptr ? object : st.node(id).count == 1 ? boundObjectType(st.child(id, 0), s, classBound, &unnamed) : nullptr;
     syntax::NodeId o = st.node(id).count == 1 ? st.child(id, 0) : syntax::NodeId();
     while (l == nullptr && o.valid() && st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
     if (l == nullptr && o.valid() && st.node(o).kind == syntax::Kind::Unary && st.text(o) == "*" && st.node(o).count == 1) l = thisClass(st.child(o, 0), s);     // `**this`
@@ -3349,7 +3349,7 @@ std::string Templates::boundUnary(syntax::NodeId id, const Substituted &s, bool 
     const std::string name = "operator" + st.text(id);
     const bool postfix = st.node(id).kind == syntax::Kind::Postfix;
     const std::map<std::string, std::vector<TemplateDecl> >::const_iterator t = fnTemplates_.find(name);
-    std::vector<const Type *> argTypes(1, p_.types_.referenceTo(l));
+    std::vector<const Type *> argTypes(1, lvalue ? p_.types_.referenceTo(l) : l);
     if (postfix) argTypes.push_back(p_.types_.intType());
     for (std::size_t k = 0; t != fnTemplates_.end() && k < t->second.size(); k++) {
         std::vector<const Type *> binding;
@@ -3363,7 +3363,7 @@ std::string Templates::boundUnary(syntax::NodeId id, const Substituted &s, bool 
     if (declaring != nullptr && memberTemplates_.count(declaring->tag() + "::" + name) != 0)
         return "a unary operator over a class's object its class declares a member template of, which the replay instantiates";
     RankedArgument a, zero;
-    a.type = TypeTable::id(l), a.lvalue = true;
+    a.type = TypeTable::id(l), a.lvalue = lvalue;
     zero.type = TypeTable::id(p_.types_.intType());
     std::size_t chosen = 0;
     std::string ambiguous;
@@ -3377,7 +3377,7 @@ std::string Templates::boundUnary(syntax::NodeId id, const Substituted &s, bool 
                           (f.returns->isReference() || !ret->unqualified()->hasDestructor());
     if (f.variadic || f.deleted || f.fromTemplate || !(ret->isVoid() || ret->isScalar() || classRet) ||
         f.params.size() != self + (postfix ? 1u : 0u) || (postfix && f.params[self]->unqualified() != p_.types_.intType()) ||
-        (!member && (!f.params[0]->isReference() || f.params[0]->isRValueReference() || f.params[0]->referent()->unqualified() != l->unqualified() ||
+        (!member && (!lvalue || !f.params[0]->isReference() || f.params[0]->isRValueReference() || f.params[0]->referent()->unqualified() != l->unqualified() ||
                      (l->isConst() && !f.params[0]->referent()->isConst()))))
         return "a unary operator over a class's object whose operator takes other than a reference to its class or returns other than a scalar";
     if (!member) { (*calls)[id.v] = chosen; return std::string(); }
@@ -5812,6 +5812,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     std::vector<std::uint32_t> resultAssigns;     // `e.s = r.v[i].s`: its operator= asked once `r.v[i]` is chosen
     std::vector<std::uint32_t> switches;     // `switch (e)` over a dependent e
     std::vector<LateOperand> lateMembers;     // `static_cast<N *>(x)->value.v`: a scalar data member, its object typed once the walk ends
+    std::vector<std::uint32_t> lateUnaries;     // `*i++`: a unary operator over an operator's result, asked once that is chosen
     std::vector<LateOperand> lateOperands;     // `*(*q) + 1`: a scalar's operator, its operand typed once each operator* is chosen
     std::set<std::uint32_t> heldUsers;     // an assignment or a return whose operands the walk did not type, late once one is a class
     std::set<std::uint32_t> reachedMembers;     // lateMembers' that may be a class: assigned, or the object of another member
@@ -5951,6 +5952,12 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             const bool deref = n.count == 1 && ((n.kind == Kind::Unary && (spelt == "*" || spelt == "++" || spelt == "--")) ||
                                                 (n.kind == Kind::Postfix && (spelt == "++" || spelt == "--"))) &&
                                boundObject(p_.syntaxTree_.child(id, 0), s, classBound);
+            if (n.count == 1 && !deref && p_.resolutions_.count(id.v) == 0 &&
+                ((n.kind == Kind::Unary && (spelt == "*" || spelt == "++" || spelt == "--")) || (n.kind == Kind::Postfix && (spelt == "++" || spelt == "--")))) {
+                syntax::NodeId o = p_.syntaxTree_.child(id, 0);
+                while (p_.syntaxTree_.node(o).kind == Kind::Paren && p_.syntaxTree_.node(o).count == 1) o = p_.syntaxTree_.child(o, 0);
+                if (p_.syntaxTree_.node(o).kind == Kind::Postfix || p_.syntaxTree_.node(o).kind == Kind::Unary) { lateUnaries.push_back(id.v); continue; }
+            }
             const bool negated = n.kind == Kind::Unary && n.count == 1 && spelt == "!" && boundObject(p_.syntaxTree_.child(id, 0), s, classBound);
             const Type *given = nullptr;     // `return (*this)[i];` of the reference its own operator[] gives
             const std::string own = n.kind == Kind::Return && n.count == 1 && bodyReturns_ != nullptr && bodyReturns_->isReference()
@@ -6928,6 +6935,13 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             if (un.kind == Kind::Case && (label == nullptr ? strict != nullptr : (label->unqualified()->isScopedEnumeration() ? label->unqualified() : nullptr) != strict))
                 return "a 'case' whose label is of another type than its 'switch''s scoped enumeration";
         }
+    }
+    for (std::size_t q = lateUnaries.size(); q-- > 0; ) {     // `*i++`: the inner operator chosen first
+        bool lvalue = false;
+        const syntax::NodeId id(lateUnaries[q]);
+        const Type *t = armUnder(p_.syntaxTree_.child(id, 0), s, *calls, *members, &lvalue);
+        const std::string why = t != nullptr && !p_.dependentType(t) && t->unqualified()->isStructOrUnion() ? boundUnary(id, s, classBound, calls, members, t, lvalue) : std::string();
+        if (!why.empty()) return why + "; its operand an operator's result";
     }
     for (const LateOperand &l : lateMembers)
         if (!scalarMember(l.op, s, *calls, *members, madeClass, reachedMembers.count(l.op.v) != 0)) return l.why;
