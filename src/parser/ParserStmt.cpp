@@ -578,6 +578,9 @@ Kept Parser::declarationBody() {
             } else {
             consume("=");
             in = parseInitialiser();
+            if (patternBody_ && frameLog_ != nullptr && !frameLog_->empty() && frameLog_->back().kind == 'Z' && in.value &&
+                frameLog_->back().serial == static_cast<int>(syn(in.value).v))
+                frameLog_->back().block = 1;     // `T t = T();`: the declarator's own value
             if (d.type->isArray() && d.type->length() < 0)
                 d.type = types_.arrayOf(d.type->pointee(),
                                         inferredLength(in, d.type->pointee(), d.pos));
@@ -2348,6 +2351,9 @@ Kept Parser::statementBody() {
                 pendingReturnBraces_ = braces;      // set after the list: a lambda's return inside it clears its own
             } else
                 returned = returnType_->isReference() ? expr() : decay(expr());
+            if (patternBody_ && frameLog_ != nullptr && !frameLog_->empty() && frameLog_->back().kind == 'Z' && returned &&
+                frameLog_->back().serial == static_cast<int>(syn(returned).v))
+                frameLog_->back().argument = true;     // `return T();`: the returned value itself
         }
         // **The temporary that *is* the returned value must not be destroyed
         // here.**

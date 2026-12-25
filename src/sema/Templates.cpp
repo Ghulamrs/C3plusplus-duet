@@ -8538,6 +8538,16 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             if (u == nullptr || p_.dependentType(u) || !u->isStructOrUnion() || p_.destructorOf(u->unqualified()) != nullptr) continue;     // one with a destructor: its pads the replay's yet
             r.kind = 'a', r.type = u, castOf = nullptr;
         }
+        if (r.kind == 'Z') {     // a read's `return T();` or `T t = T();`: the replay's temporary where the binding makes T a class
+            const Type *u = r.argument || r.block == 1 ? need(s, r.type).type : nullptr;
+            if (u == nullptr || p_.dependentType(u) || !u->isStructOrUnion()) continue;
+            u = u->unqualified();
+            const std::map<std::uint32_t, std::size_t>::const_iterator c = b != nullptr ? b->calls.find(static_cast<std::uint32_t>(r.serial)) : std::map<std::uint32_t, std::size_t>::const_iterator();
+            const bool built = b != nullptr && c != b->calls.end() && p_.lookup_.functions_[c->second].params.empty();     // its default constructor, no defaults' temporaries
+            if (p_.destructorOf(u) != nullptr || (!built && (p_.needsConstruction(u) || p_.hasConstructors(u->tag())))) continue;
+            if (!built && r.block == 1) continue;     // a declarator's, zeroed where it stands: no temporary
+            r.kind = 'a', r.type = u, r.serial = 0, r.block = 0, r.argument = false, castOf = nullptr;
+        }
         if (r.kind == 'M') {     // a read's `o.f()` over a dependent `o`: completeCall's result slot where the bound call returns a class
             const std::map<std::uint32_t, std::pair<std::size_t, const Type *> >::const_iterator cv =
                 b != nullptr ? b->converts.find(static_cast<std::uint32_t>(r.serial)) : std::map<std::uint32_t, std::pair<std::size_t, const Type *> >::const_iterator();

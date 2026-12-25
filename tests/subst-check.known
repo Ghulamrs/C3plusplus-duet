@@ -12,8 +12,6 @@ std-function x86_64-linux 1
 std-function-ledger x86_64-linux 2
 template-decltype-operands x86_64-linux 1
 template-decltype-operands x86_64-windows 1
-template-member-not-instantiated x86_64-linux 1
-template-member-not-instantiated x86_64-windows 1
 template-sfinae-leading-decltype x86_64-linux 1
 template-sfinae-leading-decltype x86_64-windows 1
 template-signature-caller-local x86_64-linux 1
@@ -58,5 +56,3 @@ template-subst-valueinit-class x86_64-linux 2
 template-subst-valueinit-class x86_64-windows 2
 thread-sleep-yield x86_64-linux 1
 thread-sleep-yield x86_64-windows 1
-value-init-member-defaults-template x86_64-linux 2
-value-init-member-defaults-template x86_64-windows 2
