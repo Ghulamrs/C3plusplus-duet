@@ -5478,7 +5478,9 @@ std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted
     bool refs = (st.node(call).marks & (syntax::TypeDependent | syntax::DependentName)) != 0;     // ranked: the read's choice may not stand
     for (std::uint32_t c = 1; c < st.node(call).count; c++) refs = refs || (st.node(st.child(call, c)).marks & syntax::TypeDependent) != 0;
     for (std::size_t q = 1; q < ft->params().size(); q++) {
-        if (!ft->params()[q]->isScalar() && !ft->params()[q]->isReference()) return "a member call through `this` of a function over a class argument";
+        const Type *pc = ft->params()[q]->unqualified();     // a class lvalue by value, copied by its bytes (bindsAsItIs)
+        const bool bytes = pc->isStructOrUnion() && pc->isComplete() && !pc->polymorphic() && !pc->hasVirtualBase() && !pc->hasDestructor() && !pc->nonTrivialCopy();
+        if (!ft->params()[q]->isScalar() && !ft->params()[q]->isReference() && !bytes) return "a member call through `this` of a function over a class argument";
         refs = refs || !ft->params()[q]->isScalar();
     }
     const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(made->unqualified()->tag() + "::" + name);
@@ -5498,7 +5500,7 @@ std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted
         const std::string ranked = refs ? rankedBest(*set, argTypes, "a member call through `this` over a reference or type-dependent argument", &best)
                                         : std::string();
         if (!ranked.empty()) return ranked;
-        if (refs && (best != (*set)[k] || !bindsAsItIs(f, argTypes)))
+        if (refs && (best != (*set)[k] || !bindsAsItIs(f, argTypes, false, true)))
             return "a member call through `this` over a reference that binds no lvalue of its type as it is, or ranked apart from the read";
         *chosen = (*set)[k], *full = ft;
         return std::string();

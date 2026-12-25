@@ -1690,3 +1690,9 @@ template-subst-fold-callee-at-its-caller tms6747 8 member: substituted with no r
 template-subst-static-member-reference-result x86_64-linux 18 member: substituted with no replay
 template-subst-static-member-reference-result x86_64-windows 18 member: substituted with no replay
 template-subst-static-member-reference-result tms6747 18 member: substituted with no replay
+template-subst-thisref x86_64-linux 19 member: substituted with no replay
+template-subst-thisref x86_64-windows 19 member: substituted with no replay
+template-subst-thisref tms6747 19 member: substituted with no replay
+template-subst-this-call-class-by-value x86_64-linux 18 member: substituted with no replay
+template-subst-this-call-class-by-value x86_64-windows 18 member: substituted with no replay
+template-subst-this-call-class-by-value tms6747 18 member: substituted with no replay
