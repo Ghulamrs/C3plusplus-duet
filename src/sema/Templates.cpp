@@ -9349,11 +9349,6 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
     const bool destructor = member != nullptr && member->key == Parser::destructorKey(member->tag);
     const Type *const owner = destructor ? p_.lookup_.findTypedef(member->tag) : nullptr;
     if (deleted != nullptr && (owner == nullptr || owner->hasVirtualBase())) return *why = "a virtual destructor, whose deleting form the replay emits", false;
-    if (owner != nullptr && owner->hasVptr() && !owner->hasVirtualBase() && p_.vptrStores_.count(sp.symbol) == 0) {     // its vptrs stored first, as a constructor's (basesBuilt)
-        std::vector<sema::VptrStore> stores;
-        p_.classes_.storeVptrs(member->tag, owner, 0, &stores);
-        p_.vptrStores_[sp.symbol] = stores;
-    }
     int raised = 0;
     std::vector<int> laid;
     const bool guarded = guards != nullptr && !guards->empty();
@@ -9681,6 +9676,7 @@ std::string Templates::membersBuilt(const PendingBody &body, const std::string &
     const Type *const cls = p_.lookup_.findTypedef(body.tag);
     // the class read: an ordinary class's member template was read in the class itself
     const Type *const read = !s.from.empty() && s.from.back()->isStructOrUnion() ? s.from.back() : cls;
+    if (cls != nullptr && body.key == Parser::destructorKey(body.tag)) return basesDestroyed(body.tag, cls, symbol, out);
     if (cls == nullptr || body.key != Parser::constructorKey(body.tag)) return std::string();
     const syntax::Tree &st = p_.syntaxTree_;
     const std::map<std::string, Bound>::const_iterator b = bound_.find(symbol);
@@ -9766,21 +9762,45 @@ std::string Templates::basesBuilt(const std::string &tag, const Type *cls, const
         p_.noteChosen(dc->symbol);     // the replay's markUsed
         std::vector<const Type *> ps(1, p_.types_.pointerTo(base));
         ps.insert(ps.end(), dc->params.begin(), dc->params.end());
-        const Type *self = ps[0], *sig = p_.types_.functionType(p_.types_.get(Kind::Void), std::vector<const Type *>(1, self), false);
         out->push_back(std::make_pair(symbol + "|^" + base->tag() + "|0",
                                       BuiltBy{ p_.linkage_.baseConstructorSymbol(*dc, base), p_.types_.functionType(p_.types_.get(Kind::Void), ps, false), false, false }));
         const Signature *d = p_.destructorOf(base);
         if (d == nullptr) continue;
-        std::string dtor = d->symbol;
-        if (!p_.target_.microsoftNames()) itaniumDestructorName(base->tag(), base, false, &dtor);
-        out->push_back(std::make_pair(symbol + "|~" + base->tag() + "|0", BuiltBy{ dtor, sig, false, false }));
+        out->push_back(baseDestroyed(symbol, base, *d));
         if (guardOwed(base, read != nullptr && q < read->bases().size() ? read->bases()[q].type : nullptr)) guards->push_back(d->symbol);
         if (pads != nullptr) pads->push_back(d->symbol);
     }
-    if (!cls->hasVptr() || p_.vptrStores_.count(symbol) != 0) return std::string();
+    vptrsStored(tag, cls, symbol);
+    return std::string();
+}
+
+// What stores the vptrs of a made constructor or destructor `symbol` of `cls`, for the lowering.
+void Templates::vptrsStored(const std::string &tag, const Type *cls, const std::string &symbol) {
+    if (!cls->hasVptr() || p_.vptrStores_.count(symbol) != 0) return;
     std::vector<sema::VptrStore> stores;
     p_.classes_.storeVptrs(tag, cls, 0, &stores);     // its Ast steps unused: the lowering reads the stores
     p_.vptrStores_[symbol] = stores;
+}
+
+// `~B` of function `symbol`: base `base` by its base-object destructor (D2), `d` its declared one.
+std::pair<std::string, Templates::BuiltBy> Templates::baseDestroyed(const std::string &symbol, const Type *base, const Signature &d) const {
+    std::string dtor = d.symbol;
+    if (!p_.target_.microsoftNames()) itaniumDestructorName(base->tag(), base, false, &dtor);
+    const Type *sig = p_.types_.functionType(p_.types_.get(Kind::Void), std::vector<const Type *>(1, p_.types_.pointerTo(base)), false);
+    return std::make_pair(symbol + "|~" + base->tag() + "|0", BuiltBy{ dtor, sig, false, false });
+}
+
+// [class.dtor]/8: a destructor made from the read stores its class's vptrs and destroys each base, as the replay records them.
+std::string Templates::basesDestroyed(const std::string &tag, const Type *cls, const std::string &symbol, Built *out) {
+    if (cls->hasVirtualBase()) return "a destructor of a class with a virtual base, which the replay splits";
+    for (const Type::BaseSpec &b : cls->bases()) {
+        const Signature *d = b.direct ? p_.destructorOf(b.type) : nullptr;
+        if (d == nullptr) continue;
+        if (d->access == Access::Private || d->deleted) return "a destructor of a class whose base's is private or deleted";
+        p_.noteChosen(d->symbol);
+        out->push_back(baseDestroyed(symbol, b.type, *d));
+    }
+    vptrsStored(tag, cls, symbol);
     return std::string();
 }
 

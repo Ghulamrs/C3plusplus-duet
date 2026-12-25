@@ -916,6 +916,9 @@ public:
     std::string basesBuilt(const std::string &tag, const Type *cls, const Type *read, const std::string &symbol, Built *out,
                            std::vector<std::string> *guards, const std::map<std::string, syntax::NodeId> &named, const Substituted &s,
                            const Bound *bound, std::vector<std::string> *pads = nullptr);     // and its bases and vptrs by
+    std::string basesDestroyed(const std::string &tag, const Type *cls, const std::string &symbol, Built *out);     // a destructor's
+    std::pair<std::string, BuiltBy> baseDestroyed(const std::string &symbol, const Type *base, const Signature &d) const;
+    void vptrsStored(const std::string &tag, const Type *cls, const std::string &symbol);
     bool guardOwed(const Type *built, const Type *asRead) const;     // a pad the replay lays for it and the read did not
     std::size_t guardsOwed(const PendingBody &body, const Substituted &s) const;     // every such pad of a constructor, none stopping
     std::string memberConstructor(syntax::NodeId init, const Type *mc, const Substituted &s, const Bound &b, const Signature **chosen);

@@ -1442,3 +1442,6 @@ template-subst-virtual-both x86_64-windows 34 member: substituted with no replay
 template-subst-virtual-both x86_64-windows 4 substituted with no replay
 template-subst-virtual-both tms6747 34 member: substituted with no replay
 template-subst-virtual-both tms6747 4 substituted with no replay
+template-subst-destroyed-base x86_64-linux 22 member: substituted with no replay
+template-subst-destroyed-base x86_64-windows 22 member: substituted with no replay
+template-subst-destroyed-base tms6747 22 member: substituted with no replay
