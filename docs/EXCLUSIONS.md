@@ -166,14 +166,14 @@ is left:
   `tests/cases/nontype-pack-explicit-then-deduce-refused.cpp`
 - **a pack expanded inside a nested template-id of a partial specialization's
   arguments**, `K<B<R...> >` - the pattern would bind R to the whole of B's
-  list; `R...` as an argument of its own matches. `src/sema/Templates.cpp:11579`,
+  list; `R...` as an argument of its own matches. `src/sema/Templates.cpp:11583`,
   `tests/cases/nontype-pack-nested-partial-refused.cpp`
 - **a member template of a class made from a template whose declaration its read
   record cannot carry under the class's binding** - the class body is not read
   again; no case of the suite or the self-host reaches it (R3 3R-h).
-  `src/sema/Templates.cpp:13801`
+  `src/sema/Templates.cpp:13805`
 - **a nested class of a class template whose read kept no record of it** - the class body is not
-  read again; no case of the suite reaches it (R3 3R-g). `src/sema/Templates.cpp:13455`
+  read again; no case of the suite reaches it (R3 3R-g). `src/sema/Templates.cpp:13459`
 - **a non-type template parameter that is not an integer type** -
   `src/parser/ParserTemplate.cpp:1225`
 - **a non-type template parameter whose type is built from an earlier one**,
@@ -209,7 +209,7 @@ is left:
   `src/parser/ParserType.cpp:128`
 - **`sizeof` of a template parameter in a signature outside a template argument
   or a `decltype`** - an array bound, `void f(T, int (*)[sizeof(T)])`, whose
-  Itanium spelling was not measured. `src/parser/ParserExpr.cpp:3915`
+  Itanium spelling was not measured. `src/parser/ParserExpr.cpp:3916`
 
 ## Classes, members and friends
 
@@ -246,7 +246,7 @@ is left:
   `src/parser/ParserType.cpp:1145`
 - **a bit-field of an anonymous union at namespace or block scope** - the
   members are names of the scope, and a bit-field would be a name with no
-  object to be a field of. `src/parser/ParserType.cpp:2594`
+  object to be a field of. `src/parser/ParserType.cpp:2600`
 - **one name holding both a static and a non-static member**, where overload
   resolution picks the non-static one - `src/parser/ParserExpr.cpp:2190`
 - **a covariant return that moves the result** - an override may return a
@@ -259,11 +259,11 @@ is left:
 - **an attribute before a statement**, `[[x]] return 0;` - one before a
   declaration is read wherever [dcl.attr.grammar] places it, C++11's two change
   nothing and an unknown one is ignored (/5); `[[deprecated]]` is C++14.
-  `src/parser/ParserType.cpp:2168`, `src/parser/ParserType.cpp:2147`
+  `src/parser/ParserType.cpp:2174`, `src/parser/ParserType.cpp:2153`
 
 ## Conversion functions and operators
 
-- **`operator->*`** - `src/parser/ParserType.cpp:2806`
+- **`operator->*`** - `src/parser/ParserType.cpp:2812`
 - **an operator that can be named but not reached** - `operator&&`,
   `operator||` and `operator,`: refused at the declaration, because a function
   that links and can never be called is the half-built thing this project
@@ -271,7 +271,7 @@ is left:
   expression, asked of a one-line program each: `+ - * / % & | ^ << >> == != <
   <= > >=` binary, `+ - * & ! ~ ++ --` unary, `() [] = ->`, the ten compound
   assignments, and `operator new`, `operator delete` and the placement forms.
-  `src/parser/ParserType.cpp:2975`
+  `src/parser/ParserType.cpp:2981`
 
 ## Initialisation, and braces
 
@@ -318,7 +318,7 @@ many, or has no object of its own:
   `src/parser/ParserExpr.cpp:1764`
 - **an overloaded function's name passed where a template deduces from it** - [temp.deduct.call]/6
   would try each function of the set; a parameter of a known type picks one ([over.over]), a
-  deduced one does not - `src/sema/Templates.cpp:10870`
+  deduced one does not - `src/sema/Templates.cpp:10874`
 - **an overloaded function's name as an argument on a call road that resolves without asking
   its parameter's type** - the roads through `resolveOverload` and a known callee pick one; this
   is the backstop for any other - `src/parser/ParserExpr.cpp:885`
@@ -435,17 +435,17 @@ refused (CLAUDE.md, "The volatile sweep"):
 
 | refused | measured against | site |
 | --- | --- | --- |
-| a pointer or reference to a volatile type | clang `_Z1fPVi`, cl `PECH` | `src/parser/ParserType.cpp:2239` |
-| `T *volatile` | cl `REAH`; Itanium right by accident | `src/parser/ParserType.cpp:2224` |
+| a pointer or reference to a volatile type | clang `_Z1fPVi`, cl `PECH` | `src/parser/ParserType.cpp:2245` |
+| `T *volatile` | cl `REAH`; Itanium right by accident | `src/parser/ParserType.cpp:2230` |
 | a volatile member function | the cv on `this` is in the name on both ABIs | `src/parser/ParserType.cpp:1235` |
-| a typedef of a volatile type | it would launder the qualifier past the above | `src/parser/ParserType.cpp:2246` |
+| a typedef of a volatile type | it would launder the qualifier past the above | `src/parser/ParserType.cpp:2252` |
 
 ## Keywords the parser has no rule for
 
 Two, from `pending[]` in `src/parser/Parser.cpp`, each refused **by name** at
 the three doors a keyword can arrive at - a name, an expression, a declaration:
 `src/parser/Parser.cpp:114`, `src/parser/ParserExpr.cpp:1445`,
-`src/parser/ParserType.cpp:2549`; `tests/cases/refused.cpp` holds one.
+`src/parser/ParserType.cpp:2555`; `tests/cases/refused.cpp` holds one.
 
     asm   export
 
@@ -482,13 +482,13 @@ between the two lists.**
 - **a pointer to a member of an incomplete class, on x86_64-windows** - the
   Microsoft ABI sizes one by the class's inheritance model, and an incomplete
   class takes cl's widest form. A class being defined with no base is single
-  and is taken (M1 L13). `src/parser/ParserType.cpp:3224`
+  and is taken (M1 L13). `src/parser/ParserType.cpp:3230`
 - **a `volatile` object with external linkage, on x86_64-windows** - cl
   decorates its name with the qualifier, `?g3HC` for `?g3HA`.
-  `src/parser/ParserType.cpp:2211`
+  `src/parser/ParserType.cpp:2217`
 - **`thread_local`, on tms6747** - TI's cl6x 8.2.2 does not know the word, so
   the C6000 has no thread storage to put one in (measured 2026-10-20).
-  `src/parser/ParserType.cpp:2306`, `tests/cases/thread-local.notarget`
+  `src/parser/ParserType.cpp:2312`, `tests/cases/thread-local.notarget`
 - **`alignas` past the stack's 8 on a local, on tms6747** - the C6000 backend
   builds no realigning prologue; the hosts' do. `src/parser/Parser.cpp:949`,
   `tests/cases/alignas-local.notarget`
@@ -528,7 +528,7 @@ judgement in a program. They are named here instead:
   Microsoft linkage name. Internal: reaching either means a type was built that
   the mangler was never taught, which is a bug in this compiler and not a
   statement about the language.
-- `src/sema/Templates.cpp:10818` - a template instantiating itself past
+- `src/sema/Templates.cpp:10822` - a template instantiating itself past
   the nesting limit. An implementation limit ([implimits] recommends 1024
   recursive instantiations, and this stops at 2048), not a construct refused.
 

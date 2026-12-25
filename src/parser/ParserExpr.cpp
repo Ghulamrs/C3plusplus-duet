@@ -2864,6 +2864,7 @@ ExprPtr Parser::enumeratorValue(const EnumConst &e) {
     n->setType(t);
     Resolved r = resolvedAs(Resolved::Enumerator, t, std::string(), e.owner.empty() ? -1 : 0, e.value);
     r.valueDependent = e.valueDependent;
+    r.from = e.from, r.past = e.past;
     return resolve(std::move(n), r);
 }
 

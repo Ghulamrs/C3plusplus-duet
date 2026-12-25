@@ -555,7 +555,7 @@ public:
     bool overRead(const Type *read) const;     // a read type over the parameters: a class it names comes from the binding
     // Slice 2f: each value-dependent name of a read worth its value under `values`, by node; why it is not, or empty.
     void ownValue(syntax::NodeId id, const Type *own, std::map<std::string, int> *params) const;
-    std::string valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values, std::map<std::string, long long> *laid, int lengths,
+    std::string valueShape(syntax::NodeId body, const Specialization &sp, const Substituted &s, std::map<std::uint32_t, std::size_t> *values, std::map<std::string, long long> *laid, int lengths,
                            const Type *own = nullptr) const;
     bool foldUnder(syntax::NodeId id, const std::map<std::string, int> &params, const std::map<std::string, int> &consts,
                    int depth, long long *out, const Substituted *sized = nullptr) const;

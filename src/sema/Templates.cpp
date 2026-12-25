@@ -1019,7 +1019,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
         if (n.second.offset < 0) p_.usedStaticMembers_.insert(n.second.symbol);
     const std::string ranged = rangesMade(read->second, made.s, &made);
     if (!ranged.empty()) return *why = "replayed: " + ranged, false;
-    const std::string value = valueShape(read->second, sp, &made.values, &made.laid, made.s.lengthValues);
+    const std::string value = valueShape(read->second, sp, made.s, &made.values, &made.laid, made.s.lengthValues);
     if (!value.empty()) return *why = "replayed: " + value, false;
     if (!caseLabels(cases, &made)) return *why = "replayed: a 'case' in the body, its value over a parameter or a form left to the replay", false;
     // A trailing decltype's operand the read keeps no syntax for leaves the function other parts than the replay's: checked beside it.
@@ -1220,7 +1220,7 @@ static const char OverValue[] = "a static local over a non-type parameter, its v
 
 // Slice 2f (M8rev L2): a value-dependent name in the read is worth what the replay folds it to - a non-type parameter of type
 // int its argument, a const int local made from one its initialiser under them; any other mark replays by name.
-std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values, std::map<std::string, long long> *laid, int lengths,
+std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp, const Substituted &s, std::map<std::uint32_t, std::size_t> *values, std::map<std::string, long long> *laid, int lengths,
                                   const Type *own) const {
     const syntax::Tree &st = p_.syntaxTree_;
     std::map<std::string, int> params;
@@ -1228,7 +1228,7 @@ std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp,
     for (std::size_t q = 0; q < sp.params.size() && q < sp.values.size(); q++)
         if (sp.params[q].type != nullptr && sp.params[q].isPack && lengths >= 0 && static_cast<int>(q) >= lengths && q < sp.packs.size()) packs[sp.params[q].name] = &sp.packs[q].values;
         else if (sp.params[q].type != nullptr) params[sp.params[q].name] = static_cast<int>(sp.values[q]);
-    if (params.empty() && packs.empty() && own == nullptr) return std::string();
+    if (params.empty() && packs.empty() && own == nullptr && !st.holds(body, syntax::ValueDependent)) return std::string();
     std::map<std::string, int> consts;        // a const local's initialiser, by its node
     std::map<std::string, int> declared;
     std::vector<syntax::NodeId> marked, statics;
@@ -1277,7 +1277,7 @@ std::string Templates::valueShape(syntax::NodeId body, const Specialization &sp,
             r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Enumerator)
             v = (*pack->second)[m->second - 1];
         else if (st.node(marked[k]).kind != syntax::Kind::Name || declared[name] > 1 || (declared[name] != 0 && params.count(name) != 0) ||
-                 !foldUnder(marked[k], params, consts, 0, &v))
+                 !foldUnder(marked[k], params, consts, 0, &v, r != p_.resolutions_.end() && r->second.from != 0 ? &s : nullptr))
             return "a value-dependent name the binding does not fold, bound by name";
         const Parser::Resolved::What what = p_.resolutions_.at(marked[k].v).what;
         if (what == Parser::Resolved::Local || what == Parser::Resolved::StaticMember) continue;     // read as the replay reads it: from its slot, by staticUnder
@@ -1298,7 +1298,11 @@ bool Templates::foldUnder(syntax::NodeId id, const std::map<std::string, int> &p
         const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
         const bool local = r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Local;     // a const local: its initialiser
         if (r == p_.resolutions_.end() || (r->second.what != Parser::Resolved::Enumerator && r->second.what != Parser::Resolved::StaticMember && !local)) return false;
-        if (r->second.what == Parser::Resolved::Enumerator && r->second.serial == 0) return false;     // a local enumeration's
+        if (r->second.what == Parser::Resolved::Enumerator && r->second.serial == 0) {     // a local enumeration's
+            if (r->second.from == 0 || !foldUnder(syntax::NodeId(r->second.from), params, consts, depth + 1, out, sized)) return false;
+            *out += r->second.past;
+            return *out >= INT_MIN && *out <= INT_MAX;
+        }
         const std::map<std::string, int>::const_iterator p = local ? params.end() : params.find(op);
         if (p != params.end()) { *out = p->second; return true; }
         const std::map<std::string, int>::const_iterator c = consts.find(op);
@@ -14360,7 +14364,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     if (!bounds.empty()) return "replayed: " + bounds;
     made->read = read->second;
     made->s = s;
-    const std::string value = valueDependent ? valueShape(read->second, cls, &made->values, &made->laid, s.lengthValues, s.to.empty() ? nullptr : s.to.back()) : std::string();
+    const std::string value = valueDependent ? valueShape(read->second, cls, made->s, &made->values, &made->laid, s.lengthValues, s.to.empty() ? nullptr : s.to.back()) : std::string();
     if (!value.empty()) return "replayed: " + value;
     std::vector<syntax::NodeId> requests;
     readReturns_ = data ? nullptr : p_.lookup_.functions_[body.which].returns;

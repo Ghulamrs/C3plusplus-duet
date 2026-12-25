@@ -213,6 +213,9 @@ struct EnumConst {
     bool valueDependent = false;
     // A local enumeration's enumerator: its function's symbol and block, `f#3`, the block that declares it ([basic.scope.block]).
     std::string owner;
+    // A read's local one over the parameters: the initialiser it counts from, a node of the tree, and how far past it.
+    std::uint32_t from = 0;
+    long long past = 0;
 
     // C++11 has no aggregate with a member initialiser, so the braces call this.
     EnumConst(std::string name = std::string(), long long value = 0,

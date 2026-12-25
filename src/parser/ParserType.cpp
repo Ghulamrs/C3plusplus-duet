@@ -2025,6 +2025,8 @@ const Type *Parser::enumSpecifier() {
     long long next = 0;
     const std::size_t first = lookup_.enums_.size();
     bool dependent = false;     // a read's `E = N` and those after it: value-dependent, their values the stand-in (M8rev L2)
+    std::uint32_t from = 0;
+    long long past = 0;
     while (!peek().is("}")) {
         std::size_t npos = peek().pos;
         std::string name = expectIdent("an enumerator");
@@ -2038,9 +2040,12 @@ const Type *Parser::enumSpecifier() {
             (!localEnum && !scoped && twice == lookup_.enumIndex_.end() && lookup_.findEnum(prefix + name)))
             src_.fail(npos, "'" + name + "' is declared twice");
         syntax::NodeId node;
+        past++;
         if (consume("=")) {
             dependent = false;
             const long long given = constantExpression("a constant", &dependent, &node);
+            dependent = dependent || (localEnum && patternBody_ && tmpl_.holdsParameters(node));     // `sizeof(T)`: no mark of its own
+            from = node.v, past = 0;
             next = constant_.narrowTo(given, narrowAs);
             // [dcl.enum]/5: a value the base cannot hold is ill-formed, not wrapped.
             if (underlying != nullptr && next != given)
@@ -2062,6 +2067,7 @@ const Type *Parser::enumSpecifier() {
         lookup_.enums_.back().valueDependent = dependent;
         if (dependent) readEnumWritten_.erase(renamed);     // its values another in each instance
         if (localEnum) lookup_.enums_.back().owner = blockKey;
+        if (localEnum && dependent) lookup_.enums_.back().from = from, lookup_.enums_.back().past = past;
         made.push_back(lookup_.enums_.size() - 1);
         // C++11's `E::a` for an unscoped E too, [dcl.enum]/11.
         if (!scoped && !tag.empty()) put((renamed.empty() ? prefix + tag : renamed) + "::" + name, true);
