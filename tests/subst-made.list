@@ -1503,3 +1503,15 @@ template-subst-throw-value tms6747 5 substituted with no replay
 template-subst-emptylist-base-throw x86_64-linux 6 member: substituted with no replay
 template-subst-emptylist-base-throw x86_64-windows 6 member: substituted with no replay
 template-subst-emptylist-base-throw tms6747 6 member: substituted with no replay
+template-subst-membertemp-call x86_64-linux 8 member: substituted with no replay
+template-subst-membertemp-call x86_64-linux 2 substituted with no replay
+template-subst-membertemp-call x86_64-windows 8 member: substituted with no replay
+template-subst-membertemp-call x86_64-windows 2 substituted with no replay
+template-subst-membertemp-call tms6747 8 member: substituted with no replay
+template-subst-membertemp-call tms6747 2 substituted with no replay
+template-subst-chosen-temporary x86_64-linux 4 substituted with no replay
+template-subst-chosen-temporary x86_64-windows 4 substituted with no replay
+template-subst-chosen-temporary x86_64-linux 4 member: substituted with no replay
+template-subst-chosen-temporary x86_64-windows 4 member: substituted with no replay
+template-subst-chosen-temporary tms6747 4 member: substituted with no replay
+template-subst-chosen-temporary tms6747 4 substituted with no replay

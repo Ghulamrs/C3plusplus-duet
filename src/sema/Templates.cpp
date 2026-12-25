@@ -2563,6 +2563,12 @@ bool Templates::memberTypeTemporary(syntax::NodeId call, const Substituted &s, c
                                     std::size_t *chosen, std::string *why) {
     const syntax::Tree &st = p_.syntaxTree_;
     const Type *t = memberTypeCalled(st.node(call).count != 0 ? st.child(call, 0) : syntax::NodeId(), s);
+    const std::unordered_map<std::uint32_t, Parser::TemporaryBuilt>::const_iterator guess = p_.temporaryBuilt_.find(call.v);
+    if (t == nullptr && guess != p_.temporaryBuilt_.end() && guess->second.symbol.compare(0, 9, "$pattern$") == 0 && guess->second.signature != nullptr &&
+        !guess->second.signature->params().empty()) {     // `W(k)`, `k` over the parameters: the read's guess at a constructor of W
+        const Type *built = guess->second.signature->params()[0]->pointee();
+        t = p_.dependentType(built) || overRead(built) ? nullptr : built;
+    }
     if (t == nullptr) return false;
     const Type *cls = t->unqualified();
     std::vector<const Type *> argTypes;
@@ -5951,7 +5957,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         if (pass == 1 && (n.marks & (syntax::TypeDependent | syntax::DependentName)) == 0)
             for (const std::vector<std::string> &list : { readChosen(id), readBuilt(id) })
             for (const std::string &read : list)
-                if (functionOf(read) == p_.lookup_.functions_.size()) return "a construct the read bound to a specialization not made, which the replay asks for";
+                if ((n.kind != Kind::Call || read.compare(0, 9, "$pattern$") != 0) && functionOf(read) == p_.lookup_.functions_.size()) return "a construct the read bound to a specialization not made, which the replay asks for";
         if (pass == 1) {
             // A bound class is reached, never copied: no operator, assignment or return over its object, no local of a class by value.
             const bool op = n.kind == Kind::Binary || n.kind == Kind::Assign || n.kind == Kind::Postfix || n.kind == Kind::Return ||
@@ -14212,11 +14218,15 @@ std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s,
 // m8r5k48: an in-place return's `T(...)` is the caller's object (form 3): layFrame lays it no pad, as the replay's.
 bool Templates::inPlaceCallee(const Bound *b, std::uint32_t callee) const {
     const syntax::Tree &st = p_.syntaxTree_;
-    for (const std::uint32_t q : b != nullptr ? b->inPlace : std::set<std::uint32_t>()) {
-        syntax::NodeId o = st.node(syntax::NodeId(q)).count == 1 ? st.child(syntax::NodeId(q), 0) : syntax::NodeId();
+    const auto calls = [&](std::uint32_t ret) {     // `return callee(...);`
+        syntax::NodeId o = st.node(syntax::NodeId(ret)).count == 1 ? st.child(syntax::NodeId(ret), 0) : syntax::NodeId();
         while (o.valid() && st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
-        if (o.valid() && st.node(o).kind == syntax::Kind::Call && st.node(o).count != 0 && st.child(o, 0).v == callee) return true;
-    }
+        return o.valid() && st.node(o).kind == syntax::Kind::Call && st.node(o).count != 0 && st.child(o, 0).v == callee;
+    };
+    for (const std::uint32_t q : b != nullptr ? b->inPlace : std::set<std::uint32_t>())
+        if (calls(q)) return true;
+    for (const std::pair<const std::uint32_t, Parser::ReturnBuilt> &r : p_.returnBuilt_)     // or one the read built there itself
+        if ((r.second.form == 2 || r.second.form == 3) && calls(r.first)) return true;
     return false;
 }
 
