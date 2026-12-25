@@ -1369,3 +1369,9 @@ template-subst-member-result tms6747 10 substituted with no replay
 template-subst-local-array x86_64-linux 2 substituted with no replay
 template-subst-local-array x86_64-windows 2 substituted with no replay
 template-subst-local-array tms6747 2 substituted with no replay
+template-subst-sizeof-element x86_64-linux 4 member: substituted with no replay
+template-subst-sizeof-element x86_64-linux 4 substituted with no replay
+template-subst-sizeof-element x86_64-windows 4 member: substituted with no replay
+template-subst-sizeof-element x86_64-windows 4 substituted with no replay
+template-subst-sizeof-element tms6747 4 member: substituted with no replay
+template-subst-sizeof-element tms6747 4 substituted with no replay

@@ -5625,7 +5625,7 @@ const Type *Templates::sizedUnder(const Substituted &s, syntax::NodeId id) const
 }
 
 // R6: a `sizeof`'s operand the read types as a dependent expression, typed under `s`: a parameter or a local, `*`, the
-// arithmetic operators by the usual conversions, a member of a complete class; null where none of these answers.
+// arithmetic operators by the usual conversions, an element, a member of a complete class; null where none of these answers.
 const Type *Templates::operandUnder(const Substituted &s, syntax::NodeId e) const {
     typedef syntax::Kind SK;
     const syntax::Tree &st = p_.syntaxTree_;
@@ -5645,7 +5645,9 @@ const Type *Templates::operandUnder(const Substituted &s, syntax::NodeId e) cons
         if (t == nullptr || p_.dependentType(t)) return nullptr;
         return t->isReference() ? t->referent() : t;
     }
-    case SK::Unary: return op == "*" && a != nullptr && a->unqualified()->isPointer() ? a->unqualified()->pointee() : nullptr;
+    case SK::Unary: case SK::Subscript:
+        if (op == "&" && a != nullptr) return p_.types_.pointerTo(a);
+        return (op == "*" || n.kind == SK::Subscript) && a != nullptr && (a->unqualified()->isPointer() || a->isArray()) ? a->unqualified()->pointee() : nullptr;
     case SK::Binary: {
         const Type *b = n.count == 2 ? operandUnder(s, st.child(e, 1)) : nullptr;
         if (b != nullptr && b->isReference()) b = b->referent();
@@ -5824,8 +5826,9 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const syntax::Node n = p_.syntaxTree_.node(id);       // a copy: a reference to `Node` reads as Ast residue
         const bool call1 = pass == 1 && n.kind == Kind::Call, deferred = call1 && argsFirst.insert(id.v).second;
         if (deferred) work.push_back(id);
+        const bool unevaluated = n.kind == Kind::Sizeof && sizedUnder(s, id) != nullptr;     // [expr.sizeof]/1
         // A lambda's call operator is a body of its own (memberShape's closures), no part of this one.
-        const std::uint32_t from = deferred ? 1 : 0, to = n.kind == Kind::Lambda ? 0 : call1 && !deferred ? std::min<std::uint32_t>(1, n.count) : n.count;
+        const std::uint32_t from = deferred ? 1 : 0, to = n.kind == Kind::Lambda || unevaluated ? 0 : call1 && !deferred ? std::min<std::uint32_t>(1, n.count) : n.count;
         for (std::uint32_t c = from; c < to; c++) work.push_back(p_.syntaxTree_.child(id, c)), up[p_.syntaxTree_.child(id, c).v] = id;
         if (deferred) continue;
         if ((n.marks & syntax::Unfound) != 0) return "a name no scope declares";
