@@ -12804,7 +12804,7 @@ void Templates::laidFromRead(const Type *read, const Substituted &s, ClassLaidOu
 
 static bool nestedAt(const std::vector<std::pair<std::size_t, std::size_t> > &nested, std::size_t t, bool within = false);
 
-// What a class made from the read cannot carry yet, by name: a pack, a member initialiser over a parameter, alignas, final.
+// What a class made from the read cannot carry yet, by name: a pack, a member initialiser over a parameter, alignas.
 std::string Templates::fromReadWhyNot(std::size_t start) const {
     const ReadHead &head = readHeads_.at(start);     // R3 3R-j: each answer as the read kept it
     if (head.pack != 0) return "replayed: under '#pragma pack'";
@@ -12823,7 +12823,6 @@ std::string Templates::fromReadWhyNot(std::size_t start) const {
     for (const std::pair<Parser::PendingBody, std::string> &h : readBodies_.at(start))     // a nested class's: its own path's (3v)
         if (!written[h.second] && !nestedAt(nestedByPath(start), h.first.start, true)) return "replayed: a held body of no written member";
     if (head.alignasRead) return "replayed: alignas";
-    if (read->isFinal()) return "replayed: a final class";
     return std::string();
 }
 
@@ -12850,6 +12849,7 @@ const Type *Templates::classFromRead(const TemplateDecl &decl, const std::string
     }
     type->setDeclaredClass(enclosing != nullptr ? read->declaredClass() : partial ? partialClassKey(decl, start) : decl.classKey);
     type->setBeingDefined();
+    if (read->isFinal()) type->setFinal();
     const std::string &readTag = readMembers_.at(start).first;
     if (p_.defaulted_.count(readTag) != 0) p_.defaulted_[tag] = Parser::Defaulted(p_.defaulted_.at(readTag));     // `= default`: completeClass's to declare
     for (const Member &m : read->members()) {     // slice 3q: its initialiser's tokens, read where the replay records them

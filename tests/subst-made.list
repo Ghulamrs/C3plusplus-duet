@@ -1578,3 +1578,6 @@ template-subst-defaulted x86_64-windows 3 member: substituted with no replay
 template-subst-defaulted x86_64-windows 2 substituted with no replay
 template-subst-defaulted tms6747 3 member: substituted with no replay
 template-subst-defaulted tms6747 2 substituted with no replay
+template-subst-final-class x86_64-linux 6 member: substituted with no replay
+template-subst-final-class x86_64-windows 6 member: substituted with no replay
+template-subst-final-class tms6747 6 member: substituted with no replay
