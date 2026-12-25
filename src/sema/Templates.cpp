@@ -4256,7 +4256,7 @@ bool Templates::boundPlaced(syntax::NodeId id, const Substituted &s, const std::
 }
 
 // m8r5e68, [dcl.init]/8: `new (p) T()` of a bound class - its default constructor (an implicit one's object zeroed first, as
-// newExpression's zeroFirst), or, for a class no constructor builds and of scalars alone, the object zeroed (init 1).
+// newExpression's zeroFirst), or, for a class nothing builds, the object zeroed (init 1).
 bool Templates::valuePlaced(syntax::NodeId id, const Type *u, std::map<std::uint32_t, Deleted> *deletes, bool placed, bool zeroed) {
     Deleted d;
     d.made = u, d.placed = placed;
@@ -4264,7 +4264,7 @@ bool Templates::valuePlaced(syntax::NodeId id, const Type *u, std::map<std::uint
         if (!zeroed) return false;
         bool scalars = !u->hasVptr() && u->bases().empty();
         for (const Member &m : u->members()) scalars = scalars && m.type != nullptr && m.type->innermostElement()->isScalar();
-        if (!scalars) return false;
+        if (!scalars && !unbuilt(u)) return false;
     } else {
         const Signature *c = nullptr;
         if (!constructorFor(u, std::vector<const Type *>(), "a placement new", &c, Ranking().withDefaults()).empty() || c == nullptr) return false;
@@ -4290,10 +4290,10 @@ bool Templates::boundClassNew(syntax::NodeId id, const Substituted &s, const std
     const Parser::NewFacts &f = i->second;
     const bool value = f.init == 1 && n.count == 0;     // `new T()`, make_owned's empty pack: value-initialised ([dcl.init]/11)
     const bool unvalued = f.init == 0 && n.count == 0;     // `new T;`: default-initialised
-    const bool plain = f.init == 1 && f.made->isStructOrUnion() && f.made->tag().find('<') == std::string::npos &&     // [temp.nondep]: `new Group(k)`
-                       !p_.dependentType(f.made);
+    const bool plain = f.init == 1 && f.made->isStructOrUnion() &&     // [temp.nondep]: `new Group(k)`; `new Node(v, h)`, its own nested class
+                       ((n.count != 0 && (!f.ctor.empty() || f.bytesCopied)) || (f.made->tag().find('<') == std::string::npos && !p_.dependentType(f.made)));
     if ((n.count == 0 && !value && !unvalued) || f.userArgs != 0 || f.placed || f.array || f.nothrow || (f.init != 2 && !value && !unvalued && !plain) || !f.why.empty() || f.symbol.empty() ||
-        f.bytesCopied || (f.ctorZero && !plain) || f.ctorDefaulted || !f.vectorLoop.empty() ||
+        (f.bytesCopied && !plain) || (f.ctorZero && !plain) || f.ctorDefaulted || !f.vectorLoop.empty() ||
         (!plain && (f.made->isStructOrUnion() ? f.made->tag().find('<') == std::string::npos : !p_.dependentType(f.made))))
         return false;
     const Substitution m = need(s, f.made);

@@ -1691,8 +1691,8 @@ ExprPtr Parser::newExpression(std::size_t pos) {
     }
 
     std::vector<ExprPtr> ctorArgs;
-    // A read's `new __tree_node<V>(v)` over a class no pattern has made: its operands read, its value a zero.
-    if (patternBody_ && !made->isComplete() && dependentType(made)) {
+    // A read's `new __tree_node<V>(v)` over a class no pattern has made, or `new Node[n]` of a nested one: its operands read, its value a zero.
+    if (patternBody_ && dependentType(made) && (!made->isComplete() || (array && made->isStructOrUnion()))) {
         const bool braced = peek().is("{"), valued = peek().is("(");
         if (braced) parseInitialiser();
         else if (consume("(")) parseArguments(ctorArgs);

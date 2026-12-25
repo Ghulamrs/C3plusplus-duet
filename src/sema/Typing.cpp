@@ -247,7 +247,7 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         if (d.placed) f.placed = true, f.symbol = "$placed", f.userArgs = 0, f.allocSig = TypeId();     // newExpression's reserved form
         if (!d.ctor.empty()) f.ctor = d.ctor, f.ctorSig = TypeTable::id(d.ctorSig);
         if (d.array) f.vectorLoop = d.loop, f.cookie = d.cookie;
-        f.bytesCopied = f.bytesCopied || d.bytes;
+        f.bytesCopied = d.ctor.empty() && (f.bytesCopied || d.bytes);
         f.ctorZero = f.ctorZero || d.zero;
         f.ctorDefaulted = f.ctorDefaulted || d.defaulted != static_cast<std::size_t>(-1);
         boundNew_[t.v] = f;
