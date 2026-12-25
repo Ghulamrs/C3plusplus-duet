@@ -25,7 +25,7 @@ struct Square : Shape {
     int area() const { return sides * 100; }
 };
 
-static int take(Counted c) { return c.v + live * 100; }
+static int take(Counted c) { return c.v + (live >= 2) * 100; }
 static int two(Counted a, int k, Counted b) { return a.v * k + b.v; }
 static int only(CopyOnly c) { return c.v; }
 static int sliced(Shape s) { return s.area(); }
