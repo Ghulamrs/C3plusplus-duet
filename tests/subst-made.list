@@ -1617,3 +1617,6 @@ template-subst-static-sized tms6747 6 substituted with no replay
 template-subst-assign-class-array-element x86_64-linux 23 member: substituted with no replay
 template-subst-assign-class-array-element x86_64-windows 23 member: substituted with no replay
 template-subst-assign-class-array-element tms6747 23 member: substituted with no replay
+template-subst-assign-to-call-reference x86_64-linux 21 member: substituted with no replay
+template-subst-assign-to-call-reference x86_64-windows 21 member: substituted with no replay
+template-subst-assign-to-call-reference tms6747 21 member: substituted with no replay
