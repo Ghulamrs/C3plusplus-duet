@@ -1638,3 +1638,12 @@ template-subst-fold-ends-at-plain-call x86_64-windows 4 class: made from the rea
 template-subst-fold-ends-at-plain-call x86_64-windows 12 member: substituted with no replay
 template-subst-fold-ends-at-plain-call tms6747 4 class: made from the read with no replay
 template-subst-fold-ends-at-plain-call tms6747 12 member: substituted with no replay
+template-subst-own-member-template-this-call x86_64-linux 10 member template: substituted with no replay
+template-subst-own-member-template-this-call x86_64-windows 10 member template: substituted with no replay
+template-subst-own-member-template-this-call tms6747 10 member template: substituted with no replay
+condition-variable x86_64-linux 5 member template: substituted with no replay
+condition-variable x86_64-windows 5 member template: substituted with no replay
+condition-variable tms6747 5 member template: substituted with no replay
+ssa-parameter-pack x86_64-linux 1 member template: substituted with no replay
+ssa-parameter-pack x86_64-windows 1 member template: substituted with no replay
+ssa-parameter-pack tms6747 1 member template: substituted with no replay

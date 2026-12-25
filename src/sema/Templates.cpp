@@ -5374,7 +5374,8 @@ std::string Templates::implicitMemberCall(syntax::NodeId call, const Substituted
     const Type *made = self != nullptr ? self->unqualified() : nullptr;
     bool own = false;
     for (std::size_t q = 0; made != nullptr && q < s.to.size(); q++) own = own || made == boundTo(s.to[q]);
-    const Type *const into = madeIn(s.from, s.to);
+    const Type *const into = madeIn(s.from, s.to) != nullptr ? madeIn(s.from, s.to) : bodyOwner_;     // or an ordinary class's member template's
+    own = own || (made != nullptr && bodyOwner_ != nullptr && made == bodyOwner_->unqualified());
     // A base's function on one public non-virtual direct base at offset zero: `this` is its address, as the lowering's toBase gives it.
     int base = 0;     // 1: that path; 2: any other path to it
     for (std::size_t q = 0; !own && made != nullptr && into != nullptr && into->isStructOrUnion() && q < into->bases().size(); q++) {
