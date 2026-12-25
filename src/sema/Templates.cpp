@@ -4964,7 +4964,7 @@ std::string Templates::returnCopy(const Type *obj, int what, int serial, const T
     const Type *cls = bodyReturns_ != nullptr ? bodyReturns_->unqualified() : nullptr;
     if (obj == nullptr || cls == nullptr || !cls->isStructOrUnion()) return "-";
     if (obj->unqualified() != cls) return "by value, from another class, a base or what the read does not name";
-    if (!cls->isComplete() || cls->polymorphic() || cls->hasVirtualBase()) return "by value, of a class incomplete, polymorphic or with a virtual base";
+    if (!cls->isComplete() || cls->hasVirtualBase()) return "by value, of a class incomplete or with a virtual base";
     bool param = deref;     // `*p`, `p[i]`, `*this`: an lvalue copied, never the named return value
     std::string name;
     for (std::size_t k = 0; !deref && returnFrames_ != nullptr && k < returnFrames_->size(); k++)

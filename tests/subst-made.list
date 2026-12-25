@@ -1026,9 +1026,9 @@ template-subst-member-enumerations tms6747 2 substituted with no replay
 template-subst-virtual-base-class x86_64-linux 20 member: substituted with no replay
 template-subst-virtual-base-class x86_64-windows 20 member: substituted with no replay
 template-subst-virtual-base-class tms6747 20 member: substituted with no replay
-template-id-qualified-base-call x86_64-linux 6 member: substituted with no replay
-template-id-qualified-base-call x86_64-windows 6 member: substituted with no replay
-template-id-qualified-base-call tms6747 6 member: substituted with no replay
+template-id-qualified-base-call x86_64-linux 8 member: substituted with no replay
+template-id-qualified-base-call x86_64-windows 8 member: substituted with no replay
+template-id-qualified-base-call tms6747 8 member: substituted with no replay
 template-subst-scoped-this x86_64-linux 10 member: substituted with no replay
 template-subst-scoped-this x86_64-windows 10 member: substituted with no replay
 template-subst-scoped-this tms6747 10 member: substituted with no replay
@@ -1656,3 +1656,6 @@ pack-param-class-by-value tms6747 37 member: substituted with no replay
 template-subst-pointer-call-polymorphic x86_64-linux 6 member: substituted with no replay
 template-subst-pointer-call-polymorphic x86_64-windows 6 member: substituted with no replay
 template-subst-pointer-call-polymorphic tms6747 6 member: substituted with no replay
+template-subst-return-polymorphic-class x86_64-linux 13 member: substituted with no replay
+template-subst-return-polymorphic-class x86_64-windows 13 member: substituted with no replay
+template-subst-return-polymorphic-class tms6747 13 member: substituted with no replay
