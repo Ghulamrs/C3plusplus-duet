@@ -49,7 +49,8 @@ template <class T> struct Scan {
 };
 int main() {
     const Noted a(2);
-    printf("%d %d\n", backward(3), backward(a));
+    int b3 = backward(3), ba = backward(a);
+    printf("%d %d\n", b3, ba);
     printf("%d %d\n", forward(1), forward(a));
     for (int k = 0; k < 3; k++) printf("%d %d\n", handled(4, k), handled(a, k));
     Scan<int> s = { 4 };

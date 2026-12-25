@@ -7,6 +7,8 @@ struct Traced {
     ~Traced() { printf("end %d\n", id); }
 };
 struct Plain { int a, b; };
+int unwound = 0;
+struct Quiet { int id; Quiet(int i) : id(i) {} ~Quiet() { unwound += id; } };
 struct Base { virtual int kind() const { return 1; } virtual ~Base() {} };
 struct Derived : Base { int kind() const { return 2; } };
 int raise(int k) { if (k > 1) throw k; return k; }
@@ -25,7 +27,7 @@ template <class T> int byReference(const T &v) {
 }
 template <class T> int byValue(const T &v) {
     int n = 1;
-    try { Traced outer(50); n = raise(v); } catch (T x) { Traced inner(60); n += sizeof(x) != 0; }
+    try { Quiet outer(50); n = raise(v); } catch (T x) { Traced inner(60); n += sizeof(x) != 0; }
     return n;
 }
 template <class T, class U> int nested(const T &v, const U &u) {
@@ -60,5 +62,6 @@ int main() {
     Guard<int> g(2), h(1);
     Guard<Traced> k(t);
     printf("%d %d %d %d\n", g.run(), h.run(), k.run(), kinds(Base()));
+    printf("unwound %d\n", unwound);
     return 0;
 }
