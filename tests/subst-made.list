@@ -1741,3 +1741,6 @@ template-subst-written-member tms6747 26 member: substituted with no replay
 template-subst-member-pointer-call x86_64-linux 6 substituted with no replay
 template-subst-member-pointer-call x86_64-windows 6 substituted with no replay
 template-subst-member-pointer-call tms6747 6 substituted with no replay
+template-subst-return-base x86_64-linux 10 member: substituted with no replay
+template-subst-return-base x86_64-windows 10 member: substituted with no replay
+template-subst-return-base tms6747 10 member: substituted with no replay

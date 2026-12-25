@@ -2171,6 +2171,7 @@ std::string Templates::requestCall(const Specialization sp, syntax::NodeId call,
 }
 
 static bool derivesFromClass(const Type *cls, const Type *want);
+static bool openBase(const Type *cls, const Type *base);
 
 static syntax::NodeId unparenthesised(const syntax::Tree &st, syntax::NodeId id) {
     while (st.node(id).kind == syntax::Kind::Paren && st.node(id).count == 1) id = st.child(id, 0);
@@ -4914,6 +4915,22 @@ static bool derivesFromClass(const Type *cls, const Type *want) {
     return false;
 }
 
+static int publicPaths(const Type *cls, const Type *base, bool open, int *closed) {
+    int n = 0;
+    for (const Type::BaseSpec &b : cls->unqualified()->bases()) {
+        const bool o = open && b.access == Access::Public && !b.isVirtual;
+        if (b.type->unqualified() == base) o ? n++ : ++*closed;
+        n += publicPaths(b.type, base, o, closed);
+    }
+    return n;
+}
+
+// [conv.ptr]/3: `base` one accessible, unambiguous and non-virtual base of `cls`, direct or not.
+static bool openBase(const Type *cls, const Type *base) {
+    int closed = 0;
+    return cls != nullptr && publicPaths(cls, base->unqualified(), true, &closed) == 1 && closed == 0;
+}
+
 // R5-b's census: a non-public member of a bound class named through an object, by where the made body stands - counts only.
 const char *Templates::accessShape(const Member &m, const Type *c, const Type *madeClass) const {
     const Type *owner = (m.declaredIn != nullptr ? m.declaredIn : c)->unqualified();
@@ -5013,7 +5030,7 @@ std::string Templates::boundReturn(syntax::NodeId operand, const Substituted &s,
              : w == Parser::Resolved::Member ? "by value, a member copied" : "by value, other";
     }
     if (rt->isRValueReference()) return "by an rvalue reference";
-    if (obj == nullptr || rt->referent()->unqualified() != obj->unqualified()) return "by reference to another class, a base or what the read does not name";
+    if (obj == nullptr || (rt->referent()->unqualified() != obj->unqualified() && !openBase(obj, rt->referent()))) return "by reference to another class, a base or what the read does not name";
     if (obj->isConst() && !rt->referent()->isConst()) return "by reference dropping its const";
     return std::string();
 }
@@ -5818,7 +5835,8 @@ bool Templates::lateReturn(syntax::NodeId id, const Substituted &s, const std::m
     bool lvalue = false;
     const Type *t = armUnder(p_.syntaxTree_.child(id, 0), s, calls, members, &lvalue), *to = rt->isReference() ? rt->referent() : rt;
     if (!lvalue && p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).kind == syntax::Kind::Call) return true;     // inPlaceReturns', or a call not asked yet
-    if (t == nullptr || !lvalue || p_.dependentType(t) || !to->unqualified()->isStructOrUnion() || to->unqualified() != t->unqualified()) return false;
+    if (t == nullptr || !lvalue || p_.dependentType(t) || !to->unqualified()->isStructOrUnion() ||
+        (to->unqualified() != t->unqualified() && !(rt->isReference() && openBase(t, to)))) return false;
     return rt->isReference() ? !rt->isRValueReference() && (to->isConst() || !t->isConst())
                              : returnCopy(t, Parser::Resolved::Member, -1, t, true, id).empty();
 }
