@@ -1223,11 +1223,12 @@ Kept Parser::switchStatement() {
     } else {
         cond = contextualScalar(endFullExpression(decay(expr())), pos, "this condition");
     }
-    if (!cond->type()->isInteger())
+    const bool held = patternBody_ && dependentType(cond->type());     // a read's `switch (c)`, c a T: promoted under the binding
+    if (!held && !cond->type()->isInteger())
         src_.fail(pos, "a switch needs an integer, not '" +
                        cond->type()->describe() + "'");
-    const Type *governing = promote(cond->type());
-    cond = convert(std::move(cond), governing);
+    const Type *governing = held ? cond->type() : promote(cond->type());
+    if (!held) cond = convert(std::move(cond), governing);
     expect(")");
 
     switches_.push_back(SwitchCtx{ {}, false, governing, jumpGuards() });
@@ -1261,6 +1262,7 @@ Kept Parser::caseLabel() {
                                  : "'case' is not inside a switch");
 
     long long value = 0;
+    bool held = false;     // a read's `case sizeof(T):`, its value the binding's
     if (isDefault) {
         if (switches_.back().deflt)
             src_.fail(pos, "a switch has only one 'default'");
@@ -1275,12 +1277,13 @@ Kept Parser::caseLabel() {
             src_.fail(at, "value of type '" + et->describe() + "' is not implicitly "
                           "convertible to '" + governing->describe() + "'");
         long long folded;
-        const sema::Constexpr::StandIn standIn(constant_, valueDependentRead(syn(e)));
+        held = valueDependentRead(syn(e)) || (patternBody_ && dependentType(et));
+        const sema::Constexpr::StandIn standIn(constant_, held);
         if (!constant_.fold(*e, &folded, at))
             src_.fail(at, "expected a case value, and this is not an integer constant expression");
-        value = constant_.narrowTo(folded, governing);
+        value = dependentType(governing) ? folded : constant_.narrowTo(folded, governing);
         for (long long v : switches_.back().values)
-            if (v == value)
+            if (v == value && !held)
                 src_.fail(pos, "duplicate case value " + std::to_string(value));
     }
     expect(":");
@@ -1303,7 +1306,7 @@ Kept Parser::caseLabel() {
     builtCase_ = CaseFacts{ value, isDefault, caseIds_++ };
     SwitchCtx &sw = switches_.back();
     if (isDefault) sw.deflt = true;
-    else sw.values.push_back(value);
+    else if (!held) sw.values.push_back(value);
     return labelStatement(std::string(), std::move(body));
 }
 

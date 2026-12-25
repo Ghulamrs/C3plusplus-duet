@@ -732,6 +732,7 @@ public:
     // assigns: `a.m = b.m`'s operator= (Parser::assignCalls_'s fact), by the value's node; folds: 3R-d's, each value on its node;
     // throws: a noexcept member's deduced call that may throw - [except.spec]/9's wrap where the body lays no pads (m8r5e11)
     std::map<std::string, Bound> bound_;
+    bool caseLabels(const std::vector<std::uint32_t> &cases, Bound *made) const;
     bool madeConstant(const Bound &b, syntax::NodeId id, int depth, bool *sized, long long *out) const;     // R5: foldUnder's over constantOf
     std::map<std::string, Substituted> coveredClass_;      // slice 3b, step 2: a covered class's binding, by its tag
     // While the function door asks a body's shape: its binding, and each id the id step made over it at first need (R1, m8r1k).

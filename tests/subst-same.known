@@ -24,4 +24,5 @@ g3-c06f2f45-min-1 | older than R5: new T(a) chooses another constructor under su
 g3-d39c126f-1 | the default mode emits three duration_cast specializations no code calls; the substitution emits none
 g3-de932c6b-min-1 | older than R5: refused in the default mode only
 library-cppparse-pieces | at -O2 only: the same functions, optimized apart
+r6-local-enum | its made level<T> types the body's own enumeration Shade as the outer one of that name (the same output); local 64 mends it
 thread-sleep-yield | the default mode emits two duration_cast specializations no code calls; the substitution emits neither

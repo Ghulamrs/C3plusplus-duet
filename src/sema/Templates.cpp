@@ -1018,21 +1018,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     if (!ranged.empty()) return *why = "replayed: " + ranged, false;
     const std::string value = valueShape(read->second, sp, &made.values, &made.laid, made.s.lengthValues);
     if (!value.empty()) return *why = "replayed: " + value, false;
-    std::set<long long> labels;     // R6: `case N:`, `case sizeof(T):` - the label's value under the binding, as the replay folds it
-    for (std::vector<syntax::NodeId> work(cases.empty() ? 0 : 1, read->second); !work.empty(); ) {
-        const syntax::NodeId id = work.back();
-        work.pop_back();
-        for (std::uint32_t c = 0; c < p_.syntaxTree_.node(id).count; c++) work.push_back(p_.syntaxTree_.child(id, c));
-        const std::unordered_map<std::uint32_t, Parser::CaseFacts>::const_iterator f = p_.caseFacts_.find(id.v);
-        if (f != p_.caseFacts_.end() && !f->second.isDefault) labels.insert(f->second.value);
-    }
-    for (const std::uint32_t c : cases) {     // a label another one's value takes is the replay's to refuse
-        bool sized = false;
-        long long v = 0;
-        if (!madeConstant(made, p_.syntaxTree_.child(syntax::NodeId(c), 0), 0, &sized, &v) || !labels.insert(v).second)
-            return *why = "replayed: a 'case' in the body, its value over a parameter or a form left to the replay", false;
-        made.values[c] = static_cast<std::size_t>(v + 2147483648LL);
-    }
+    if (!caseLabels(cases, &made)) return *why = "replayed: a 'case' in the body, its value over a parameter or a form left to the replay", false;
     // A trailing decltype's operand the read keeps no syntax for leaves the function other parts than the replay's: checked beside it.
     const std::unordered_map<std::uint32_t, const Type *>::const_iterator ret = p_.declaredReturns_.find(read->second.v);
     if (checkBodies_ && trailing && ret != p_.declaredReturns_.end() && ret->second != nullptr && unnotedOperand(ret->second->unqualified()->dependentExpr()))
@@ -1073,6 +1059,26 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     made.s.needed.insert(made.s.needed.end(), needing.made.begin(), needing.made.end());     // what the door made the body is typed and checked by, as the map answers it
     bound_[outer.symbol] = made;
     return *why = "covered: typed under the binding, the replay's frame kept", false;
+}
+
+// R6: `case N:`, `case sizeof(T):` - each held label's value under the binding, as the replay folds it. False where it is no constant,
+// or another label's, which the replay refuses.
+bool Templates::caseLabels(const std::vector<std::uint32_t> &cases, Bound *made) const {
+    std::set<long long> labels;
+    for (std::vector<syntax::NodeId> work(cases.empty() ? 0 : 1, made->read); !work.empty(); ) {
+        const syntax::NodeId id = work.back();
+        work.pop_back();
+        for (std::uint32_t c = 0; c < p_.syntaxTree_.node(id).count; c++) work.push_back(p_.syntaxTree_.child(id, c));
+        const std::unordered_map<std::uint32_t, Parser::CaseFacts>::const_iterator f = p_.caseFacts_.find(id.v);
+        if (f != p_.caseFacts_.end() && !f->second.isDefault && std::find(cases.begin(), cases.end(), id.v) == cases.end()) labels.insert(f->second.value);
+    }
+    for (const std::uint32_t c : cases) {
+        bool sized = false;
+        long long v = 0;
+        if (!madeConstant(*made, p_.syntaxTree_.child(syntax::NodeId(c), 0), 0, &sized, &v) || !labels.insert(v).second) return false;
+        made->values[c] = static_cast<std::size_t>(v + 2147483648LL);
+    }
+    return true;
 }
 
 // A deduced call's class result goes where the class is taken: a member named on it, an argument, a cast, a statement, a local
@@ -5677,6 +5683,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     std::vector<std::uint32_t> resultMembers;  // R5-b: `f().m` or `f()->m` of a data member, asked once f() is chosen
     std::vector<std::uint32_t> memberOperators;     // `s[j].label == t`: its operator asked once `s[j]` is chosen
     std::vector<std::uint32_t> resultAssigns;     // `e.s = r.v[i].s`: its operator= asked once `r.v[i]` is chosen
+    std::vector<std::uint32_t> switches;     // `switch (e)` over a dependent e
     std::vector<LateOperand> lateMembers;     // `static_cast<N *>(x)->value.v`: a scalar data member, its object typed once the walk ends
     std::vector<LateOperand> lateOperands;     // `*(*q) + 1`: a scalar's operator, its operand typed once each operator* is chosen
     std::set<std::uint32_t> lateAssigns;     // lateOperands' assignments, their operands reached, not copied
@@ -6430,6 +6437,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 }
                 if (!dependent && (n.kind != Kind::Case || p_.caseFacts_.count(id.v) != 0)) continue;
                 if (dependent && n.kind == Kind::Case && casesHeld_ != nullptr && n.count != 0) { casesHeld_->push_back(id.v); continue; }
+                if (n.kind == Kind::Switch) { switches.push_back(id.v); continue; }     // its value typed once the walk ends
                 return std::string("a '") + syntax::kindName(n.kind) + "' in the body" + (dependent ? ", its value over a parameter or a form left to the replay" : "");
             }
             case Kind::Lambda: {     // its closure made for the instance (localClassesMade), built from the read's facts under the binding
@@ -6730,6 +6738,23 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         }
         const std::string why = passedFits(*calls, held);
         if (!why.empty()) return why;
+    }
+    for (const std::uint32_t w : switches) {     // [stmt.switch]/2
+        bool lvalue = false;
+        const Type *t = armUnder(p_.syntaxTree_.child(syntax::NodeId(w), 0), s, *calls, *members, &lvalue);
+        if (t == nullptr || p_.dependentType(t) || !(t->isInteger() || t->isEnumeration()))
+            return "a 'switch' in the body, its value over a parameter or a form left to the replay";
+        const Type *strict = t->unqualified()->isScopedEnumeration() ? t->unqualified() : nullptr;     // no label converts to one, or from one
+        for (std::vector<syntax::NodeId> under(1, p_.syntaxTree_.child(syntax::NodeId(w), 1)); !under.empty(); ) {
+            const syntax::NodeId u = under.back();
+            const syntax::Node un = p_.syntaxTree_.node(u);
+            under.pop_back();
+            if (un.kind == Kind::Switch || un.kind == Kind::Lambda) continue;
+            for (std::uint32_t c = 0; c < un.count; c++) under.push_back(p_.syntaxTree_.child(u, c));
+            const Type *label = un.kind == Kind::Case && un.count != 0 ? armUnder(p_.syntaxTree_.child(u, 0), s, *calls, *members, &lvalue) : nullptr;
+            if (un.kind == Kind::Case && (label == nullptr ? strict != nullptr : (label->unqualified()->isScopedEnumeration() ? label->unqualified() : nullptr) != strict))
+                return "a 'case' whose label is of another type than its 'switch''s scoped enumeration";
+        }
     }
     for (const LateOperand &l : lateMembers)
         if (!scalarMember(l.op, s, *calls, *members, madeClass)) return l.why;
@@ -13786,15 +13811,18 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     std::vector<std::pair<std::string, std::size_t> > shaped, *const usesOuter = p_.usesSeen_;
     p_.usesSeen_ = &shaped;
     std::map<std::uint32_t, Named> *const outerNames = namesHeld_;
+    std::vector<std::uint32_t> cases, *const outerCases = casesHeld_;
+    casesHeld_ = &cases;
     namesHeld_ = &made->names;
     const std::string shape = substShape(read->second, s, &made->calls, &made->members, &made->assigns, &requests, &made->deletes, &made->addresses);
-    p_.usesSeen_ = usesOuter, namesHeld_ = outerNames;
+    p_.usesSeen_ = usesOuter, namesHeld_ = outerNames, casesHeld_ = outerCases;
     if (usesOuter != nullptr) usesOuter->insert(usesOuter->end(), shaped.begin(), shaped.end());
     for (const std::pair<std::string, std::size_t> &u : shaped) made->shapeUses.push_back(u.second);
     castsHeld_ = outerCasts, passedHeld_ = outerPassed, returnsHeld_ = outerReturns, returnFrames_ = outerFrames, needing_ = outerNeeding,
     bodyOpen_ = static_cast<std::size_t>(-1), returnsConverted_ = outerReturned;
     arrowsHeld_ = outerArrows, enumeratorsHeld_ = outerEnumerators, plainsHeld_ = outerPlains;
     if (!shape.empty()) return "replayed: " + shape;
+    if (!caseLabels(cases, made)) return "replayed: a 'case' in the body, its value over a parameter or a form left to the replay";
     const std::string ranged = rangesMade(read->second, s, made);
     if (!ranged.empty()) return "replayed: " + ranged;
     const auto unmade = [&](const Type *t) -> bool {     // a class the read named over the parameter the walk did not make
