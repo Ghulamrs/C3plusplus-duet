@@ -3195,7 +3195,9 @@ std::string Templates::boundAssign(syntax::NodeId id, const Substituted &s, bool
     if (moved) from = boundObjectType(st.child(v, 1), s, classBound, &unnamed);
     if (from == nullptr && v.valid()) from = autoLocalType(moved ? st.child(v, 1) : v, s, classBound);     // `*b = std::move(held)`
     if (to == nullptr && st.node(id).count == 2) to = fixedLvalueClass(st.child(id, 0));     // [temp.nondep]: `blk.out = live`
+    if (to == nullptr && from != nullptr && st.node(id).count == 2) to = memberOperand(st.child(id, 0), s);     // `e.second = last`
     if (from == nullptr && v.valid() && !moved) from = fixedLvalueClass(v);
+    if (from == nullptr && v.valid() && !moved) from = memberOperand(v, s);     // `last = e.second`: a class's data member, its lvalue
     const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator tr = v.valid() ? p_.resolutions_.find(v.v) : p_.resolutions_.end();
     bool fixedArgs = v.valid() && st.node(v).kind == syntax::Kind::Call;     // `id_ = id(n)`: a prvalue the read built whole
     for (std::uint32_t c = 1; fixedArgs && c < st.node(v).count; c++)
@@ -5936,6 +5938,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     return "an assignment to a class the read fixed of a scalar the binding types, whose operator= the replay chooses";
                 if (to[0] == nullptr && to[1] == nullptr) continue;
                 if (to[0] == nullptr && n.count == 2) to[0] = fixedLvalueClass(p_.syntaxTree_.child(id, 0));     // `out.m = b.m`, out fixed
+                bool unnamedSide = false;
+                for (std::uint32_t c = 0; c < 2 && n.count == 2; c++)     // `last = e.second`, `e.second = last`: the other side the class's own by name
+                    if (to[c] == nullptr && to[1 - c] != nullptr && p_.syntaxTree_.node(p_.syntaxTree_.child(id, c)).kind == Kind::Name)
+                        to[c] = boundObjectType(p_.syntaxTree_.child(id, c), s, classBound, &unnamedSide);
                 if (p_.syntaxTree_.text(id) != "=" || to[0] == nullptr || to[1] == nullptr || to[0]->unqualified() != to[1]->unqualified() ||
                     to[0]->isConst())
                     return "an assignment over a bound class's class-typed member other than `a.m = b.m` of one class, which the replay converts";

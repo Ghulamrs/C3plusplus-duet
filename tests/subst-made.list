@@ -1286,3 +1286,9 @@ template-subst-postfix-class-result tms6747 5 substituted with no replay
 template-subst-parameter-type-result x86_64-linux 18 member: substituted with no replay
 template-subst-parameter-type-result x86_64-windows 18 member: substituted with no replay
 template-subst-parameter-type-result tms6747 18 member: substituted with no replay
+template-subst-valueinit-dtor x86_64-linux 78 member: substituted with no replay
+template-subst-assign-class-data-member x86_64-linux 13 member: substituted with no replay
+template-subst-valueinit-dtor x86_64-windows 78 member: substituted with no replay
+template-subst-assign-class-data-member x86_64-windows 13 member: substituted with no replay
+template-subst-valueinit-dtor tms6747 78 member: substituted with no replay
+template-subst-assign-class-data-member tms6747 13 member: substituted with no replay
