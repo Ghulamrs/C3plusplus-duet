@@ -1243,6 +1243,9 @@ private:
     const Type *completeClass(Type *type, const std::string &tag, bool specialization, ClassLaidOut &laid, std::size_t pos);
     struct BaseToLay { const Type *type; Access access; std::size_t written; };     // `written`: its place in the base list
     std::map<const Type *, std::vector<BaseToLay> > readBases_;     // a read's bases over its parameters, left out (null: one it cannot keep)
+    // A read's member marked `override` or `final` whose base or own parameters wait, by its symbol: where the word stands.
+    std::map<std::string, std::size_t> overridesWait_;
+    bool baseWaits(const std::string &cls) const { return readLayout_ && readBases_.count(lookup_.findTypedef(cls)) != 0; }
     typedef sema::BasesLaid BasesLaid;
     void layBases(const std::vector<BaseToLay> &order, const Type *primary, int pack, const std::string &tag, const char *what,
                   std::size_t pos, BasesLaid *out);

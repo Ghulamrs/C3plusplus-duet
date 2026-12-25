@@ -113,7 +113,7 @@ other row below is refused as written.
 | `u8'x'`, a `u8` character literal | C++17 | `src/Lexer.cpp:621` |
 | `decltype(auto)` | C++14 | `src/parser/ParserExpr.cpp:2485` |
 | `[n = k]`, an init-capture | C++14 | `src/parser/ParserExprLambda.cpp:268` |
-| `auto` as a parameter type | C++14 | `src/parser/ParserClass.cpp:3119`, `src/parser/ParserTopLevel.cpp:835` |
+| `auto` as a parameter type | C++14 | `src/parser/ParserClass.cpp:3127`, `src/parser/ParserTopLevel.cpp:835` |
 | `auto` as a return type | C++14 | `src/parser/ParserTopLevel.cpp:758` |
 | a variable template | C++14 | `src/parser/ParserTemplate.cpp:502` |
 | `template <template <class> typename C>`, `typename` after a template template parameter's list | C++17 | `src/parser/ParserTemplate.cpp:52` |
@@ -171,7 +171,7 @@ is left:
 - **a member template of a class made from a template whose declaration its read
   record cannot carry under the class's binding** - the class body is not read
   again; no case of the suite or the self-host reaches it (R3 3R-h).
-  `src/sema/Templates.cpp:13556`
+  `src/sema/Templates.cpp:13559`
 - **a nested class of a class template whose read kept no record of it** - the class body is not
   read again; no case of the suite reaches it (R3 3R-g). `src/sema/Templates.cpp:13221`
 - **a non-type template parameter that is not an integer type** -
@@ -219,7 +219,7 @@ is left:
 - **a deleted destructor** - every place an object of the class is destroyed
   would have to refuse it, and only calls are checked; so is the implicit one
   [class.union]/2 deletes, where a union or an anonymous union in a class holds
-  a class with a destructor and the class has none. `src/parser/ParserClass.cpp:135`, `src/sema/Classes.cpp:1352`
+  a class with a destructor and the class has none. `src/parser/ParserClass.cpp:135`, `src/sema/Classes.cpp:1353`
 - **a deleted virtual function** - its vtable slot would name a function that
   has no body. `src/parser/ParserType.cpp:1445`
 - **a delegating constructor of a class with a virtual base** - the target
@@ -252,7 +252,7 @@ is left:
 - **a covariant return that moves the result** - an override may return a
   pointer or reference to a class derived from the base's, and does when that
   base sits at offset 0; where it sits at an offset the result would need a
-  thunk at every call through the base. `src/sema/Classes.cpp:53`
+  thunk at every call through the base. `src/sema/Classes.cpp:54`
 - **a virtual function of a base after the first with no slot in the class's
   own vtable**, reached through the derived class -
   `src/parser/ParserExpr.cpp:800`
@@ -302,7 +302,7 @@ many, or has no object of its own:
 - **a static data member that is an array of a class with a constructor** -
   each element would need its constructor before main and its destructor at
   exit; a file-scope array and a static local of the same shape are built and
-  destroyed element by element. `src/parser/ParserClass.cpp:2089`
+  destroyed element by element. `src/parser/ParserClass.cpp:2092`
 - **a static-duration reference bound to a temporary of an incomplete class, an
   array or void** - [class.temporary]/5's object of static storage is made for a
   scalar or a complete class only. `src/parser/ParserInit.cpp:1905`
@@ -411,12 +411,12 @@ and `typeid` work (`tests/cases/typeid.cpp`). What is left:
   - **of a virtual base** - the most-derived class would have to be told which
     of them builds it. `src/parser/ParserType.cpp:781`
   - **a constructor template** - its specializations would have to be made
-    for the derived class as calls asked for them. `src/sema/Classes.cpp:1808`
+    for the derived class as calls asked for them. `src/sema/Classes.cpp:1809`
   - **a constructor with `...`** - its arguments would have to be forwarded as
-    they came. `src/sema/Classes.cpp:1848`
+    they came. `src/sema/Classes.cpp:1849`
   - **a constructor taking a class by value whose copy is not trivial** - the
     copy would have to be passed on rather than made twice.
-    `src/sema/Classes.cpp:1852`
+    `src/sema/Classes.cpp:1853`
 - **a using-declaration inside a block** - `src/parser/ParserStmt.cpp:2248`.
   The one at namespace scope works, and so does `using namespace N;`.
 
@@ -467,7 +467,7 @@ between the two lists.**
 - **a polymorphic base that is not the first, on the Microsoft ABI** - cl lays
   the base with the vfptr first wherever it was written and compiles an
   override against a biased `this` where Itanium puts a thunk in front.
-  `src/sema/Classes.cpp:1138`, `src/parser/ParserType.cpp:1766`
+  `src/sema/Classes.cpp:1139`, `src/parser/ParserType.cpp:1766`
 - **a virtual base with virtual functions, on x86_64-windows** - cl dispatches
   through one with vtordisp fields and thunks of its own, measured in CLAUDE.md
   "The Microsoft virtual-base layout" and not built. `src/parser/ParserType.cpp:673`

@@ -40,6 +40,7 @@ bool Classes::overrides(const VSlot &s, const std::string &name,
 void Classes::checkOverrideReturn(const VSlot &s, const Type *returns, const std::string &cls,
                                  const std::string &name, std::size_t pos) const {
     if (s.returns == nullptr || returns == nullptr) return;
+    if (p_.patternBody_ && (p_.dependentType(s.returns) || p_.dependentType(returns))) return;     // a read's: asked of the made class
     if (s.returns == returns || s.returns->describe() == returns->describe()) return;
     const bool ptr = s.returns->isPointer() && returns->isPointer();
     const bool ref = s.returns->isReference() && returns->isReference();

@@ -13431,6 +13431,9 @@ void Templates::membersFromRead(std::size_t start, const std::string &tag, Subst
         f.written = need(s, a.written).types;
         const std::size_t slot = slotTaken(tag, f);     // R6: a virtual of the base the binding gives, too
         f.isVirtual = f.isVirtual || slot < p_.classes_.vtables_[tag].size();
+        const std::map<std::string, std::size_t>::const_iterator marked = p_.overridesWait_.find(a.symbol);
+        if (marked != p_.overridesWait_.end() && slot == p_.classes_.vtables_[tag].size())     // [class.virtual]/4
+            p_.src_.fail(marked->second, "'" + tag + "::" + f.name + "' overrides nothing - no base declares a virtual one");
         f.symbol = memberSymbol(a, f.name, f, tag);
         if (p_.defaultArgs_.count(a.symbol) != 0)     // its defaults' tokens, kept by the read's symbol as declareMember keeps them
             p_.defaultArgs_[f.symbol] = p_.defaultArgs_.at(a.symbol), p_.defaultArgNamespace_[f.symbol] = p_.defaultArgNamespace_[a.symbol];

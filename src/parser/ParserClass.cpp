@@ -184,7 +184,9 @@ void Parser::registerDestructor(const std::string &cls, std::size_t pos,
             }
         }
     // [class.virtual]/4, for the destructor: `override` wants a base's virtual one and `final` a virtual one.
-    if (virt.isOverride && !foundBase)
+    const bool waits = (virt.isOverride || (virt.isFinal && !isVirtual)) && !foundBase && baseWaits(cls);
+    isVirtual = isVirtual || waits;
+    if (virt.isOverride && !foundBase && !waits)
         src_.fail(virt.overrideAt, "'" + cls + "::" + name + "' is marked 'override' but overrides "
                                    "nothing - no base has a virtual destructor");
     if (virt.isFinal && !isVirtual)
@@ -202,6 +204,7 @@ void Parser::registerDestructor(const std::string &cls, std::size_t pos,
     if (target_.microsoftNames()) out = microsoftDestructorName(cls, lookup_.findTypedef(cls), code);
     else                          itaniumDestructorName(cls, lookup_.findTypedef(cls), true, &out);
 
+    if (waits) overridesWait_[out] = virt.isOverride ? virt.overrideAt : virt.finalAt;
     lookup_.functionIndex_[key].push_back(lookup_.functions_.size());
     lookup_.functions_.push_back(Signature{ "~" + localOf(cls), out, types_.get(Kind::Void),
                                     params, false, false, pos, false, cls, false,
@@ -2386,7 +2389,11 @@ void Parser::declareMember(const std::string &cls, const Declared &d,
             }
         }
     // [class.virtual]/4: `override` wants a base's virtual to replace, and `final` a virtual to mark.
-    if (virt.isOverride && !foundBase)
+    bool waits = baseWaits(cls);
+    for (const Type *p : params) waits = waits || (readLayout_ && dependentType(p));
+    waits = waits && !foundBase && (virt.isOverride || (virt.isFinal && !isVirtual));
+    isVirtual = isVirtual || waits;
+    if (virt.isOverride && !foundBase && !waits)
         src_.fail(virt.overrideAt, "'" + cls + "::" + d.name + "' is marked 'override' but "
                                    "overrides nothing - no base declares a virtual '" + d.name +
                                    "' with these parameters");
@@ -2401,6 +2408,7 @@ void Parser::declareMember(const std::string &cls, const Declared &d,
     const std::string symbol = linkage_.memberSymbol(cls, d.name, fn, access, constThis,
                                             refThis, d.pos, isVirtual);
     if (!pendingDefaults_.empty()) defaultArgs_[symbol] = pendingDefaults_;
+    if (waits) overridesWait_[symbol] = virt.isOverride ? virt.overrideAt : virt.finalAt;
     if (!pendingDefaults_.empty())
         defaultArgNamespace_[symbol] = namespaceStack_;
     pendingDefaults_.clear();
