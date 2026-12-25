@@ -1337,3 +1337,12 @@ template-signature-caller-local tms6747 2 substituted with no replay
 template-subst-sigid x86_64-linux 5 member: substituted with no replay
 template-subst-sigid x86_64-windows 5 member: substituted with no replay
 template-subst-sigid tms6747 5 member: substituted with no replay
+template-subst-returned-lvalue x86_64-linux 12 member: substituted with no replay
+template-subst-returned-lvalue x86_64-linux 6 substituted with no replay
+template-subst-returned-lvalue x86_64-windows 12 member: substituted with no replay
+template-subst-returned-lvalue x86_64-windows 6 substituted with no replay
+template-subst-returned-lvalue tms6747 12 member: substituted with no replay
+template-subst-returned-lvalue tms6747 6 substituted with no replay
+member-template-returns-class x86_64-linux 5 member template: substituted with no replay
+member-template-returns-class x86_64-windows 5 member template: substituted with no replay
+member-template-returns-class tms6747 5 member template: substituted with no replay
