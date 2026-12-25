@@ -1161,10 +1161,10 @@ std::string Templates::requestAll(const Specialization outer, std::vector<syntax
     return std::string();
 }
 
-// A non-type parameter whose name valueShape folds: of an integer type, one bound to a parameter included, its value held in int, its
-// arithmetic the typer's.
+// A non-type parameter whose name valueShape folds: of an integer or an enumeration type, one bound to a parameter included, its
+// value held in int, its type and arithmetic the typer's.
 bool Templates::foldsAsValue(const Type *t) const {
-    return t != nullptr && t->unqualified()->isInteger() && !t->unqualified()->isEnumeration();
+    return t != nullptr && (t->unqualified()->isInteger() || t->unqualified()->isEnumeration());
 }
 
 // A read's local `int a[N + 1]`, `char b[sizeof(T)]`: each bound as written (Parser::localBounds_) folded under the binding into
