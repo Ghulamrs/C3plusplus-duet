@@ -2023,6 +2023,7 @@ ExprPtr Parser::templateCall(Program *program, const std::string &scope) {
     at_++;
     std::vector<ExprPtr> callArgs;
     parseArguments(callArgs);
+    for (const Type *t : written) argsDependent_ = argsDependent_ || dependentType(t);     // `make<T>()`: its written list alone waits
     if (patternBody_ && argsDependent_) {
         if (!written.empty()) explicitAt_[listAt] = written;     // the read's record for the call, made at the instantiation
         return zeroOf(dependentResult());
