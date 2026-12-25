@@ -1295,3 +1295,21 @@ template-subst-assign-class-data-member tms6747 13 member: substituted with no r
 template-subst-enum-member x86_64-linux 7 member: substituted with no replay
 template-subst-enum-member x86_64-windows 7 member: substituted with no replay
 template-subst-enum-member tms6747 7 member: substituted with no replay
+template-subst-late-assign x86_64-linux 6 member: substituted with no replay
+template-subst-late-assign x86_64-linux 4 substituted with no replay
+template-subst-late-assign x86_64-windows 6 member: substituted with no replay
+template-subst-late-assign x86_64-windows 4 substituted with no replay
+template-subst-late-assign tms6747 6 member: substituted with no replay
+template-subst-late-assign tms6747 4 substituted with no replay
+binary-search-forward x86_64-linux 65 member: substituted with no replay
+binary-search-forward x86_64-windows 65 member: substituted with no replay
+binary-search-forward tms6747 65 member: substituted with no replay
+constructor-template x86_64-linux 4 member template: substituted with no replay
+constructor-template x86_64-linux 2 member: substituted with no replay
+constructor-template x86_64-windows 4 member template: substituted with no replay
+constructor-template x86_64-windows 2 member: substituted with no replay
+constructor-template tms6747 4 member template: substituted with no replay
+constructor-template tms6747 2 member: substituted with no replay
+template-subst-valueinit-dtor x86_64-linux 1 substituted with no replay
+template-subst-valueinit-dtor x86_64-windows 1 substituted with no replay
+template-subst-valueinit-dtor tms6747 1 substituted with no replay
