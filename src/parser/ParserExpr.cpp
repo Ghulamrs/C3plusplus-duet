@@ -3265,6 +3265,8 @@ ExprPtr Parser::postfix() {
                 continue;
             }
             if (element) n = decay(std::move(n));     // no dependent operand: a pointer to its element
+            // `ps[i]`, `i` over the parameters: the element, whatever integer `i` is ([expr.sub]/1)
+            if (patternBody_ && (subscripted->isPointer() || subscripted->isArray()) && dependentOperand(index->type())) index = zeroOf(types_.intType());
             ExprPtr sum = arithmetic(BinOp::Add, std::move(n), std::move(index), pos);
             if (!sum->type()->isPointer())
                 src_.fail(pos, "subscript needs an array or a pointer");

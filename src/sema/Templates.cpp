@@ -3717,6 +3717,17 @@ const Type *Templates::fixedLvalueClass(syntax::NodeId id) {
         const Type *u = e->referent()->unqualified();
         return u->isStructOrUnion() && u->kind() != Kind::Union && u->isComplete() ? e->referent() : nullptr;
     }
+    if (r == p_.resolutions_.end() && (k == syntax::Kind::Subscript || (k == syntax::Kind::Unary && st.text(id) == "*"))) {     // `grid[r][i]`, built in
+        int steps = 0;
+        for (syntax::Kind at = k; at == syntax::Kind::Subscript || at == syntax::Kind::Paren || (at == syntax::Kind::Unary && st.text(id) == "*"); at = st.node(id).kind)
+            steps += at != syntax::Kind::Paren, id = st.child(id, 0);
+        const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator o = p_.resolutions_.find(id.v);
+        const Type *t = o != p_.resolutions_.end() && (o->second.what == Parser::Resolved::Local || o->second.what == Parser::Resolved::Member ||
+                                                       o->second.what == Parser::Resolved::Global) ? o->second.type : nullptr;
+        if (t == nullptr || p_.dependentType(t) || overRead(t)) return nullptr;
+        for (t = t->isReference() ? t->referent() : t; steps > 0 && t != nullptr; steps--) t = t->isPointer() || t->isArray() ? t->pointee() : nullptr;
+        return t != nullptr && t->unqualified()->isStructOrUnion() && t->unqualified()->kind() != Kind::Union && t->unqualified()->isComplete() ? t : nullptr;
+    }
     if ((k != syntax::Kind::Name && k != syntax::Kind::Member) || r == p_.resolutions_.end() || r->second.type == nullptr ||
         p_.dependentType(r->second.type) || overRead(r->second.type) ||
         (r->second.what != Parser::Resolved::Local && r->second.what != Parser::Resolved::Member))
@@ -3803,12 +3814,13 @@ std::size_t Templates::fixedStaticCall(syntax::NodeId call) const {
 }
 
 // `o.m` or `p->m`: `o` a name whose read type is a class, or a pointer to one, that no binding changes - that class, cv kept.
-const Type *Templates::fixedObjectClass(syntax::NodeId member) const {
+const Type *Templates::fixedObjectClass(syntax::NodeId member) {
     const syntax::Tree &st = p_.syntaxTree_;
     if (st.node(member).count != 1) return nullptr;
     syntax::NodeId o = st.child(member, 0);
     while (st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
     const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(o.v);
+    if (r == p_.resolutions_.end() && st.text(member).compare(0, 1, ".") == 0) return fixedLvalueClass(o);     // `grid[r][i].f()`
     if (st.node(o).kind != syntax::Kind::Name || r == p_.resolutions_.end() || r->second.type == nullptr || p_.dependentType(r->second.type) ||
         overRead(r->second.type))
         return nullptr;
@@ -5717,9 +5729,9 @@ const Type *Templates::operandUnder(const Substituted &s, syntax::NodeId e) cons
     case SK::Name: {
         const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(e.v);
         if (r == p_.resolutions_.end() || r->second.type == nullptr) return nullptr;
-        const bool local = r->second.what == Parser::Resolved::Local;
-        if (!local && r->second.what != Parser::Resolved::Member) return nullptr;
-        const Type *t = local ? substitute(s, r->second.type).type : memberUnder(s, r->second.owner, op);
+        const bool object = r->second.what == Parser::Resolved::Local || r->second.what == Parser::Resolved::Global;
+        if (!object && r->second.what != Parser::Resolved::Member) return nullptr;
+        const Type *t = object ? substitute(s, r->second.type).type : memberUnder(s, r->second.owner, op);
         if (t == nullptr || p_.dependentType(t)) return nullptr;
         return t->isReference() ? t->referent() : t;
     }
@@ -5730,6 +5742,8 @@ const Type *Templates::operandUnder(const Substituted &s, syntax::NodeId e) cons
         const Type *b = n.count == 2 ? operandUnder(s, st.child(e, 1)) : nullptr;
         if (b != nullptr && b->isReference()) b = b->referent();
         const bool arith = op == "+" || op == "-" || op == "*" || op == "/";
+        if (a != nullptr && b != nullptr && (op == "+" || op == "-") && b->unqualified()->isInteger() && (a->unqualified()->isPointer() || a->isArray()))
+            return p_.types_.pointerTo(a->unqualified()->pointee());
         return arith && a != nullptr && b != nullptr && a->isArithmetic() && b->isArithmetic() ? p_.usualArithmetic(a->unqualified(), b->unqualified()) : nullptr;
     }
     case SK::Conditional: {
@@ -6172,7 +6186,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             }
             case Kind::IntLit: case Kind::FloatLit: case Kind::CharLit: case Kind::Name: case Kind::Unary: case Kind::Postfix:
             case Kind::Subscript: {     // R5 (m8r5e40): `a[i]` of a class the read named over its parameter: operator[], chosen (m8r5e64)
-                const Type *element = nullptr;
+                const Type *element = nullptr, *const row = n.count == 2 ? operandUnder(s, p_.syntaxTree_.child(id, 0)) : nullptr;
+                const Type *index = row != nullptr && (row->isPointer() || row->isArray()) ? operandUnder(s, p_.syntaxTree_.child(id, 1)) : nullptr;
+                if (index != nullptr) index = (index->isReference() ? index->referent() : index)->unqualified();
+                if (index != nullptr && (!index->isInteger() || index->isScopedEnumeration())) return "an array indexed by no integer, which the replay refuses or converts";
                 const std::string own = n.kind == Kind::Subscript ? ownSubscript(id, s, calls, members, &element) : std::string("-");
                 if (own != "-") {
                     if (!own.empty()) return own;
@@ -6363,6 +6380,19 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     (*calls)[id.v] = (*calls)[callee.v] = chosen;
                     if (full != nullptr) (*members)[id.v] = (*members)[callee.v] = full;
                     continue;
+                }
+                const Type *reached = callee.valid() && p_.syntaxTree_.node(callee).kind == Kind::Member && p_.syntaxTree_.node(callee).count == 1 &&
+                                      p_.resolutions_.count(callee.v) == 0 ? operandNeeded(s, p_.syntaxTree_.child(callee, 0)) : nullptr;
+                const std::string &via = p_.syntaxTree_.text(callee.valid() ? callee : id);
+                if (reached != nullptr && via[0] == '-') reached = reached->isPointer() ? reached->pointee() : nullptr;
+                if (reached != nullptr && reached->unqualified()->isStructOrUnion() && reached->unqualified()->isComplete()) {     // `(p + i)->f()`
+                    const Type *full = nullptr;
+                    const std::string why = memberCallOn(id, s, *calls, reached, via.substr(via[0] == '-' ? 2 : 1), &chosen, &full);
+                    if (why.empty()) {
+                        (*calls)[id.v] = (*calls)[callee.v] = chosen;
+                        if (full != nullptr) (*members)[id.v] = (*members)[callee.v] = full;
+                        continue;
+                    }
                 }
                 const Type *held = callee.valid() ? heldMemberObject(callee, s) : nullptr;
                 const std::string &reach = p_.syntaxTree_.text(callee.valid() ? callee : id);

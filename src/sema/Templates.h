@@ -401,7 +401,7 @@ public:
                                bool rightPrvalue = false, bool leftPrvalue = false, bool selfRef = false);
     const Type *boundObjectClass(syntax::NodeId member, const Substituted &s) const;     // `o.m`'s class where `o` is of one bound
     const Type *fixedLvalueClass(syntax::NodeId id);     // an lvalue of a class no binding changes, its type
-    const Type *fixedObjectClass(syntax::NodeId member) const;     // `o.m`'s class where no binding changes `o`'s type
+    const Type *fixedObjectClass(syntax::NodeId member);     // `o.m`'s class where no binding changes `o`'s type
     std::size_t thrownCopy(syntax::NodeId id) const;
     std::string thrownInfo(syntax::NodeId id);     // Microsoft's ThrowInfo for a made throw, finished in the unit; what keeps it, or nothing     // a throw's copy, the read's: its constructor; npos - 1 bytes; npos none
     std::size_t fixedTemporary(syntax::NodeId call) const;     // `E(a)`, E no binding changes: the read's constructor
