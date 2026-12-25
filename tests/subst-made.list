@@ -1720,3 +1720,12 @@ template-subst-written-value x86_64-windows 14 member: substituted with no repla
 template-subst-written-value x86_64-windows 5 substituted with no replay
 template-subst-written-value tms6747 14 member: substituted with no replay
 template-subst-written-value tms6747 5 substituted with no replay
+template-subst-default-over-value x86_64-linux 11 class: made from the read with no replay
+template-subst-default-over-value x86_64-windows 11 class: made from the read with no replay
+template-subst-default-over-value tms6747 11 class: made from the read with no replay
+template-subst-default-over-value x86_64-linux 9 member: substituted with no replay
+template-subst-default-over-value x86_64-windows 9 member: substituted with no replay
+template-subst-default-over-value tms6747 9 member: substituted with no replay
+template-subst-default-over-value x86_64-linux 1 substituted with no replay
+template-subst-default-over-value x86_64-windows 1 substituted with no replay
+template-subst-default-over-value tms6747 1 substituted with no replay

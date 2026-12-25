@@ -358,6 +358,7 @@ private:
     void bindPatternMember(std::size_t from, std::size_t end, std::size_t m, std::vector<Shadow> *undo);
     // `template <> int twice<int>(int)` - F31.
     bool functionExplicitSpecialization(std::size_t pos);
+    bool namesHeldValue(const TemplateDecl &decl, std::size_t i, const std::vector<TemplateArg> &args) const;
     // A deduction left parameter `i` unbound: its default, if it has one, replayed with the earlier ones bound.
     bool defaultTemplateArgument(const TemplateDecl &decl, std::size_t i,
                                  std::vector<const Type *> *binding, std::vector<long long> *values, bool deduced = false);

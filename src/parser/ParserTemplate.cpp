@@ -991,6 +991,30 @@ void Parser::skipTemplateArguments() {
     }
 }
 
+// Whether parameter `i`'s default names one before it that a pattern holds without a value: `M = N + 1` in `Two<K>`.
+bool Parser::namesHeldValue(const TemplateDecl &decl, std::size_t i, const std::vector<TemplateArg> &args) const {
+    for (std::size_t t = decl.params[i].defBegin; t < decl.params[i].defEnd; t++)
+        for (std::size_t k = 0; k < i && k < args.size(); k++)
+            if ((args[k].isParam || args[k].dependentValue) && tokens_[t].kind == TokenKind::Ident && tokens_[t].text == decl.params[k].name) return true;
+    return false;
+}
+
+// Such a default, each parameter it names replaced by its argument: `K + 1`. Null past literals, parameters and operators.
+static const DepExpr *defaultOver(TypeTable &types, const DepExpr *e, const std::vector<TemplateArg> &args) {
+    DepExpr n = *e;
+    if (e->op == DepExpr::TemplateParam) {
+        if (e->index < 0 || static_cast<std::size_t>(e->index) >= args.size()) return nullptr;
+        const TemplateArg &a = args[static_cast<std::size_t>(e->index)];
+        if (a.expr != nullptr) return a.expr;
+        if (a.isType || a.isPack || a.isTemplate || (a.dependentValue && !a.isParam)) return nullptr;
+        if (a.isParam) n.index = a.paramIndex;
+        else n.op = DepExpr::Literal, n.type = a.type, n.value = a.value, n.index = -1;
+    } else if (e->op != DepExpr::Literal && e->op != DepExpr::Operator) return nullptr;
+    for (const DepExpr *&k : n.kids)
+        if ((k = defaultOver(types, k, args)) == nullptr) return nullptr;
+    return types.intern(n);
+}
+
 // `<int, 3>` at a use, read against the parameter list it is for. A type parameter
 // takes a type-id and a non-type one a constant expression, so which is which is
 // decided by the template and never by the shape of what is written.
@@ -1047,9 +1071,18 @@ void Parser::templateArguments(const TemplateDecl &decl,
                     Packs op(1, std::vector<const Type *>());
                     tmpl_.bindTemplateParameters(one, ob, ov, op, &undo);
                 }
+            const bool over = patternBody_ && tmpl_.substitute_ && namesHeldValue(decl, i, *args);
+            const DepExpr *const kept = over && p.type != nullptr && !p.isTemplate && p.defExpr != nullptr ? defaultOver(types_, p.defExpr, *args) : nullptr;
+            if (over && kept == nullptr) throw SubstitutionFailure("a default template argument over a value the binding gives");
             const std::size_t saved = at_;
             at_ = p.defBegin;
-            if (p.isTemplate) {
+            if (kept != nullptr) {
+                a.isType = false, a.type = paramTypeIn(p, *binding);
+                a.isParam = kept->op == DepExpr::TemplateParam;
+                if (a.isParam) a.paramIndex = kept->index;
+                else a.dependentValue = true, a.expr = kept;
+                binding->push_back(a.type); values->push_back(0);
+            } else if (p.isTemplate) {
                 const TemplateDecl &named = templateTemplateArgument(decl, p);
                 a.isType = a.isTemplate = true;
                 a.type = named.ttParam >= 0 ? types_.templateParam(named.ttParam) : templateNameTypeOf(named);
