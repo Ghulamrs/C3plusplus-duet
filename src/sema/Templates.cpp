@@ -1684,6 +1684,7 @@ std::string Templates::callArgTypes(syntax::NodeId call, const Substituted &s, c
             t = need(s, r->second.type).type;
             const Type *held = t == nullptr || p_.dependentType(t) ? autoLocalType(a, s, false) : nullptr;     // m8r5k45: `std::move(held)`
             if (held != nullptr) t = held;
+            if (paramSerialsHeld_ != nullptr && paramSerialsHeld_->count(r->second.serial) != 0) t = paramSerialsHeld_->at(r->second.serial);     // as its specialization declares it
             t = t->isReference() && !t->isRValueReference() ? t : p_.types_.referenceTo(t->isReference() ? t->referent() : t);     // a named `T &&` an lvalue
         } else if (st.node(a).kind == syntax::Kind::Call || ((st.node(a).kind == syntax::Kind::Unary || st.node(a).kind == syntax::Kind::Postfix) &&
                                                              calls != nullptr && calls->count(a.v) != 0)) {
