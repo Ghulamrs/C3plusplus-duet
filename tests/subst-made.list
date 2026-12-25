@@ -1557,3 +1557,9 @@ template-subst-rethrow x86_64-windows 1 member: substituted with no replay
 template-subst-rethrow x86_64-windows 4 substituted with no replay
 template-subst-rethrow tms6747 1 member: substituted with no replay
 template-subst-rethrow tms6747 4 substituted with no replay
+template-subst-throw-object x86_64-linux 14 member: substituted with no replay
+template-subst-throw-object x86_64-linux 6 substituted with no replay
+template-subst-throw-object x86_64-windows 14 member: substituted with no replay
+template-subst-throw-object x86_64-windows 4 substituted with no replay
+template-subst-throw-object tms6747 14 member: substituted with no replay
+template-subst-throw-object tms6747 6 substituted with no replay

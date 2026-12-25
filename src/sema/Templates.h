@@ -404,6 +404,7 @@ public:
     const Type *fixedObjectClass(syntax::NodeId member);     // `o.m`'s class where no binding changes `o`'s type
     std::size_t thrownCopy(syntax::NodeId id) const;
     std::string thrownInfo(const Type *t, std::size_t pos, bool thrown = true);
+    void thrownObject(const Type *cls, std::uint32_t pos);
     std::string caughtUnder(syntax::NodeId id, const Substituted &s);
     std::string thrownInfo(syntax::NodeId id);     // Microsoft's ThrowInfo for a made throw, finished in the unit; what keeps it, or nothing     // a throw's copy, the read's: its constructor; npos - 1 bytes; npos none
     std::size_t fixedTemporary(syntax::NodeId call) const;     // `E(a)`, E no binding changes: the read's constructor
@@ -501,6 +502,7 @@ public:
     std::map<std::uint32_t, const Type *> *plainsHeld_ = nullptr;     // and its Bound::plains
     Copies *copiesHeld_ = nullptr;     // and its Bound::copies
     std::map<std::uint32_t, HandlerMade> *handlersHeld_ = nullptr;     // and its Bound::handlers
+    std::map<std::uint32_t, std::pair<std::string, TypeId> > *thrownHeld_ = nullptr;     // and its Bound::thrown
     std::map<std::uint32_t, int> *slotsHeld_ = nullptr;     // and its Bound::slots
     std::set<std::uint32_t> *stepsHeld_ = nullptr;     // and its Bound::steps
     bool basedOn(const Type *from, const Type *to) const;
@@ -724,6 +726,7 @@ public:
                    std::map<std::uint32_t, std::pair<std::size_t, const Type *> > arrows;     // `it->m`: the operand's operator->
                    std::map<std::uint32_t, std::pair<long long, const Type *> > enumerators;     // `T::e`: an enumerator of the bound class
                    std::map<std::uint32_t, HandlerMade> handlers;     // `catch (T x)`, by its node
+                   std::map<std::uint32_t, std::pair<std::string, TypeId> > thrown;     // `throw x` of a class: its copy constructor, by position
                    std::map<std::uint32_t, int> slots;     // a virtual member call: its slot in the table of its object's class
                      std::map<std::uint32_t, Named> names;     // `T::s`, `B<T>::m`: a name the read left to the binding
                      std::set<std::uint32_t> steps;     // a call's argument converted to a base's pointer or reference at a nonzero offset

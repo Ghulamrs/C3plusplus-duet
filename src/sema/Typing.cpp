@@ -1291,6 +1291,11 @@ bool Typer::memberBuilt(const std::string &ctor, const std::string &member, std:
                         bool &defaulted) const {
     const std::map<std::string, Parser::MemberBuilt>::const_iterator i = p_.memberBuilt_.find(ctor + "|" + member + "|" + std::to_string(pos));
     const std::string &under = binding_.empty() ? lowered_ : binding_;
+    const std::map<std::string, Templates::Bound>::const_iterator b = member == "$throw" ? p_.tmpl_.bound_.find(under) : p_.tmpl_.bound_.end();
+    if (b != p_.tmpl_.bound_.end() && b->second.thrown.count(pos) != 0) {     // over the parameters: the binding's
+        const std::pair<std::string, TypeId> &made = b->second.thrown.at(pos);
+        return symbol = made.first, signature = made.second, defaulted = false, true;
+    }
     if (i == p_.memberBuilt_.end() && member == "$throw" && !under.empty() && p_.tmpl_.bound_.count(under) != 0 && p_.throwCopy(pos) != nullptr &&
         !p_.throwCopy(pos)->symbol.empty()) {     // a made body's throw: the read's copy (Templates::substShape)
         const Parser::MemberBuilt made = *p_.throwCopy(pos);
