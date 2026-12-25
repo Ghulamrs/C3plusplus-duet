@@ -1494,3 +1494,12 @@ template-subst-parameter-index x86_64-windows 6 member: substituted with no repl
 template-subst-parameter-index x86_64-windows 4 substituted with no replay
 template-subst-parameter-index tms6747 6 member: substituted with no replay
 template-subst-parameter-index tms6747 4 substituted with no replay
+template-subst-throw-value x86_64-linux 3 member: substituted with no replay
+template-subst-throw-value x86_64-linux 5 substituted with no replay
+template-subst-throw-value x86_64-windows 3 member: substituted with no replay
+template-subst-throw-value x86_64-windows 3 substituted with no replay
+template-subst-throw-value tms6747 3 member: substituted with no replay
+template-subst-throw-value tms6747 5 substituted with no replay
+template-subst-emptylist-base-throw x86_64-linux 6 member: substituted with no replay
+template-subst-emptylist-base-throw x86_64-windows 6 member: substituted with no replay
+template-subst-emptylist-base-throw tms6747 6 member: substituted with no replay

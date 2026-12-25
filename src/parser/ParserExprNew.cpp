@@ -1465,8 +1465,13 @@ Kept Parser::throwStatement(ExprPtr value, std::size_t pos) {
 }
 
 std::vector<Parser::Effect> Parser::throwEffects(ExprPtr value, std::size_t pos) {
-    if (patternBody_ && dependentOperand(value->type()))   // a read's: the type_info and the size are the arguments' to give
-        throw SubstitutionFailure("a throw of a value whose type waits for the arguments");
+    if (patternBody_ && dependentOperand(value->type())) {   // a read's: its slot alone, the type_info and the size the arguments' to give
+        allocateFrameSlot(target_.microsoftNames() ? value->type()->unqualified() : types_.pointerTo(types_.get(Kind::Void)));
+        refTemps_++;
+        std::vector<Effect> read;
+        read.push_back(Effect{ std::move(value), 0 });
+        return read;
+    }
     const Type *thrown = value->type()->unqualified();
     if (target_.microsoftNames()) return microsoftThrow(std::move(value), pos);
 

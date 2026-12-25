@@ -3760,8 +3760,14 @@ std::string Templates::thrownInfo(syntax::NodeId id) {
     const auto r = p_.resolutions_.find(p_.syntaxTree_.child(id, 0).v);
     const Type *t = r != p_.resolutions_.end() ? r->second.type : nullptr;
     if (t == nullptr || t->isReference() || t->isArray() || t->isFunction()) return "its operand's type not the read's own";
+    return thrownInfo(t, p_.syntaxTree_.node(id).loc);
+}
+
+// The same for a value of `t`; Itanium's type_info, which a type of the program's own is emitted by asking.
+std::string Templates::thrownInfo(const Type *t, std::size_t pos) {
     MicrosoftThrow names;
     std::string why;
+    if (!p_.target_.microsoftNames()) return p_.classes_.typeInfoSymbolFor(t, pos, &why).empty() ? "its type has no type_info: " + why : std::string();
     if (!microsoftThrowNames(t->unqualified(), t->unqualified()->size(p_.target_), &names, &why)) return "its type has no ThrowInfo: " + why;
     Program *const was = p_.current_;
     if (p_.unit_ != nullptr) p_.current_ = p_.unit_;
@@ -5826,6 +5832,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     std::vector<std::uint32_t> resultAssigns;     // `e.s = r.v[i].s`: its operator= asked once `r.v[i]` is chosen
     std::vector<std::uint32_t> switches;     // `switch (e)` over a dependent e
     std::vector<LateOperand> lateMembers;     // `static_cast<N *>(x)->value.v`: a scalar data member, its object typed once the walk ends
+    std::vector<std::uint32_t> throws;     // `throw x` over the parameters
     std::vector<std::uint32_t> lateUnaries;     // `*i++`: a unary operator over an operator's result, asked once that is chosen
     std::vector<LateOperand> lateOperands;     // `*(*q) + 1`: a scalar's operator, its operand typed once each operator* is chosen
     std::set<std::uint32_t> heldUsers;     // an assignment or a return whose operands the walk did not type, late once one is a class
@@ -6579,12 +6586,13 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             case Kind::Throw:     // `throw E(a)` of a class no binding changes: the read's copy into the exception object (Typer::memberBuilt)
                 if (n.count == 1 && (p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).marks & (syntax::TypeDependent | syntax::DependentName)) == 0) {
                     const std::size_t copy = thrownCopy(id);
-                    if (copy == Parser::PendingBody::npos()) return std::string("a 'throw' in the body; its copy not one the read recorded");
+                    if (copy == Parser::PendingBody::npos()) { throws.push_back(id.v); continue; }
                     if (copy != Parser::PendingBody::npos() - 1) p_.noteUsed(copy);     // the exception object's copy, which the replay's read marks
                     const std::string info = thrownInfo(id);
                     if (!info.empty()) return std::string("a 'throw' in the body; ") + info;
                     continue;
                 }
+                if (n.count == 1) { throws.push_back(id.v); continue; }     // `throw x`, x over the parameters: asked once its calls are chosen
                 return std::string("a 'throw' in the body");
             case Kind::WordLit:     // R5-l: `true`, `false`, `nullptr` - the Typer's types, the lowering's constants (Lowering::literal)
                 if (p_.syntaxTree_.text(id) == "true" || p_.syntaxTree_.text(id) == "false" || p_.syntaxTree_.text(id) == "nullptr") continue;
@@ -6972,6 +6980,14 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const Type *t = armUnder(p_.syntaxTree_.child(id, 0), s, *calls, *members, &lvalue);
         const std::string why = t != nullptr && !p_.dependentType(t) && t->unqualified()->isStructOrUnion() ? boundUnary(id, s, classBound, calls, members, t, lvalue) : std::string();
         if (!why.empty()) return why + "; its operand an operator's result";
+    }
+    for (const std::uint32_t w : throws) {     // [except.throw]/3: a scalar, stored as it is
+        bool lvalue = false;
+        const syntax::NodeId id(w);
+        const Type *t = armUnder(p_.syntaxTree_.child(id, 0), s, *calls, *members, &lvalue);
+        if (t == nullptr || p_.dependentType(t) || !t->isScalar()) return "a 'throw' in the body; its operand over the parameters no scalar";
+        const std::string info = thrownInfo(t->unqualified(), p_.syntaxTree_.node(id).loc);
+        if (!info.empty()) return "a 'throw' in the body; " + info;
     }
     for (const LateOperand &l : lateMembers)
         if (!scalarMember(l.op, s, *calls, *members, madeClass, reachedMembers.count(l.op.v) != 0)) return l.why;
