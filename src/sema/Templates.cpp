@@ -8807,6 +8807,8 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
     std::vector<char> tempOwed(1, 0);     // by frame: a 'T' temporary with a destructor laid, its block's pad slot not yet
     std::vector<char> tempPending(1, 0);     // m8r5e85: such a 'T' whose full expression has not ended: 'Y' owes its pad, 'X' none
     bool flushOwed = false;     // the last full expression ended held such a 'T': a return's value is kept past its destructors
+    std::set<int> returned;     // namedReturn's locals, by serial
+    int sretAt = 0;     // the sret slot's offset, where the instance returns indirectly
     bool resultPending = false;     // a call's temporary with a destructor in this full expression: no flag and no pad, the value kept
     std::size_t guardSlotAt = static_cast<std::size_t>(-2);     // the read step whose 'H' last laid wrapCleanups' slot
     std::vector<Frame> saved;
@@ -9139,6 +9141,9 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             t = ranged[r.serial] = m.iter;
         }
         if (r.kind == 'f' && ranged.count(r.serial) != 0) t = ranged[r.serial];
+        if (r.kind == 'd' && b != nullptr && r.var != 0 && b->named.count(r.var) != 0 && sretAt != 0) returned.insert(r.serial);
+        const bool named = r.kind == 'f' && returned.count(r.serial) != 0 && t != nullptr && !t->isReference();
+        if (named) t = p_.types_.referenceTo(t);     // the named return value: `*sret` from its declaration on, given back as that
         if (r.kind == 'd' && r.param && b != nullptr && b->params.count(r.var) != 0) t = autos[r.serial] = b->params.at(r.var);     // the specialization's own
         t = paramHeld(r, t);
         if (held && t != y.type) {
@@ -9171,7 +9176,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
                 else if (read[d].kind == 'd' && depth == 0 && read[d].serial == r.serial) break;
             }
             if (d >= k || read[d].kind != 'd' || read[d].serial != r.serial) return step + ": a local the read never declared";
-            at = laid[d];
+            at = named ? sretAt : laid[d];
             if (at > 0) now.free.push_back(Parser::FreeSlot{ stored, at, objectAlign(stored, p_.target_) });
         } else if (r.kind == 'z' || r.kind == 'p' || r.kind == 'o') {
             at = r.kind == 'o' ? now.size : 0;
@@ -9192,7 +9197,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             if (owned.size() > 1) owned.pop_back(), tempOwed.pop_back(), tempPending.pop_back();
             at = now.size;
         } else if (r.kind == 'S') {
-            at = now.size = alignTo(now.size + 8, 8);
+            at = sretAt = now.size = alignTo(now.size + 8, 8);
         } else if (r.kind == 'V') {
             at = now.size = alignTo(now.size, 16) + 176;
         } else if (r.kind == 'e') {
