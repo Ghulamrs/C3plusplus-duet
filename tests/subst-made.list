@@ -63,9 +63,9 @@ template-subst-fixed-static-call x86_64-windows 1 substituted with no replay
 template-subst-fixed-static-call x86_64-windows 14 class: made from the read with no replay
 template-subst-fixed-static-call x86_64-windows 34 member: substituted with no replay
 template-subst-fold-callee-at-its-caller x86_64-linux 4 class: made from the read with no replay
-template-subst-fold-callee-at-its-caller x86_64-linux 6 member: substituted with no replay
+template-subst-fold-callee-at-its-caller x86_64-linux 8 member: substituted with no replay
 template-subst-fold-callee-at-its-caller x86_64-windows 4 class: made from the read with no replay
-template-subst-fold-callee-at-its-caller x86_64-windows 6 member: substituted with no replay
+template-subst-fold-callee-at-its-caller x86_64-windows 8 member: substituted with no replay
 template-subst-folded-static-constants x86_64-linux 6 member: substituted with no replay
 template-subst-folded-static-constants x86_64-linux 6 class: made from the read with no replay
 template-subst-folded-static-constants x86_64-windows 6 member: substituted with no replay
@@ -1686,3 +1686,7 @@ template-subst-void-cast-class-local tms6747 3 member template: substituted with
 template-subst-void-cast-class-local x86_64-linux 4 member: substituted with no replay
 template-subst-void-cast-class-local x86_64-windows 4 member: substituted with no replay
 template-subst-void-cast-class-local tms6747 4 member: substituted with no replay
+template-subst-fold-callee-at-its-caller tms6747 8 member: substituted with no replay
+template-subst-static-member-reference-result x86_64-linux 18 member: substituted with no replay
+template-subst-static-member-reference-result x86_64-windows 18 member: substituted with no replay
+template-subst-static-member-reference-result tms6747 18 member: substituted with no replay

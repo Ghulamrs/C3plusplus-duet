@@ -5546,7 +5546,9 @@ bool Templates::dependentStaticCall(syntax::NodeId call, const Substituted &s, c
     }
     if (!rankedBest(*set, argTypes, "a static member's call", chosen).empty()) return false;
     const Signature &f = p_.lookup_.functions_[*chosen];
-    return !f.deleted && (f.access != Access::Private || owner->unqualified() == cls->unqualified()) && (f.returns->isVoid() || f.returns->isScalar()) && bindsAsItIs(f, argTypes);
+    const bool lvalue = f.returns->isReference() && !f.returns->isRValueReference() && f.returns->referent()->isScalar();     // its referent's ([expr.call]/11)
+    return !f.deleted && (f.access != Access::Private || owner->unqualified() == cls->unqualified()) &&
+           (f.returns->isVoid() || f.returns->isScalar() || lvalue) && bindsAsItIs(f, argTypes);
 }
 
 // R5-c step 12: `f(t)` by a dependent name whose definition's lookup found members: no ADL ([basic.lookup.argdep]/3); the bound
