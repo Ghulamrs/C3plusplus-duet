@@ -387,6 +387,8 @@ public:
     const Type *autoFrameType(const FrameEvent &d, const Substituted &s);     // the same at a read frame's 'd'
     std::string boundAssign(syntax::NodeId id, const Substituted &s, bool classBound,
                             std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns, std::vector<std::uint32_t> *byCall);
+    std::string assignedValue(syntax::NodeId id, const Type *to, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                              std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns);
     std::string assignOperator(const Type *cls, bool moved, syntax::NodeId v, std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns);     // why `a = b` replays (R5-d)
     std::string boundOperator(syntax::NodeId id, const Substituted &s, bool classBound, std::map<std::uint32_t, std::size_t> *calls,
                               std::map<std::uint32_t, const Type *> *members);     // why `a == b` replays (R5-d)
@@ -514,6 +516,7 @@ public:
     std::string classCast(const Type *v, const Type *to, syntax::NodeId operand);     // `(bool)a` by a's conversion function
     std::string notConverted(syntax::NodeId id, const Substituted &s);     // m8r5k37: `!a` the same way
     std::string castsAfter(const Substituted &s, std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members,
+                           std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns,
                            const std::vector<std::uint32_t> &held);     // those asked again over the chosen calls
     std::string resultMemberCall(syntax::NodeId call, syntax::NodeId inner, const Substituted &s, std::map<std::uint32_t, std::size_t> *calls,
                                  std::map<std::uint32_t, const Type *> *members);

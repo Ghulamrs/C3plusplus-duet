@@ -1038,7 +1038,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     arrayLoops(&made.deletes);
     needing_ = &needing, returnsConverted_ = &made.converts, enumeratorsHeld_ = &made.enumerators;     // a held temporary's arguments need their classes as the walk's did
     plainsHeld_ = &made.plains;
-    const std::string cast = castsAfter(made.s, &made.calls, &made.members, casts);
+    const std::string cast = castsAfter(made.s, &made.calls, &made.members, &made.assigns, casts);
     needing_ = outerNeeding, returnsConverted_ = outerReturned, enumeratorsHeld_ = outerEnumerators, plainsHeld_ = outerPlains;
     if (!cast.empty()) return *why = "replayed: " + cast, false;
     const std::string results = resultsTaken(read->second, requests, made, made.s);
@@ -1111,7 +1111,9 @@ std::string Templates::resultsTaken(syntax::NodeId body, const std::vector<synta
             const Type *wanted = v != p_.declaredTypes_.end() && v->second != nullptr ? substitute(s, v->second).type : k == syntax::Kind::Return ? bodyReturns_ : nullptr;
             if (wanted != nullptr && wanted->isReference()) wanted = wanted->referent();
             const bool scalar = wanted != nullptr && !p_.dependentType(wanted) && wanted->isScalar();
-            const bool chosen = made.calls.count(n.v) != 0 || (k == syntax::Kind::Assign && made.assigns.count(st.child(n, i).v) != 0);
+            bool lvalue = false;
+            const Type *const to = k == syntax::Kind::Assign && i == 1 ? armUnder(st.child(n, 0), s, made.calls, made.members, &lvalue) : nullptr;     // assignedValue's
+            const bool chosen = made.calls.count(n.v) != 0 || (to != nullptr && to->unqualified()->isStructOrUnion());
             const bool taken = k == syntax::Kind::Member || (k == syntax::Kind::Call && i != 0) || k == syntax::Kind::Cast || k == syntax::Kind::ExprStmt ||
                                ((k == syntax::Kind::Var || k == syntax::Kind::Return) && !scalar) || chosen;
             if (!taken) return "a deduced call's class result where a scalar is wanted, which the replay converts";
@@ -2109,6 +2111,11 @@ std::string Templates::requestCall(const Specialization sp, syntax::NodeId call,
 }
 
 static bool derivesFromClass(const Type *cls, const Type *want);
+
+static syntax::NodeId unparenthesised(const syntax::Tree &st, syntax::NodeId id) {
+    while (st.node(id).kind == syntax::Kind::Paren && st.node(id).count == 1) id = st.child(id, 0);
+    return id;
+}
 
 // Overload::bestViable over `set` for the bound argument types (an lvalue as a reference): a class candidate is ranked with the
 // rest - a non-const `C &` binds no temporary ([dcl.init.ref]/5), so a scalar reaches it by no converting constructor, nor does a
@@ -3255,6 +3262,9 @@ std::string Templates::boundAssign(syntax::NodeId id, const Substituted &s, bool
     const syntax::NodeId v = st.node(id).count == 2 ? st.child(id, 1) : syntax::NodeId();
     bool moved = from == nullptr && v.valid() && st.node(v).kind == syntax::Kind::Call && st.node(v).count == 2 && st.text(st.child(v, 0)) == "std::move";
     if (moved) from = boundObjectType(st.child(v, 1), s, classBound, &unnamed);
+    const auto cast = v.valid() ? p_.refCastTypes_.find(v.v) : p_.refCastTypes_.end();     // `a = static_cast<C &&>(b)`
+    if (from == nullptr && cast != p_.refCastTypes_.end()) from = need(s, cast->second.first).type, moved = cast->second.second;
+    if (from != nullptr && from->isReference()) moved = from->isRValueReference(), from = from->referent();     // T a `C &`, [dcl.ref]/6
     if (from == nullptr && v.valid()) from = autoLocalType(moved ? st.child(v, 1) : v, s, classBound);     // `*b = std::move(held)`
     if (to == nullptr && st.node(id).count == 2) to = fixedLvalueClass(st.child(id, 0));     // [temp.nondep]: `blk.out = live`
     if (to == nullptr && from != nullptr && st.node(id).count == 2) to = memberOperand(st.child(id, 0), s);     // `e.second = last`
@@ -3268,9 +3278,9 @@ std::string Templates::boundAssign(syntax::NodeId id, const Substituted &s, bool
                            tr->second.what == Parser::Resolved::Temporary && tr->second.type != nullptr && !p_.dependentType(tr->second.type) &&
                            tr->second.type->unqualified() == to->unqualified();     // `cur = Block();`: a prvalue its move assignment takes
     if (valueInit) from = tr->second.type->unqualified(), moved = true;
-    const bool dependentCall = from == nullptr && to != nullptr && byCall != nullptr && st.node(v).kind == syntax::Kind::Call && st.node(v).count != 0 &&
-                               st.node(st.child(v, 0)).kind == syntax::Kind::Name &&
-                               ((st.node(st.child(v, 0)).marks & syntax::DependentName) != 0 || functorCallee(st.child(v, 0), s));     // `effects[k] = effectsOf(e.ins)`
+    const syntax::NodeId made = v.valid() ? unparenthesised(p_.syntaxTree_, v) : v;
+    const bool dependentCall = from == nullptr && to != nullptr && byCall != nullptr &&
+                               ((st.node(made).kind == syntax::Kind::Call && st.node(made).count != 0) || (st.node(made).kind == syntax::Kind::Cast && p_.refCastTypes_.count(made.v) == 0));
     // `from = ++mid`: the lvalue its class's own prefix operator returns, asked once the walk has chosen that operator
     const bool stepped = from == nullptr && to != nullptr && byCall != nullptr && st.node(v).kind == syntax::Kind::Unary && st.node(v).count == 1 &&
                          (st.text(v) == "++" || st.text(v) == "--") && boundObjectType(st.child(v, 0), s, classBound, &unnamed) != nullptr;
@@ -3282,6 +3292,24 @@ std::string Templates::boundAssign(syntax::NodeId id, const Substituted &s, bool
         (moved && from->isConst()))
         return "an assignment over a class's object other than `a = b` of one class by name, `*p` or `p[i]`";
     return assignOperator(to->unqualified(), moved, v, assigns);
+}
+
+// `a = f(x);` and `a = C(x);` once the call or the constructor is chosen: a prvalue's move assignment, a const one's or an lvalue's
+// copy ([over.ics.rank]: `const C` binds no `C &&`).
+std::string Templates::assignedValue(syntax::NodeId id, const Type *to, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                                     std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns) {
+    const syntax::NodeId v = unparenthesised(p_.syntaxTree_, p_.syntaxTree_.child(id, 1));
+    const std::map<std::uint32_t, std::size_t>::const_iterator c = calls.find(v.v);
+    const std::unordered_map<std::uint32_t, const Type *>::const_iterator cast = p_.castTypes_.find(v.v);
+    const Type *r = nullptr;
+    if (p_.syntaxTree_.node(v).kind == syntax::Kind::Cast) r = cast != p_.castTypes_.end() ? need(s, cast->second).type : nullptr;
+    else if (c != calls.end()) r = boundTemporary(c->second) != nullptr ? boundTemporary(c->second) : p_.lookup_.functions_[c->second].returns;
+    else if (plainsHeld_ != nullptr && plainsHeld_->count(v.v) != 0) r = plainsHeld_->at(v.v);
+    const bool lvalue = r != nullptr && r->isReference() && !r->isRValueReference();
+    if (r != nullptr && !lvalue && p_.syntaxTree_.node(v).kind == syntax::Kind::Unary) r = nullptr;     // `a = ++b` of a prvalue: a temporary the replay lays a slot for
+    if (r != nullptr && r->isReference()) r = r->referent();
+    if (r == nullptr || to == nullptr || r->unqualified() != to->unqualified()) return "an assignment of a call the walk chose no function of its class for";
+    return assignOperator(to->unqualified(), !lvalue && !r->isConst(), p_.syntaxTree_.child(id, 1), assigns);
 }
 
 // R5-d: the operator= `a = b` of class `cls` calls (copyAssignFor, the move one for an rvalue), on `assigns` by the value's node.
@@ -4528,8 +4556,8 @@ std::string Templates::resultMemberCall(syntax::NodeId call, syntax::NodeId inne
     return std::string();
 }
 
-std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, std::size_t> *calls,
-                                  std::map<std::uint32_t, const Type *> *members, const std::vector<std::uint32_t> &held) {
+std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members,
+                                  std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns, const std::vector<std::uint32_t> &held) {
     for (std::size_t q = 0; q < held.size(); q++) {
         const syntax::NodeId id(held[q]);
         std::size_t chosen = 0;
@@ -4570,7 +4598,7 @@ std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, 
     }
     for (std::size_t q = 0; q < held.size(); q++) {
         const syntax::Kind k = p_.syntaxTree_.node(syntax::NodeId(held[q])).kind;
-        if (k == syntax::Kind::Call || k == syntax::Kind::Var) continue;
+        if (k == syntax::Kind::Call || k == syntax::Kind::Var || k == syntax::Kind::Assign) continue;
         std::size_t chosen = 0;
         if (classCastTarget(syntax::NodeId(held[q]), s) != nullptr) {
             const std::string why = classCastTemporary(syntax::NodeId(held[q]), s, *calls, &chosen);
@@ -4580,6 +4608,14 @@ std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, 
         }
         const std::string why = valueCast(syntax::NodeId(held[q]), s, calls);
         if (!why.empty()) return why + castShape(syntax::NodeId(held[q]), s);
+    }
+    for (const std::uint32_t w : held) {
+        const syntax::NodeId id(w);
+        bool lvalue = false;
+        if (p_.syntaxTree_.node(id).kind != syntax::Kind::Assign) continue;
+        const Type *to = armUnder(p_.syntaxTree_.child(id, 0), s, *calls, *members, &lvalue);
+        const std::string why = assignedValue(id, lvalue ? to : nullptr, s, *calls, assigns);
+        if (!why.empty()) return "an operator, an assignment or a return over a class's object; " + why;
     }
     return std::string();
 }
@@ -5530,6 +5566,7 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
     if (r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Call && n.kind != SK::Call) return nullptr;     // a class's operator
     if (n.kind == SK::Assign && a != nullptr && la && b != nullptr && a->unqualified()->isStructOrUnion() && a->unqualified() == b->unqualified()) {
         const Signature *f = p_.copyAssignFor(a->unqualified(), !lb);     // `a = b = c`: the inner one's lvalue
+        if (f == nullptr && !lb) return nullptr;     // a prvalue's bytes, no object's
         if (f == nullptr || (f->returns->isReference() && f->returns->referent() == a)) return *lvalue = true, a;
     }
     if (n.kind == SK::Conditional) {     // a nested `?:` (string's compare): scalar arms of one type, or arithmetic by the usual conversions
@@ -6539,8 +6576,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     const Kind at = up.count(id.v) != 0 ? p_.syntaxTree_.node(up.at(id.v)).kind : Kind::Block;     // the replay's elided temporaries
                     // R5 (m8r5e79): or a call's argument, `value_type(k, V())`, its temporary the lowering's own (map:97)
                     const bool argument = at == Kind::Call && p_.syntaxTree_.child(up.at(id.v), 0).v != id.v;
-                    if (at != Kind::Return && at != Kind::Var && !argument)     // m8r5e62: split by where it stands
-                        return "a value-initialised class `T()` but a return's or a declarator's, whose temporary the replay lays a slot for, under " +
+                    if (at != Kind::Return && at != Kind::Var && at != Kind::Assign && !argument)     // m8r5e62: split by where it stands
+                        return "a value-initialised class `T()` but a return's, a declarator's or an assignment's, whose temporary the replay lays a slot for, under " +
                                std::string(syntax::kindName(at)) + castShape(id, s);
                     if (built != static_cast<std::size_t>(-1)) (*calls)[id.v] = built;     // Typer::boundCall's Temporary
                     continue;
@@ -6981,19 +7018,14 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             return "a local of a class from a call the walk chose no function returning that class for";
         (*plainsHeld_)[var.v] = cls;
     }
-    for (std::size_t q = 0; q < assignedCalls.size(); q++) {     // the call's class temporary: its move assignment's, or const, its copy's
-        const syntax::NodeId a(assignedCalls[q]), v = p_.syntaxTree_.child(a, 1);
-        const std::map<std::uint32_t, std::size_t>::const_iterator c = calls->find(v.v);
-        bool unnamed = false;
+    for (const std::uint32_t w : assignedCalls) {
+        const syntax::NodeId a(w), v = unparenthesised(p_.syntaxTree_, p_.syntaxTree_.child(a, 1));
+        bool unnamed = false, waits = castsHeld_ != nullptr && std::find(castsHeld_->begin(), castsHeld_->end(), v.v) != castsHeld_->end();
+        for (std::size_t r = 0; castsHeld_ != nullptr && requests != nullptr && r < requests->size(); r++) waits = waits || (*requests)[r].v == v.v;
+        if (waits) { castsHeld_->push_back(w); continue; }     // `a = make(x)`: its function template chosen after the walk (castsAfter)
         const Type *to = boundObjectType(p_.syntaxTree_.child(a, 0), s, classBound, &unnamed);
         if (to == nullptr) to = fixedLvalueClass(p_.syntaxTree_.child(a, 0));
-        const Type *r = c != calls->end() ? p_.lookup_.functions_[c->second].returns : nullptr;
-        const bool lvalue = r != nullptr && r->isReference() && !r->isRValueReference() && p_.syntaxTree_.node(v).kind == Kind::Unary;     // `from = ++mid`
-        if (lvalue) r = r->referent();
-        else if (p_.syntaxTree_.node(v).kind == Kind::Unary) r = nullptr;     // its prvalue: a temporary the replay lays a slot for
-        if (r == nullptr || r->isReference() || to == nullptr || r->unqualified() != to->unqualified())
-            return "an operator, an assignment or a return over a class's object; an assignment of a call the walk chose no function of its class for";
-        const std::string why = assignOperator(to->unqualified(), !lvalue && !r->isConst(), v, assigns);     // [over.ics.rank]: `const C` binds no `C &&`
+        const std::string why = assignedValue(a, to, s, *calls, assigns);
         if (!why.empty()) return "an operator, an assignment or a return over a class's object; " + why;
     }
     for (std::size_t q = 0; q < passed.size(); q++) {     // bound by an lvalue reference to its own class: reached, not copied
@@ -7038,8 +7070,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         bool lvalue = false;
         const syntax::NodeId id(w);
         const Type *t = armUnder(p_.syntaxTree_.child(id, 0), s, *calls, *members, &lvalue);
-        syntax::NodeId from = p_.syntaxTree_.child(id, 0);
-        while (p_.syntaxTree_.node(from).kind == Kind::Paren) from = p_.syntaxTree_.child(from, 0);
+        const syntax::NodeId from = unparenthesised(p_.syntaxTree_, p_.syntaxTree_.child(id, 0));
         const std::map<std::uint32_t, std::size_t>::const_iterator made = calls->find(from.v);     // `throw Error<T>(x)`: its constructor
         const Type *const built = made != calls->end() ? boundTemporary(made->second) : nullptr;
         if (built != nullptr) t = built;
@@ -14210,7 +14241,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     if (!placed.empty()) return "replayed: " + placed;
     arrayLoops(&made->deletes);
     needing_ = &needing, returnsConverted_ = &made->converts, enumeratorsHeld_ = &made->enumerators, plainsHeld_ = &made->plains;
-    const std::string cast = castsAfter(s, &made->calls, &made->members, casts);
+    const std::string cast = castsAfter(s, &made->calls, &made->members, &made->assigns, casts);
     needing_ = outerNeeding, returnsConverted_ = outerReturned, enumeratorsHeld_ = outerEnumerators, plainsHeld_ = outerPlains;
     if (!cast.empty()) return "replayed: " + cast;
     const std::string results = resultsTaken(read->second, requests, *made, s);
