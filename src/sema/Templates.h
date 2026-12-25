@@ -363,7 +363,8 @@ public:
     // symbol and operand: heldDelete's, the operator delete of a delete the read typed void and the member it frees
     typedef std::map<std::uint32_t, std::pair<std::size_t, const Type *> > Copies;     // a by-value argument's move constructor and class, by its node
     struct Deleted { const Type *made = nullptr, *dtorSig = nullptr, *ctorSig = nullptr; std::string dtor, ctor, symbol; int dslot = -1; std::uint32_t operand = 0;
-                     bool placed = false, bytes = false, guarded = false, zero = false;
+                     bool placed = false, bytes = false, guarded = false, zero = false, array = false;
+                     std::string loop; int cookie = 0;     // an array's, by the class's loop
                      Copies copies; std::size_t defaulted = static_cast<std::size_t>(-1); };
     std::string literalShape(syntax::NodeId id) const;     // R5-l's census: a refused sizeof's or literal's form
     const Type *sizedUnder(const Substituted &s, syntax::NodeId id) const;     // R5-l: a dependent sizeof's type, or null
@@ -441,8 +442,10 @@ public:
     std::string returnCopy(const Type *obj, int what, int serial, const Type *declared, bool deref, syntax::NodeId ret);
     const char *memInitShape(syntax::NodeId init, const Type *cls) const;     // a mem-initialiser's, for the census (R5-m)
     std::string newShape(syntax::NodeId id, const Substituted &s);     // a `new`'s or `delete`'s form and type, for the census (R5-i)
-    bool boundNew(syntax::NodeId id, const Substituted &s, std::map<std::uint32_t, Deleted> *deletes) const;     // made from the read's facts
+    bool boundNew(syntax::NodeId id, const Substituted &s, std::map<std::uint32_t, Deleted> *deletes);     // made from the read's facts
     bool valuePlaced(syntax::NodeId id, const Type *u, std::map<std::uint32_t, Deleted> *deletes, bool placed = true, bool zeroed = true);     // `new (p) T()`, `new T()`
+    bool boundArray(syntax::NodeId id, const Substituted &s, std::map<std::uint32_t, Deleted> *deletes);
+    void arrayLoops(std::map<std::uint32_t, Deleted> *deletes);
     bool boundPlaced(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                      std::map<std::uint32_t, Deleted> *deletes);     // `new (p) T(v)` of a bound class
     bool boundClassNew(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,

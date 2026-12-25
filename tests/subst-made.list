@@ -1393,3 +1393,9 @@ template-subst-new-plain x86_64-windows 3 member: substituted with no replay
 template-subst-new-plain x86_64-windows 5 substituted with no replay
 template-subst-new-plain tms6747 3 member: substituted with no replay
 template-subst-new-plain tms6747 5 substituted with no replay
+template-subst-new-array x86_64-linux 18 member: substituted with no replay
+template-subst-new-array x86_64-linux 2 substituted with no replay
+template-subst-new-array x86_64-windows 18 member: substituted with no replay
+template-subst-new-array x86_64-windows 2 substituted with no replay
+template-subst-new-array tms6747 18 member: substituted with no replay
+template-subst-new-array tms6747 2 substituted with no replay

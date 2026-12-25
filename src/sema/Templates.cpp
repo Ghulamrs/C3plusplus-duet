@@ -1032,6 +1032,7 @@ bool Templates::instantiate(std::size_t i, const Binding &b, std::string *why) {
     const std::string placed = placedAfter(made.s, made.calls, &made.deletes);
     returnsConverted_ = outerReturned;
     if (!placed.empty()) return *why = "replayed: " + placed, false;
+    arrayLoops(&made.deletes);
     needing_ = &needing, returnsConverted_ = &made.converts, enumeratorsHeld_ = &made.enumerators;     // a held temporary's arguments need their classes as the walk's did
     plainsHeld_ = &made.plains;
     const std::string cast = castsAfter(made.s, &made.calls, &made.members, casts);
@@ -4143,24 +4144,60 @@ std::string Templates::newShape(syntax::NodeId id, const Substituted &s) {
 // R5-i: a `new` or `delete` of a scalar under the binding - the global or placement form the read recorded, no constructor,
 // destructor or cookie, its parts as newExpression counts them; a read's `new (a) T` that took the program's allocation function
 // over a dependent address is the reserved form where `a` is a pointer under the binding ([expr.new]/14), on `deletes` as placed.
-bool Templates::boundNew(syntax::NodeId id, const Substituted &s, std::map<std::uint32_t, Deleted> *deletes) const {
+bool Templates::boundNew(syntax::NodeId id, const Substituted &s, std::map<std::uint32_t, Deleted> *deletes) {
     const std::unordered_map<std::uint32_t, Parser::NewFacts>::const_iterator i = p_.newFacts_.find(id.v);
     if (i == p_.newFacts_.end() || i->second.made == nullptr) return false;
     const Parser::NewFacts &f = i->second;
-    const Type *m = substitute(s, f.made).type;
+    const Type *m = (f.array ? need(s, f.made) : substitute(s, f.made)).type;     // `new Pair<T>[n]`: made at need
     const syntax::Node n = p_.syntaxTree_.node(id);
     const Type *at = f.userArgs == 1 && n.kind == syntax::Kind::New && n.count != 0 ? addressUnder(p_.syntaxTree_.child(id, 0), s) : nullptr;
     const bool placed = f.placed || (at != nullptr && at->isPointer() && !f.array);
     const Type *u = m != nullptr ? m->unqualified() : nullptr;     // `new __shared_count`: a class the read typed as the binding does, nothing to build
     const bool bare = u != nullptr && f.init == 0 && !placed && !f.array && u == f.made->unqualified() && !p_.dependentType(f.made) && u->isStructOrUnion() &&
                       u->isComplete() && !u->hasDestructor() && !u->hasVptr() && !p_.hasConstructors(u->tag()) && p_.classAllocator(u, "operatornew") == nullptr;
-    if (m == nullptr || p_.dependentType(m) || (!u->isScalar() && !bare) || !f.why.empty() || f.symbol.empty() || f.nothrow ||
+    const bool freed = n.kind == syntax::Kind::Delete;     // `new T[n]`, `delete[] p` of a class nothing builds or ends
+    const bool elements = u != nullptr && f.array && f.init == 0 && !placed && u->isStructOrUnion() && u->isComplete() &&
+                          (freed ? p_.destructorOf(u) == nullptr : unbuilt(u)) &&
+                          p_.classAllocator(u, freed ? "operatordelete[]" : "operatornew[]") == nullptr;
+    if (m == nullptr || p_.dependentType(m) || (!u->isScalar() && !bare && !elements) || !f.why.empty() || f.symbol.empty() || f.nothrow ||
         (f.userArgs != 0 && !placed) || !f.ctor.empty() || !f.dtor.empty() || f.dslot >= 0 || !f.vectorLoop.empty() || !f.release.empty() || f.init == 3)
         return false;
     const std::uint32_t parts = n.kind == syntax::Kind::Delete ? 1u : (placed ? 1u : 0u) + (f.array ? 1u : 0u) + (f.init >= 2 ? 1u : 0u);
     if (n.count != parts) return false;
     if (f.userArgs != 0) (*deletes)[id.v].made = m, (*deletes)[id.v].placed = true;
     return true;
+}
+
+// `new T[n]` of a class its default constructor builds, `delete[] p` of one with a destructor: by the class's loop (arrayLoops),
+// the count in front of the elements where they are to be destroyed ([expr.new]/12).
+bool Templates::boundArray(syntax::NodeId id, const Substituted &s, std::map<std::uint32_t, Deleted> *deletes) {
+    const std::unordered_map<std::uint32_t, Parser::NewFacts>::const_iterator i = p_.newFacts_.find(id.v);
+    const bool freed = p_.syntaxTree_.node(id).kind == syntax::Kind::Delete;
+    if (i == p_.newFacts_.end() || i->second.made == nullptr || !i->second.array || p_.syntaxTree_.node(id).count != 1) return false;
+    const Parser::NewFacts &f = i->second;
+    if (!f.why.empty() || f.symbol.empty() || f.nothrow || f.placed || f.userArgs != 0 || f.init != 0) return false;
+    const Substitution m = need(s, f.made);
+    const Type *u = m.carried() && !p_.dependentType(m.type) ? m.type->unqualified() : nullptr;
+    if (u == nullptr || !u->isStructOrUnion() || u->kind() == Kind::Union || !u->isComplete() || u->hasVirtualBase() ||
+        p_.classAllocator(u, freed ? "operatordelete[]" : "operatornew[]") != nullptr) return false;
+    const Signature *by = freed ? p_.destructorOf(u) : p_.hasConstructors(u->tag()) ? p_.classes_.defaultConstructorOf(u) : nullptr;
+    const Signature *end = p_.destructorOf(u);
+    if (by == nullptr || by->deleted || by->access != Access::Public || (end != nullptr && (end->deleted || end->access != Access::Public))) return false;
+    Deleted d;
+    d.made = u, d.array = true;
+    (*deletes)[id.v] = d;
+    return true;
+}
+
+// The loops of the arrays a made body builds and ends, in the order the replay makes them.
+void Templates::arrayLoops(std::map<std::uint32_t, Deleted> *deletes) {
+    for (std::pair<const std::uint32_t, Deleted> &d : *deletes) {
+        if (!d.second.array) continue;
+        const syntax::NodeId id(d.first);
+        const std::size_t pos = p_.syntaxTree_.node(id).loc;
+        d.second.loop = p_.syntaxTree_.node(id).kind == syntax::Kind::Delete ? p_.vectorDestructor(d.second.made, pos) : p_.vectorConstructor(d.second.made, pos);
+        d.second.cookie = p_.arrayCookie(d.second.made);
+    }
 }
 
 // R5-i step 4: `new (a) T(v)` of a bound class, `a` a pointer under the binding - the reserved form (boundNew's), T built by the
@@ -6478,7 +6515,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             }
             case Kind::New: case Kind::Delete: {
                 if (boundNew(id, s, deletes) || boundPlaced(id, s, *calls, deletes) || boundDelete(id, s, deletes) ||
-                    heldDelete(id, s, deletes) || boundClassNew(id, s, *calls, deletes)) continue;
+                    heldDelete(id, s, deletes) || boundClassNew(id, s, *calls, deletes) || boundArray(id, s, deletes)) continue;
                 const std::unordered_map<std::uint32_t, Parser::NewFacts>::const_iterator nf = p_.newFacts_.find(id.v);
                 // [temp.nondep]: `delete b` of a class no binding changes, freed by the facts the read recorded whole (Typer::record)
                 if (n.kind == Kind::Delete && nf != p_.newFacts_.end() && nf->second.made != nullptr && nf->second.why.empty() && !nf->second.array &&
@@ -13939,6 +13976,7 @@ std::string Templates::memberShape(const Specialization cls, const PendingBody &
     const std::string placed = placedAfter(s, made->calls, &made->deletes);
     returnsConverted_ = outerReturned;
     if (!placed.empty()) return "replayed: " + placed;
+    arrayLoops(&made->deletes);
     needing_ = &needing, returnsConverted_ = &made->converts, enumeratorsHeld_ = &made->enumerators, plainsHeld_ = &made->plains;
     const std::string cast = castsAfter(s, &made->calls, &made->members, casts);
     needing_ = outerNeeding, returnsConverted_ = outerReturned, enumeratorsHeld_ = outerEnumerators, plainsHeld_ = outerPlains;
