@@ -12,6 +12,7 @@ template <class T> struct Flags {
     int sum() const { return low * 100 + high * 10 + last; }
     bool less(const Flags &o) const { return high < o.high; }
 };
+struct FlagsInt { int low : 3; int : 2; int high : 5; char tail; int : 0; int last : 7; };
 template <class T> struct Wide {
     char c;
     alignas(8) T v;
@@ -25,7 +26,7 @@ int main() {
     g.high = 7;
     Flags<short> s;
     s.set(3);
-    printf("%d %d %d %d\n", f.sum(), f.less(g), g.less(f), (int)sizeof(f));
+    printf("%d %d %d %d\n", f.sum(), f.less(g), g.less(f), (int)(sizeof(f) == sizeof(FlagsInt)));
     printf("%d %d %d\n", s.sum(), (int)s.low, (int)sizeof(s));
     Wide<short> w;
     printf("%d %d %d\n", (int)sizeof(w), (int)alignof(Wide<short>), (int)((char *)&w.v - (char *)&w));
