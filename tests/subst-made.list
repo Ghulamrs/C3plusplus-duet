@@ -1375,3 +1375,9 @@ template-subst-sizeof-element x86_64-windows 4 member: substituted with no repla
 template-subst-sizeof-element x86_64-windows 4 substituted with no replay
 template-subst-sizeof-element tms6747 4 member: substituted with no replay
 template-subst-sizeof-element tms6747 4 substituted with no replay
+template-subst-shared-node x86_64-linux 4 member: substituted with no replay
+template-subst-shared-node x86_64-linux 3 substituted with no replay
+template-subst-shared-node x86_64-windows 4 member: substituted with no replay
+template-subst-shared-node x86_64-windows 3 substituted with no replay
+template-subst-shared-node tms6747 4 member: substituted with no replay
+template-subst-shared-node tms6747 3 substituted with no replay

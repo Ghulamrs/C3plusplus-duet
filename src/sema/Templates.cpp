@@ -12384,9 +12384,9 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
         }
         int tt = -1;     // 3s: a stand-in id another read laid first stays a specialization of `$TT<i>`, dependent until mapped below
         const Type *bare = t;
-        while (bare->isArray() || bare->unqualified() != bare) bare = bare->isArray() ? bare->pointee() : bare->unqualified();
+        while (bare->isArray() || bare->isPointer() || bare->unqualified() != bare) bare = bare->unqualified() != bare ? bare->unqualified() : bare->pointee();
         const bool standIn = bare->isSpecialization() && ttRefName(bare->templateName(), &tt) && s->templates.count(tt) != 0;
-        const bool shallow = bare->isSpecialization() && bare->isStructOrUnion() && overParameters(bare->tag());     // `Holder<$T0>`, another read's id
+        const bool shallow = bare->isSpecialization() && bare->isStructOrUnion() && overParameters(bare->tag());     // `Holder<$T0>`, `Node<$T0> *`, another read's id
         if (p_.dependentType(t) && !standIn && !shallow) return "replayed: a data member of a type the binding does not carry";
         while (e->isArray()) e = e->pointee();
         if (!m.type->isReference() && e->isReference()) return "replayed: a data member the binding makes a reference";
