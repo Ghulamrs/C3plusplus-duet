@@ -6632,7 +6632,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             }
             case Kind::StringLit: continue;     // the read's array of char, which no binding changes
             case Kind::Typedef: continue;     // `typedef typename D::rep rep;`: its uses carry the read's type, the lowering lays nothing
-            case Kind::Try: continue;
+            case Kind::Try: case Kind::Label: case Kind::Goto: continue;
             case Kind::Catch: caught.push_back(id.v); continue;     // asked once the walk ends, after the throws of its `try`
             case Kind::Throw:
                 if (n.count == 0) continue;     // `throw;`

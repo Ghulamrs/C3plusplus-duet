@@ -1563,3 +1563,9 @@ template-subst-throw-object x86_64-windows 14 member: substituted with no replay
 template-subst-throw-object x86_64-windows 4 substituted with no replay
 template-subst-throw-object tms6747 14 member: substituted with no replay
 template-subst-throw-object tms6747 6 substituted with no replay
+template-subst-goto x86_64-linux 2 member: substituted with no replay
+template-subst-goto x86_64-linux 6 substituted with no replay
+template-subst-goto x86_64-windows 2 member: substituted with no replay
+template-subst-goto x86_64-windows 6 substituted with no replay
+template-subst-goto tms6747 2 member: substituted with no replay
+template-subst-goto tms6747 6 substituted with no replay
