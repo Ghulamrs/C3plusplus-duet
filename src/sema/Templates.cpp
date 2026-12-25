@@ -6623,8 +6623,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             case Kind::Typedef: continue;     // `typedef typename D::rep rep;`: its uses carry the read's type, the lowering lays nothing
             case Kind::Try: continue;
             case Kind::Catch: caught.push_back(id.v); continue;     // asked once the walk ends, after the throws of its `try`
-            case Kind::Throw:     // `throw E(a)` of a class no binding changes: the read's copy into the exception object (Typer::memberBuilt)
-                if (n.count == 1 && (p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).marks & (syntax::TypeDependent | syntax::DependentName)) == 0) {
+            case Kind::Throw:
+                if (n.count == 0) continue;     // `throw;`
+                // `throw E(a)` of a class no binding changes: the read's copy into the exception object (Typer::memberBuilt)
+                if ((p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).marks & (syntax::TypeDependent | syntax::DependentName)) == 0) {
                     const std::size_t copy = thrownCopy(id);
                     if (copy == Parser::PendingBody::npos()) { throws.push_back(id.v); continue; }
                     if (copy != Parser::PendingBody::npos() - 1) p_.noteUsed(copy);     // the exception object's copy, which the replay's read marks
@@ -6632,8 +6634,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     if (!info.empty()) return std::string("a 'throw' in the body; ") + info;
                     continue;
                 }
-                if (n.count == 1) { throws.push_back(id.v); continue; }     // `throw x`, x over the parameters: asked once its calls are chosen
-                return std::string("a 'throw' in the body");
+                throws.push_back(id.v);     // `throw x`, x over the parameters: asked once its calls are chosen
+                continue;
             case Kind::WordLit:     // R5-l: `true`, `false`, `nullptr` - the Typer's types, the lowering's constants (Lowering::literal)
                 if (p_.syntaxTree_.text(id) == "true" || p_.syntaxTree_.text(id) == "false" || p_.syntaxTree_.text(id) == "nullptr") continue;
                 return std::string("a 'literal' in the body") + literalShape(id);

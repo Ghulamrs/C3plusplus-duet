@@ -1551,3 +1551,9 @@ template-subst-noexcept-throws x86_64-windows 10 member: substituted with no rep
 template-subst-noexcept-throws x86_64-windows 6 substituted with no replay
 template-subst-noexcept-throws tms6747 10 member: substituted with no replay
 template-subst-noexcept-throws tms6747 6 substituted with no replay
+template-subst-rethrow x86_64-linux 1 member: substituted with no replay
+template-subst-rethrow x86_64-linux 4 substituted with no replay
+template-subst-rethrow x86_64-windows 1 member: substituted with no replay
+template-subst-rethrow x86_64-windows 4 substituted with no replay
+template-subst-rethrow tms6747 1 member: substituted with no replay
+template-subst-rethrow tms6747 4 substituted with no replay
