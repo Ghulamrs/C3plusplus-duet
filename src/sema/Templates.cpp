@@ -5424,7 +5424,7 @@ bool Templates::scalarOperator(syntax::NodeId op, const Substituted &s, const st
         bool lvalue = false;
         const Type *t = armUnder(p_.syntaxTree_.child(op, c), s, calls, members, &lvalue);
         if (t == nullptr || p_.dependentType(t) || !t->isScalar()) return false;
-        if (c == 0 && n.kind == syntax::Kind::Assign && (!lvalue || t->isConst())) return false;
+        if (n.kind == syntax::Kind::Assign && c == 0 && (!lvalue || t->isConst())) return false;
         const Type *r = n.kind == syntax::Kind::Return ? bodyReturns_ : nullptr;
         if (n.kind == syntax::Kind::Return && (r == nullptr || p_.dependentType(r) || !(r->isReference() ? r->referent() : r)->isScalar())) return false;
         if (r != nullptr && r->isReference() && (r->isRValueReference() || !lvalue || r->referent()->unqualified() != t->unqualified() ||
