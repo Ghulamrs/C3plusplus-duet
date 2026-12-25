@@ -9025,6 +9025,14 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             r.kind = 'a', r.type = slots.front(), r.serial = 0, r.block = 0, castOf = nullptr;
             bound.assign(slots.begin() + 1, slots.end());
         }
+        if (r.kind == 'A') {     // a read's array member its constructor's list leaves out: constructMember's counter where a constructor builds each
+            const Type *u = need(s, r.type).type;
+            const Type *mc = u != nullptr && !p_.dependentType(u) && u->isArray() ? memberClass(u) : nullptr;
+            const Signature *c = mc != nullptr && !mc->tag().empty() && p_.lookup_.overloadsOf(Parser::constructorKey(mc->tag())) != nullptr
+                                 ? p_.classes_.defaultConstructorOf(mc) : nullptr;
+            if (c == nullptr || !c->params.empty()) continue;     // one with defaults: their temporaries first, the replay's yet
+            r.kind = 'a', r.type = p_.types_.intType(), castOf = nullptr;
+        }
         if (r.kind == 'Q') {     // a read's `: m()` of a dependent member: the temporaries of the defaults its bound default constructor takes
             const Type *u = substitute(s, r.type, At{ p_.at_ }).type;
             if (u == nullptr || p_.dependentType(u)) return "a value-initialised member: a type the binding does not carry";

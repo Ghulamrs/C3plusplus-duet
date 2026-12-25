@@ -2,8 +2,6 @@
 # the check failed, a case and target: <case> <arch> <count>. Held exactly by tests/subst.sh check; a count only goes down.
 binary-search-forward x86_64-linux 1
 binary-search-forward x86_64-windows 1
-constructor-template x86_64-linux 1
-constructor-template x86_64-windows 1
 integral-constant x86_64-linux 1
 integral-constant x86_64-windows 1
 library-cppparse-pieces x86_64-linux 2
@@ -20,8 +18,6 @@ template-member-not-instantiated x86_64-linux 1
 template-member-not-instantiated x86_64-windows 1
 template-sfinae-leading-decltype x86_64-linux 1
 template-sfinae-leading-decltype x86_64-windows 1
-template-signature-caller-local x86_64-linux 1
-template-signature-caller-local x86_64-windows 1
 template-subst-assign-const-result x86_64-linux 1
 template-subst-assign-const-result x86_64-windows 1
 template-subst-assigned-temporary x86_64-linux 2
