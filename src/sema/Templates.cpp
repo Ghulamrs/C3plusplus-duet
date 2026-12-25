@@ -4648,7 +4648,24 @@ std::string Templates::pointerCallsBind(syntax::NodeId body, const Substituted &
         for (std::uint32_t i = 0; i < p_.syntaxTree_.node(n).count; i++) walk.push_back(p_.syntaxTree_.child(n, i));
         const Type *f = p_.syntaxTree_.node(n).kind == syntax::Kind::Call ? pointerCallee(n, s) : nullptr;
         std::vector<const Type *> argTypes;
-        if (f == nullptr || !callArgTypes(n, s, &calls, &argTypes).empty() || argTypes.size() != f->params().size()) continue;
+        std::vector<std::size_t> moved;
+        const bool typed = f != nullptr && callArgTypes(n, s, &calls, &argTypes, 1, false, &moved).empty() && argTypes.size() == f->params().size();
+        for (std::size_t k = 0; f != nullptr && k < f->params().size(); k++) {     // a class no bytes copy: by its copy constructor, a forwarded one by its move
+            const Type *pc = f->params()[k]->isStructOrUnion() ? f->params()[k]->unqualified() : nullptr;
+            if (pc == nullptr || (p_.destructorOf(pc) == nullptr && !pc->nonTrivialCopy() && !pc->polymorphic() && !pc->hasVirtualBase())) continue;
+            const bool own = typed && (argTypes[k]->isReference() ? argTypes[k]->referent() : argTypes[k])->unqualified() == pc;
+            const bool xvalue = own && std::find(moved.begin(), moved.end(), k) != moved.end();
+            const bool lvalue = own && !xvalue && argTypes[k]->isReference() && !argTypes[k]->isRValueReference();
+            const Signature *mv = xvalue ? p_.classes_.moveConstructorOf(pc) : nullptr;
+            const Signature *use = mv != nullptr ? mv : lvalue || xvalue ? p_.classes_.copyConstructorOf(pc) : nullptr, *d = p_.destructorOf(pc);
+            if (use == nullptr || use->deleted || use->fromTemplate || use->access != Access::Public || copiesHeld_ == nullptr ||
+                (d != nullptr && (d->deleted || d->access != Access::Public)))
+                return "a call through a pointer to function over a class by value its own public copy or move constructor does not copy";
+            if (!use->used) p_.noteUsed(static_cast<std::size_t>(use - &p_.lookup_.functions_[0]));
+            if (d != nullptr && !d->used) p_.noteUsed(static_cast<std::size_t>(d - &p_.lookup_.functions_[0]));
+            (*copiesHeld_)[p_.syntaxTree_.child(n, static_cast<std::uint32_t>(k) + 1).v] = std::make_pair(static_cast<std::size_t>(use - &p_.lookup_.functions_[0]), pc);
+        }
+        if (!typed) continue;
         for (std::size_t k = 0; k < argTypes.size(); k++) {
             const Type *given = (argTypes[k]->isReference() ? argTypes[k]->referent() : argTypes[k])->unqualified();
             const Type *to = f->params()[k]->isReference() ? f->params()[k]->referent()->unqualified() : nullptr;
@@ -5079,10 +5096,8 @@ const Type *Templates::pointerCallee(syntax::NodeId call, const Substituted &s) 
     if (f == nullptr || !f->isFunction() || f->isVariadicFn() || p_.dependentType(f) || f->params().size() + 1 != st.node(call).count)
         return nullptr;
     for (std::size_t q = 0; q < f->params().size(); q++) {
-        const Type *by = f->params()[q];     // a class by value is one copied as bytes: the read recorded no copy for another
-        if (!by->isScalar() && !by->isReference() &&
-            (!by->isStructOrUnion() || p_.destructorOf(by) != nullptr || by->nonTrivialCopy() || by->polymorphic() || by->hasVirtualBase()))
-            return nullptr;
+        const Type *by = f->params()[q];     // a class by value: copied as bytes, or by its own constructor (pointerCallsBind)
+        if (!by->isScalar() && !by->isReference() && !by->isStructOrUnion()) return nullptr;
     }
     return f->returns()->isVoid() || f->returns()->isScalar() || f->returns()->isStructOrUnion() ? f : nullptr;
 }
@@ -8937,8 +8952,13 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             const syntax::NodeId call(static_cast<std::uint32_t>(r.serial));
             const Type *f = b != nullptr ? pointerCallee(call, s) : nullptr;
             if (f != nullptr && f->returns()->isStructOrUnion()) bound.push_back(f->returns());
-            for (std::size_t q = 0; f != nullptr && q < f->params().size(); q++)
-                if (f->params()[q]->isStructOrUnion()) bound.push_back(f->params()[q]);
+            for (std::size_t q = 0; f != nullptr && q < f->params().size(); q++) {
+                if (!f->params()[q]->isStructOrUnion()) continue;
+                bound.push_back(f->params()[q]);
+                if (p_.destructorOf(f->params()[q]) == nullptr) continue;     // one its copy constructor built: its guard flag, as 'G' lays a copy's
+                bound.push_back(p_.types_.intType());
+                if (!Abi::calleeDestroys(*f->params()[q], p_.target_)) tempPending.back() = true;
+            }
             const std::map<std::uint32_t, std::size_t>::const_iterator by = b != nullptr ? b->calls.find(call.v) : std::map<std::uint32_t, std::size_t>::const_iterator();
             if (f == nullptr && b != nullptr && by != b->calls.end() && p_.syntaxTree_.node(p_.syntaxTree_.child(call, 0)).kind != syntax::Kind::Name) {
                 syntax::NodeId c = p_.syntaxTree_.child(call, 0);

@@ -1647,3 +1647,12 @@ condition-variable tms6747 5 member template: substituted with no replay
 ssa-parameter-pack x86_64-linux 1 member template: substituted with no replay
 ssa-parameter-pack x86_64-windows 1 member template: substituted with no replay
 ssa-parameter-pack tms6747 1 member template: substituted with no replay
+template-subst-pointer-call-class-copied x86_64-linux 14 member: substituted with no replay
+template-subst-pointer-call-class-copied x86_64-windows 14 member: substituted with no replay
+template-subst-pointer-call-class-copied tms6747 14 member: substituted with no replay
+pack-param-class-by-value x86_64-linux 37 member: substituted with no replay
+pack-param-class-by-value x86_64-windows 37 member: substituted with no replay
+pack-param-class-by-value tms6747 37 member: substituted with no replay
+template-subst-pointer-call-polymorphic x86_64-linux 6 member: substituted with no replay
+template-subst-pointer-call-polymorphic x86_64-windows 6 member: substituted with no replay
+template-subst-pointer-call-polymorphic tms6747 6 member: substituted with no replay
