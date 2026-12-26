@@ -1900,3 +1900,6 @@ template-subst-argument-category tms6747 6 substituted with no replay
 template-subst-throws-in-order x86_64-linux 4 substituted with no replay
 template-subst-throws-in-order x86_64-windows 4 substituted with no replay
 template-subst-throws-in-order tms6747 4 substituted with no replay
+template-subst-pointer-casts-fixed x86_64-linux 5 substituted with no replay
+template-subst-pointer-casts-fixed x86_64-windows 5 substituted with no replay
+template-subst-pointer-casts-fixed tms6747 5 substituted with no replay

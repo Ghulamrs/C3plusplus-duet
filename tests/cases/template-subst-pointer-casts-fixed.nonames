@@ -1,0 +1,1 @@
+x86_64-windows  the ThrowInfo of a `Right *`: cxx1 writes `_TI2CPEAU`, as cl does, where clang writes `_TIC2PEAU` - throw-pointer.nonames records it.

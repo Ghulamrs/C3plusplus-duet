@@ -3813,6 +3813,10 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
     if (pointer && t.compare(0, 17, "reinterpret_cast<") == 0 && v != nullptr && v->isPointer() && apartClasses(v->pointee()->unqualified(), to->pointee()->unqualified()))
         return std::string();     // [expr.reinterpret.cast]/7: the same address
     const bool stat = t.compare(0, 12, "static_cast<") == 0;
+    if (pointer && v != nullptr && v->unqualified()->isInteger() && (!stat || zeroLiterals(st, id, 0)[0])) return std::string();     // `(D *)0`, `(void *)n`
+    if (pointer && v != nullptr && v->unqualified()->isNullPtr()) return std::string();
+    const bool fixed = !p_.dependentType(read) && !overRead(read) && ((st.node(id).marks | st.node(o).marks) & (syntax::TypeDependent | syntax::DependentName)) == 0;
+    if (pointer && fixed && v != nullptr && v->isPointer()) return std::string();     // [temp.nondep]: `(const B *)&d`, stepped as the read stepped it
     if (pointer) return pointerCast(v, to, stat);
     if (v != nullptr && v->isStructOrUnion() && (convertsHeld_ != nullptr || discardedLocal(st.child(id, 0), to))) return classCast(v, to, st.child(id, 0));
     if (v == nullptr || !v->isScalar() || v->isMemberPointer())     // `(void)p`, `(int)e` of an enumeration, `(bool)p`
