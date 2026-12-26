@@ -1852,3 +1852,9 @@ template-subst-explicit-written-fixed x86_64-windows 1 member: substituted with 
 template-subst-explicit-written-fixed x86_64-windows 12 substituted with no replay
 template-subst-explicit-written-fixed tms6747 1 member: substituted with no replay
 template-subst-explicit-written-fixed tms6747 12 substituted with no replay
+template-subst-conditional-call-arm x86_64-linux 2 member: substituted with no replay
+template-subst-conditional-call-arm x86_64-linux 6 substituted with no replay
+template-subst-conditional-call-arm x86_64-windows 2 member: substituted with no replay
+template-subst-conditional-call-arm x86_64-windows 6 substituted with no replay
+template-subst-conditional-call-arm tms6747 2 member: substituted with no replay
+template-subst-conditional-call-arm tms6747 6 substituted with no replay

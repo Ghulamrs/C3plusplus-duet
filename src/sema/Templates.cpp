@@ -4653,6 +4653,23 @@ bool Templates::heldUnchosen(syntax::NodeId call, const std::string &why) {
     return true;
 }
 
+// Whether an arm of the `?:` at `id` holds a call that is chosen after the walk: one of `requests`, or one it held.
+bool Templates::callWaits(syntax::NodeId id, const std::vector<syntax::NodeId> &requests) const {
+    const syntax::Tree &st = p_.syntaxTree_;
+    if (castsHeld_ == nullptr || st.node(id).count != 3) return false;
+    std::vector<syntax::NodeId> work(1, st.child(id, 1));
+    for (work.push_back(st.child(id, 2)); !work.empty(); ) {
+        const syntax::NodeId e = work.back();
+        work.pop_back();
+        for (std::uint32_t c = 0; c < st.node(e).count; c++) work.push_back(st.child(e, c));
+        if (st.node(e).kind != syntax::Kind::Call) continue;
+        if (std::find(castsHeld_->begin(), castsHeld_->end(), e.v) != castsHeld_->end()) return true;
+        for (const syntax::NodeId &r : requests)
+            if (r.v == e.v) return true;
+    }
+    return false;
+}
+
 // Whether `call` is the object of a member access in `body`: `call.m`, `(call).g()`.
 bool Templates::calledOn(syntax::NodeId body, syntax::NodeId call) const {
     const syntax::Tree &st = p_.syntaxTree_;
@@ -4759,7 +4776,7 @@ std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, 
     }
     for (std::size_t q = 0; q < held.size(); q++) {
         const syntax::Kind k = p_.syntaxTree_.node(syntax::NodeId(held[q])).kind;
-        if (k == syntax::Kind::Call || k == syntax::Kind::Var || k == syntax::Kind::Assign || k == syntax::Kind::Member) continue;
+        if (k == syntax::Kind::Call || k == syntax::Kind::Var || k == syntax::Kind::Assign || k == syntax::Kind::Member || k == syntax::Kind::Conditional) continue;
         std::size_t chosen = 0;
         if (classCastTarget(syntax::NodeId(held[q]), s) != nullptr) {
             const std::string why = classCastTemporary(syntax::NodeId(held[q]), s, *calls, &chosen);
@@ -4769,6 +4786,13 @@ std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, 
         }
         const std::string why = valueCast(syntax::NodeId(held[q]), s, calls);
         if (!why.empty()) return why + castShape(syntax::NodeId(held[q]), s);
+    }
+    for (const std::uint32_t w : held) {
+        std::string shape;
+        if (p_.syntaxTree_.node(syntax::NodeId(w)).kind != syntax::Kind::Conditional) continue;
+        const std::string why = conditionalShape(syntax::NodeId(w), s, *calls, *members, &shape);
+        if (!why.empty()) return why;
+        conditionalCensus_[shape]++;
     }
     for (const std::uint32_t w : held) {
         const syntax::NodeId id(w);
@@ -5825,6 +5849,7 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
         return t != nullptr && !p_.dependentType(t) ? p_.types_.pointerTo(t) : nullptr;
     }
     case SK::IntLit: case SK::CharLit: case SK::FloatLit: return p_.literalType(arm);     // the parser's, by its token
+    case SK::StringLit: return read != nullptr && read->isArray() ? (*lvalue = true, read) : nullptr;
     case SK::WordLit: return op == "true" || op == "false" ? p_.types_.get(Kind::Bool) : op == "nullptr" ? p_.types_.get(Kind::NullPtr) : nullptr;
     case SK::Name: case SK::Member: case SK::This: {
         if (read == nullptr && n.kind == SK::Member) {
@@ -7117,6 +7142,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                                                                       p_.dependentType(need(s, r->second.type).type)))) {
             std::string shape;
             const std::string why = conditionalShape(id, s, *calls, *members, &shape);
+            if (!why.empty() && callWaits(id, *requests)) { castsHeld_->push_back(id.v); continue; }     // `n < 1 ? 1 : n * f<T>(n - 1)`
             if (!why.empty()) return why;
             conditionals.push_back(shape);
             continue;
