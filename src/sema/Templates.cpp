@@ -3186,6 +3186,8 @@ const Type *Templates::boundObjectType(syntax::NodeId id, const Substituted &s, 
     if (fr != nullptr && fr->isPointer() && !fr->pointee()->unqualified()->isStructOrUnion()) return nullptr;
     if (fr != nullptr && fr->isPointer() && fr->pointee()->unqualified()->isComplete()) return fr->pointee();     // step 12: of a class
     const Type *element = deref && st.node(named).kind == syntax::Kind::Member ? memberElement(named, s) : nullptr;
+    if (element == nullptr && deref) element = operandUnder(s, id);     // `grid[i][j]`, `p->v[i]`
+    if (element != nullptr && !element->isScalar() && !(element->unqualified()->isStructOrUnion() && element->unqualified()->isComplete())) element = nullptr;
     if (element != nullptr) return element->isScalar() ? nullptr : element;     // a scalar element is no class's object
     if (deref && st.node(named).kind == syntax::Kind::Member && st.node(named).count == 1 && st.text(named).compare(0, 1, ".") == 0) {
         const syntax::NodeId o = st.child(named, 0);     // R6: `w.v[1]`, w a name of a class the read named over the parameters
