@@ -1771,3 +1771,9 @@ template-subst-va-arg tms6747 8 substituted with no replay
 template-subst-return-lvalue-copy x86_64-linux 11 member: substituted with no replay
 template-subst-return-lvalue-copy x86_64-windows 11 member: substituted with no replay
 template-subst-return-lvalue-copy tms6747 11 member: substituted with no replay
+template-subst-member-template-value-signature x86_64-linux 6 member template: substituted with no replay
+template-subst-member-template-value-signature x86_64-windows 6 member template: substituted with no replay
+template-subst-member-template-value-signature tms6747 6 member template: substituted with no replay
+constructor-template-in-member-template x86_64-linux 1 member template: substituted with no replay
+constructor-template-in-member-template x86_64-windows 1 member template: substituted with no replay
+constructor-template-in-member-template tms6747 1 member template: substituted with no replay

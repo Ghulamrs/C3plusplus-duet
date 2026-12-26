@@ -14984,7 +14984,7 @@ const Parser::Signature *Templates::instantiateMemberTemplate(
     for (std::size_t i = 0; i < args.size() && i < own.size(); i++)
         if (args[i].isPack) { own[i] = args[i].pack; own[i].values = args[i].packValues; }
     const Type *formed = memberTemplateWhich_ == Parser::PendingBody::npos() && memberTemplateWhy_.empty() && !declOnly
-                         ? formedMember(mt, binding, values, own) : nullptr;
+                         ? formedMember(mt, binding, values, own, pos) : nullptr;
     const Signature *declared = formed != nullptr ? declareFormedMember(mt, Owed{ binding, values, args, pos }, formed, false) : nullptr;
     if (declared != nullptr)
         memberTemplateWhy_ = madeMemberTemplate(mt, Owed{ binding, values, args, pos }, static_cast<std::size_t>(declared - &p_.lookup_.functions_[0]));
@@ -15111,7 +15111,8 @@ struct Diagnosed {
 
 // R5: a member template's signature under its class's binding and its own, as a formed trial substitutes it; null where it
 // holds what the substitution does not carry, or the made path does not take it (madeMemberTemplate's limits).
-const Type *Templates::formedMember(const TemplateDecl &mt, const std::vector<const Type *> &binding, const std::vector<long long> &values, const Packs &packs) {
+const Type *Templates::formedMember(const TemplateDecl &mt, const std::vector<const Type *> &binding, const std::vector<long long> &values, const Packs &packs,
+                                    std::size_t pos) {
     if (!substitute_ || checkBodies_ || p_.patternUses_ || !mt.patternPlain || mt.layered || mt.pattern == nullptr) return nullptr;
     const std::size_t pack = ownPack(mt);
     for (std::size_t i = 0; i < mt.params.size(); i++) {
@@ -15130,6 +15131,10 @@ const Type *Templates::formedMember(const TemplateDecl &mt, const std::vector<co
     }
     Substituted s;
     if (trialSubstituted(mt, binding, values, pack < mt.params.size() ? packs : Packs(mt.params.size()), &s, true) != nullptr) return nullptr;
+    const TrialLeaf leaf(this, &s, pos, &p_.target_, &p_.lookup_, mt.pattern);     // `V<N + K>`: its value folded as the trial's
+    s.leaf = &leaf;
+    struct Written { bool *w, was; ~Written() { *w = was; } } written{ &recordWritten_, recordWritten_ };
+    recordWritten_ = true;
     Substitution r = substitute(s, mt.pattern, Declared);
     if (!r.carried()) r = need(s, mt.pattern);     // `const V<K> &`: the class made where the replay's declaration names it
     return r.carried() && formedWhy(mt, r.type) == nullptr ? r.type : nullptr;
@@ -15203,8 +15208,12 @@ std::string Templates::madeMemberTemplate(const TemplateDecl &mt, const Owed &w,
     Bound made;
     const Type *wasOwner = bodyOwner_;
     bodyOwner_ = plain ? p_.lookup_.findTypedef(mt.ownerTag) : nullptr;
+    const TrialLeaf leaf(this, &s, w.pos, &p_.target_, &p_.lookup_, mt.pattern);     // `V<N + K> out`: a value in a body's id folded as the signature's
+    s.leaf = &leaf;
+    struct Written { bool *w, was; ~Written() { *w = was; } } written{ &recordWritten_, recordWritten_ };
+    recordWritten_ = true;
     const std::string why = memberShape(owner, body, s, &made);
-    bodyOwner_ = wasOwner;
+    bodyOwner_ = wasOwner, made.s.leaf = nullptr;
     if (why.compare(0, 8, "covered:") != 0) return why;
     bound_[p_.lookup_.functions_[at].symbol] = made;
     memberMade_[body.start] = std::make_pair(p_.lookup_.functions_[at].symbol, made.s);

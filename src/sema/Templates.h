@@ -1019,7 +1019,8 @@ private:
     struct OwedFormed { TemplateDecl mt; Owed w; std::size_t at; std::string made; };
     std::vector<OwedFormed> owedFormed_;
     const Signature *declareFormedMember(const TemplateDecl &mt, const Owed &w, const Type *formed, bool owe = true);
-    const Type *formedMember(const TemplateDecl &mt, const std::vector<const Type *> &binding, const std::vector<long long> &values, const Packs &packs);
+    const Type *formedMember(const TemplateDecl &mt, const std::vector<const Type *> &binding, const std::vector<long long> &values, const Packs &packs,
+                             std::size_t pos);
 public:
     std::string madeMemberTemplate(const TemplateDecl &mt, const Owed &w, std::size_t at);
     void replayOwedMembers();     // [temp.point]: the owed bodies of those chosen, at the unit's end
