@@ -9,7 +9,6 @@ g1-f54f6091-3 | older than R5: the default mode emits no main for this program
 g1-f54f6091-min-3 | older than R5: the default mode emits no main for this program
 g2-8d3b333d-2 | older than R5: refused in the default mode only
 g2-8d3b333d-min-2 | older than R5: refused in the default mode only
-g3-60d0e596-2 | at -O0 for x86_64-linux: the same results; the substitution builds a returned call's class in the caller's object where the default mode builds it aside and copies it, until local 131
 g3-78e23814-2 | at -O2 only: the same functions, optimized apart
 g3-81224310-min-2 | older than R5: refused in the default mode only
 g3-b0286b84-3 | at -O2 only: the same functions, optimized apart
