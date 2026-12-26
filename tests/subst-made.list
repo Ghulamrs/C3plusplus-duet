@@ -1873,3 +1873,9 @@ template-subst-returned-temporary x86_64-windows 4 member: substituted with no r
 template-subst-returned-temporary x86_64-windows 4 substituted with no replay
 template-subst-returned-temporary tms6747 4 member: substituted with no replay
 template-subst-returned-temporary tms6747 4 substituted with no replay
+template-subst-class-arguments x86_64-linux 15 member: substituted with no replay
+template-subst-class-arguments x86_64-linux 27 substituted with no replay
+template-subst-class-arguments x86_64-windows 15 member: substituted with no replay
+template-subst-class-arguments x86_64-windows 27 substituted with no replay
+template-subst-class-arguments tms6747 15 member: substituted with no replay
+template-subst-class-arguments tms6747 27 substituted with no replay

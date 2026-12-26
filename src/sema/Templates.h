@@ -762,6 +762,8 @@ public:
     std::string rangesMade(syntax::NodeId body, const Substituted &s, Bound *made);
     bool inPlaceCallee(const Bound *b, std::uint32_t callee) const;
     bool holdsResult(const FrameEvent &d, std::uint32_t callee) const;
+    std::string argumentCopies(syntax::NodeId call, const Signature &callee, const std::vector<const Type *> &argTypes,
+                               const std::vector<std::size_t> *moved = nullptr);
     bool callWaits(syntax::NodeId id, const std::vector<syntax::NodeId> &requests) const;
     const Type *readResult(syntax::NodeId call) const;
     std::string staticUnder(const Substituted &s, const Type *owner, const std::string &symbol, bool folded, bool tls, syntax::NodeId id, Bound *made);

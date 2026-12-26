@@ -1142,7 +1142,9 @@ bool Typer::argumentCopy(syntax::NodeId id, TypeId cls, std::string &symbol, Typ
     const Templates::Copies &copies = b != p_.tmpl_.bound_.end() ? b->second.copies : no;     // a member call's class temporary by value (Templates::memberCallOn)
     const Templates::Copies::const_iterator own = copies.find(id.v);
     if (own != copies.end() && (!cls.valid() || p_.types_.type(cls)->unqualified() == own->second.second)) {
-        symbol = p_.lookup_.functions_[own->second.first].symbol, signature = TypeTable::id(p_.tmpl_.temporarySignature(own->second.first)), elided = false;
+        elided = own->second.first == static_cast<std::size_t>(-1);     // the call builds it there
+        if (elided) return symbol.clear(), signature = TypeId(), true;
+        symbol = p_.lookup_.functions_[own->second.first].symbol, signature = TypeTable::id(p_.tmpl_.temporarySignature(own->second.first));
         return true;
     }
     const std::unordered_map<std::uint64_t, Parser::ArgumentCopy>::const_iterator i = p_.argumentCopies_.find(Parser::copyKey(id, cls));
