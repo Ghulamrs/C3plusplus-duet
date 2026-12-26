@@ -319,7 +319,7 @@ ExprPtr Parser::staticCast(std::size_t pos) {
             return obj;
         }
         auto z = zeroOf(to);
-        if (!dependentType(to) && to->isArithmetic()) z->setType(to->unqualified());     // `static_cast<long long>(t)`: of its written type
+        if (!dependentType(to) && to->isArithmetic()) z->setType(to);     // `static_cast<long long>(t)`: of its written type
         return z;
     }
 
