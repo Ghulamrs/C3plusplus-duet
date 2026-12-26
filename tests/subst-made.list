@@ -1864,3 +1864,6 @@ template-subst-switch-declares x86_64-windows 1 member: substituted with no repl
 template-subst-switch-declares x86_64-windows 8 substituted with no replay
 template-subst-switch-declares tms6747 1 member: substituted with no replay
 template-subst-switch-declares tms6747 8 substituted with no replay
+template-subst-member-own-initialiser x86_64-linux 16 member: substituted with no replay
+template-subst-member-own-initialiser x86_64-windows 16 member: substituted with no replay
+template-subst-member-own-initialiser tms6747 16 member: substituted with no replay

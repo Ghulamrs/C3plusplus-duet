@@ -2836,7 +2836,7 @@ bool Parser::memberInitialiser(const std::string &tag, const Type *type,
         ExprPtr zero(new Num(0LL));
         zero->setType(types_.intType());
         args.push_back(std::move(zero));
-        ExprPtr n(new Num(static_cast<long long>(m.type->size(target_))));
+        ExprPtr n(new Num(static_cast<long long>(patternBody_ && dependentType(m.type) ? 0 : m.type->size(target_))));
         n->setType(types_.get(target_.sizeType()));
         args.push_back(std::move(n));
         std::vector<int> argSlots(args.size(), 0);

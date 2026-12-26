@@ -6987,11 +6987,21 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                                        std::string(memInitShape(id, initClass)) == "a base by its constructor";
                 // or a class no constructor builds, `: m()` its bytes zeroed as the lowering's memberInits zeroes them
                 const bool zeroedClass = u != nullptr && n.count == 0 && u->isStructOrUnion() && p_.constructedClass(*m) == nullptr;
-                const bool scalar = built || copied || fromMember || bound || baseEntry || zeroedClass ||
+                // or an array of scalars, `: m()` or its own `= {}`
+                const Type *element = u;
+                while (element != nullptr && element->isArray()) element = element->pointee()->unqualified();
+                const bool zeroedArray = u != nullptr && n.count == 0 && u->isArray() && element->isScalar();
+                const bool scalar = built || copied || fromMember || bound || baseEntry || zeroedClass || zeroedArray ||
                                     (u != nullptr && (u->isArithmetic() || u->isPointer() || u->isMemberPointer()) && n.count <= 1);
-                bool own = false;     // a member's own initialiser, which the replay makes this constructor's entry (memberDefaults_)
-                for (std::size_t q = 0; scalar && q < initClass->members().size(); q++)
-                    own = own || p_.memberInit_.count(initClass->tag() + "::" + initClass->members()[q].name) != 0;
+                bool own = false;     // a member's own initialiser the read made no entry of this constructor's: a list's, noted at its braces
+                const syntax::NodeId ctor = up.count(id.v) != 0 ? up.at(id.v) : syntax::NodeId();
+                for (std::size_t q = 0; scalar && q < initClass->members().size(); q++) {
+                    const std::string &name = initClass->members()[q].name;
+                    bool entered = initClass->members()[q].declaredIn != nullptr || p_.memberInit_.count(initClass->tag() + "::" + name) == 0;
+                    for (std::uint32_t c = 0; !entered && ctor.valid() && c < p_.syntaxTree_.node(ctor).count; c++)
+                        entered = p_.syntaxTree_.node(p_.syntaxTree_.child(ctor, c)).kind == Kind::MemInit && p_.syntaxTree_.text(p_.syntaxTree_.child(ctor, c)) == name;
+                    own = own || !entered;
+                }
                 if (baseEntry && !own) continue;
                 if (scalar && !own && m->declaredIn == nullptr && (m->anonUnion == nullptr || u->isScalar()) && m->inVirtualBase == nullptr) continue;
                 return std::string("a 'meminit' in the body; ") + memInitShape(id, initClass) + (own ? ", beside a member's own initialiser" : "");
@@ -10348,7 +10358,7 @@ std::string Templates::membersBuilt(const PendingBody &body, const std::string &
     for (const Member &m : cls->members()) {
         const Type *mc = m.declaredIn == nullptr ? p_.constructedClass(m) : nullptr;
         if (mc == nullptr) continue;
-        if (cls->kind() == Kind::Union || m.anonUnion != nullptr || m.type->isArray() || p_.memberInit_.count(body.tag + "::" + m.name) != 0)
+        if (cls->kind() == Kind::Union || m.anonUnion != nullptr || m.type->isArray() || (named.count(m.name) == 0 && p_.memberInit_.count(body.tag + "::" + m.name) != 0))
             return "a class-typed member in a union or an array, or with an initialiser of its own";
         const std::map<std::string, syntax::NodeId>::const_iterator e = named.find(m.name);
         const Signature *c = e != named.end() ? nullptr : p_.classes_.defaultConstructorOf(mc);
@@ -13320,10 +13330,12 @@ static bool nestedAt(const std::vector<std::pair<std::size_t, std::size_t> > &ne
 std::string Templates::fromReadWhyNot(std::size_t start) const {
     const std::string &readTag = readMembers_.at(start).first;
     const Type *read = readClass_.at(start);
+    bool built = false;     // by a written constructor, whose read has the initialiser as an entry of its own
+    for (const Signature &f : readMembers_.at(start).second) built = built || (!f.implicit && f.name == Parser::localOf(readTag) && p_.defaulted_.count(readTag) == 0);
     for (const Member &m : read->members()) {     // slice 3q: one naming no parameter, read where the replay's is
         if (p_.memberInit_.count(readTag + "::" + m.name) == 0) continue;
         if (p_.hasConstructors(readTag)) return "replayed: a member initialiser beside a written constructor";
-        if (p_.memberInitNamesParam_.count(readTag + "::" + m.name) != 0) return "replayed: a member initialiser naming a template parameter";
+        if (!built && p_.memberInitNamesParam_.count(readTag + "::" + m.name) != 0) return "replayed: a member initialiser naming a template parameter";
     }
     // Each held body is a written member's.
     std::map<std::string, bool> written;
