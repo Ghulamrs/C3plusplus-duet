@@ -521,6 +521,8 @@ public:
     std::string classCast(const Type *v, const Type *to, syntax::NodeId operand);     // `(bool)a` by a's conversion function
     std::string notConverted(syntax::NodeId id, const Substituted &s);     // m8r5k37: `!a` the same way
     bool rvalueResult(syntax::NodeId member, const std::map<std::uint32_t, std::size_t> &calls, const std::map<std::uint32_t, const Type *> &members) const;
+    bool resultMemberHeld(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                          const std::map<std::uint32_t, const Type *> &members) const;
     std::string castsAfter(const Substituted &s, std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members,
                            std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns,
                            const std::vector<std::uint32_t> &held);     // those asked again over the chosen calls
@@ -661,6 +663,7 @@ public:
     std::string storedValue(syntax::NodeId value, const Type::StaticMember &m, std::string *address);
     bool staticValue(syntax::NodeId id, const Specialization &cls, const Type *owner, const Substituted &s, std::size_t at, Init *out);
     std::map<std::size_t, std::size_t> outOfLineOverload_;     // R6: an out-of-line constructor's place among its class's, by its start
+    std::set<std::uint32_t> resultsWritten_;     // each `f(x).m` castsAfter asks that is written to where it stands
     std::map<std::pair<std::string, const Type *>, const Type *> unnamedMade_;     // an unnamed one, by the read's
     std::map<std::string, const Type *> localsMade_;     // a read's local class, by instance symbol and its read tag
     const Type *shapedClosure_ = nullptr;     // while memberShape asks a lambda's call operator: the read's closure

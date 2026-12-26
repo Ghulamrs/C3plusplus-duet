@@ -4650,6 +4650,19 @@ bool Templates::rvalueResult(syntax::NodeId member, const std::map<std::uint32_t
     return t == nullptr ? c != calls.end() : !t->isReference() || t->isRValueReference();
 }
 
+// `f(x).m` or `f(x)->m`, f chosen after the walk: whether m is a public scalar of its class, as the Typer's boundMember reads it.
+bool Templates::resultMemberHeld(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                                 const std::map<std::uint32_t, const Type *> &members) const {
+    const std::string &t = p_.syntaxTree_.text(id);
+    bool temporary = false;
+    const Type *const c = resultClass(id, unparenthesised(p_.syntaxTree_, p_.syntaxTree_.child(id, 0)), s, calls, members, &temporary);
+    const Member *const m = c != nullptr ? c->unqualified()->findMember(t.substr(t.compare(0, 2, "->") == 0 ? 2 : 1)) : nullptr;
+    const Signature *const d = temporary ? p_.destructorOf(c->unqualified()) : nullptr;
+    if (resultsWritten_.count(id.v) != 0 && rvalueResult(id, calls, members)) return false;
+    return m != nullptr && m->type->isScalar() && !m->isBitField() && !m->isVolatile && m->anonUnion == nullptr && !m->ambiguous && m->inVirtualBase == nullptr &&
+           m->access == Access::Public && (d == nullptr || (d->used && d->access == Access::Public && !d->deleted));
+}
+
 std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members,
                                   std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns, const std::vector<std::uint32_t> &held) {
     for (std::size_t q = 0; q < held.size(); q++) {
@@ -4662,6 +4675,8 @@ std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, 
             if (chosen != static_cast<std::size_t>(-1)) (*calls)[id.v] = chosen;
             continue;
         }
+        if (p_.syntaxTree_.node(id).kind == syntax::Kind::Member && !resultMemberHeld(id, s, *calls, *members))
+            return "a member of a call's result other than a public scalar one, asked once the call is chosen";
         if (p_.syntaxTree_.node(id).kind != syntax::Kind::Call) continue;
         const syntax::NodeId callee = p_.syntaxTree_.child(id, 0);
         const Type *full = nullptr;
@@ -4692,7 +4707,7 @@ std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, 
     }
     for (std::size_t q = 0; q < held.size(); q++) {
         const syntax::Kind k = p_.syntaxTree_.node(syntax::NodeId(held[q])).kind;
-        if (k == syntax::Kind::Call || k == syntax::Kind::Var || k == syntax::Kind::Assign) continue;
+        if (k == syntax::Kind::Call || k == syntax::Kind::Var || k == syntax::Kind::Assign || k == syntax::Kind::Member) continue;
         std::size_t chosen = 0;
         if (classCastTarget(syntax::NodeId(held[q]), s) != nullptr) {
             const std::string why = classCastTemporary(syntax::NodeId(held[q]), s, *calls, &chosen);
@@ -7110,6 +7125,11 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const std::string why = assignOperator(to->unqualified(), false, v, assigns);
         if (!why.empty()) return why;
     }
+    const auto chosenLate = [&](syntax::NodeId call) {     // `f(x)` whose function template requestAll chooses after the walk
+        for (const syntax::NodeId &r : *requests)
+            if (r.v == call.v) return castsHeld_ != nullptr;
+        return false;
+    };
     for (std::size_t q = 0; q < memberOperators.size(); q++) {
         const syntax::NodeId id(memberOperators[q]);
         bool typed = false;
@@ -7118,6 +7138,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             syntax::NodeId at = p_.syntaxTree_.child(id, c);
             while (p_.syntaxTree_.node(at).kind == Kind::Paren && p_.syntaxTree_.node(at).count == 1) at = p_.syntaxTree_.child(at, 0);
             if (!resultMember(at)) continue;
+            if (chosenLate(resultOf(at))) continue;     // a scalar, or resultMemberHeld refuses it
             bool temporary = false;
             const Type *cls = resultClass(at, resultOf(at), s, *calls, *members, &temporary);
             const Member *m = cls != nullptr ? cls->unqualified()->findMember(p_.syntaxTree_.text(at).substr(1)) : nullptr;
@@ -7145,6 +7166,11 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const Kind user = over != up.end() ? p_.syntaxTree_.node(over->second).kind : Kind::Other;
         const std::string sign = user == Kind::Unary || user == Kind::Postfix ? p_.syntaxTree_.text(over->second) : std::string();
         const bool written = (user == Kind::Assign && p_.syntaxTree_.child(over->second, 0).v == of.v) || sign == "++" || sign == "--";
+        if (chosenLate(resultOf(id))) {
+            if (written) resultsWritten_.insert(id.v);
+            castsHeld_->push_back(id.v);
+            continue;
+        }
         if (written && rvalueResult(id, *calls, *members)) return "a write to a member of a call's rvalue result, which the replay refuses";
         bool temporary = false;
         const Type *c = resultClass(id, resultOf(id), s, *calls, *members, &temporary);
