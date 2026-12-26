@@ -2806,6 +2806,17 @@ bool Templates::fillsAggregate(syntax::NodeId var, const Type *cls, const Substi
 }
 
 // R5-e: the constructor that builds such a local from its declarator's values typed under the binding, as constructorFor chooses.
+// The class `a` value-initialises with no argument under `s`: a read's `T()`, or `V<K>()` by the class's own name; else null.
+const Type *Templates::valueInitOf(syntax::NodeId a, const Substituted &s) {
+    const syntax::Tree &st = p_.syntaxTree_;
+    if (!a.valid()) return nullptr;
+    const Type *read = st.node(a).kind == syntax::Kind::Cast && st.node(a).count == 0 && p_.castTypes_.count(a.v) != 0 ? p_.castTypes_.at(a.v)
+                     : st.node(a).kind == syntax::Kind::Call && st.node(a).count == 1 && p_.templateIdCallees_.count(st.child(a, 0).v) != 0
+                           ? p_.templateIdCallees_.at(st.child(a, 0).v) : nullptr;
+    const Type *to = read != nullptr ? need(s, read).type : nullptr;
+    return to != nullptr && !p_.dependentType(to) && to->isStructOrUnion() ? to->unqualified() : nullptr;
+}
+
 std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls, std::size_t *chosen) {
     const Type *cls = need(s, p_.declaredTypes_.at(var.v)).type->unqualified();
     if (p_.dependentType(cls) && autoVarType(var, s, false) != nullptr) cls = autoVarType(var, s, false)->unqualified();     // m8r5k47: `auto held = std::move(*a)`
@@ -2838,6 +2849,9 @@ std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, cons
                !r->unqualified()->hasDestructor()) {
         // `const_iterator at = t_.find(k)`: a prvalue of another class, built by x's `C(const D &)` ([dcl.init]/17.6.2)
         if (!(why = prvalueConverted(cls, r->unqualified(), var, "a class local from a prvalue of another class", &f)).empty()) return why;
+    } else if (valueInitOf(a, s) == cls && !cls->hasDestructor() && !cls->nonTrivialCopy() && !cls->polymorphic() && !cls->hasVirtualBase() &&
+               !p_.hasConstructors(cls->tag()) && !p_.needsConstruction(cls)) {
+        // `T x = T();` of a class nothing constructs: the zeroed temporary's bytes, as the replay's `P x = P();`
     } else {
         if (!(why = callArgTypes(var, s, &calls, &argTypes, 0)).empty()) return why;
         const std::vector<bool> zeros = zeroLiterals(p_.syntaxTree_, var, 0);
@@ -9252,7 +9266,6 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             const std::map<std::uint32_t, std::size_t>::const_iterator c = b != nullptr ? b->calls.find(at) : std::map<std::uint32_t, std::size_t>::const_iterator();
             const bool built = b != nullptr && c != b->calls.end() && p_.lookup_.functions_[c->second].params.empty();     // its default constructor, no defaults' temporaries
             if (p_.destructorOf(u) != nullptr || (!built && (p_.needsConstruction(u) || p_.hasConstructors(u->tag())))) continue;
-            if (!built && (r.block == 1 || deducing)) continue;     // a declarator's, zeroed where it stands: no temporary
             r.kind = 'a', r.type = u, r.serial = 0, r.block = 0, r.argument = false, castOf = nullptr;
         }
         if (r.kind == 'M') {     // a read's `o.f()` over a dependent `o`: completeCall's result slot where the bound call returns a class

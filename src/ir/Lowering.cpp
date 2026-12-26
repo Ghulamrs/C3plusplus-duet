@@ -706,6 +706,12 @@ void Lowering::classLocal(sema::TypedId var, ValueId slot, const Type &t) {
             closeFull();
             return;
         }
+        if (zeroedCast(child(var, 0))) {     // a made body's `T t = T();`: the zeroed temporary's bytes, as `P t = P();`'s
+            openFull();
+            copyObject(slot, temporary(child(var, 0)).v, t);
+            closeFull();
+            return;
+        }
         if (!objectNode(child(var, 0)))
             outside(std::string("a class local initialised by a '") + syntax::kindName(syn(child(var, 0)).kind) + "' that is not an object");
         openFull();     // a call's arguments' temporaries die after the copy, at the declarator's end
