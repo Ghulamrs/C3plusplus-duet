@@ -20,6 +20,7 @@ namespace sema {
 
 class TypedTree;
 struct TypedId;
+class MadeRun;
 
 class Constexpr {
 public:
@@ -36,6 +37,10 @@ public:
     // Folds the arguments and pushes a frame; false when the call cannot fold.
     bool enterConstexprCall(const Call &c, const ConstexprFn **fn,
                             std::size_t pos) const;
+    const ConstexprFn *functionNamed(const std::string &symbol) const;     // made where a constant first needs it, or null
+    const ConstexprCtor *constructorNamed(const std::string &symbol) const;
+    void keepConstructor(const std::string &symbol, const ConstexprCtor &ctor);
+    std::string madeRuns(const ConstexprMade &made) const;     // empty where MadeRun can run it, else what it cannot
     const Expr *singleReturnValue(syntax::NodeId body, std::string *why) const;
     bool foldArgument(const Expr &a, ConstexprSlot *slot, std::size_t pos) const;
     bool foldObject(const Expr &e, ConstObject *out, std::size_t pos) const;
@@ -70,6 +75,8 @@ public:
     bool fold(const TypedTree &t, TypedId id, long long *out, const char **why) const;
     // foldDouble's over a typed expression (3R-d, eighth lane): its own reader, foldDouble's arithmetic.
     bool foldFloating(const TypedTree &t, TypedId id, long double *out, bool *past53, bool *x87Rounded, const char **why) const;
+    bool foldAddress(const TypedTree &t, TypedId id, bool lvalue, std::string *symbol, const char **why) const;
+    bool runTimeCall(const TypedTree &t, TypedId call) const;
     bool foldObject(const TypedTree &t, TypedId id, ConstObject *out, const char **why) const;     // a typed `T(a, b)` (ninth lane)
     std::string foldReport(int *differ) const;
     long long narrowTo(long long v, const Type *t) const;
@@ -85,6 +92,8 @@ public:
     std::map<std::string, ConstObject> constObjects_;
 
 private:
+    friend class MadeRun;
+    void enterFrame(const std::vector<ConstexprSlot> &frame, std::size_t pos) const;
     void checkFold(syntax::NodeId s, bool ok, long long value, const Type *asked) const;
     Parser &p_;
     mutable std::vector<std::vector<ConstexprSlot> > constexprFrames_;

@@ -40,6 +40,17 @@ static Arith arithOf(BinOp op) {
     return Arith::Add;
 }
 
+// The same by the operator's spelling; false for one that is no arithmetic, a shift or a comparison.
+static bool arithNamed(const std::string &op, Arith *out) {
+    static const char *const ops[] = { "+", "-", "*", "/", "%", "<<", ">>", "&", "|", "^", "==", "!=", "<", "<=", ">", ">=" };
+    static const Arith ariths[] = { Arith::Add, Arith::Sub, Arith::Mul, Arith::Div, Arith::Mod, Arith::Shl, Arith::Shr,
+                                    Arith::And, Arith::Or, Arith::Xor, Arith::Eq, Arith::Ne, Arith::Lt, Arith::Le, Arith::Gt, Arith::Ge };
+    std::size_t k = 0;
+    while (k < sizeof ops / sizeof ops[0] && op != ops[k]) k++;
+    if (k < sizeof ops / sizeof ops[0]) *out = ariths[k];
+    return k < sizeof ops / sizeof ops[0];
+}
+
 // The frame an object fold outside any call stands in, so a temporary it builds has a slot to live in.
 static const int kScratchFrame = INT_MIN;
 
@@ -56,6 +67,46 @@ static void castDouble(const Type *ct, const Target &target, long double *out);
 static bool binaryDouble(Arith op, const Type *type, const Target &target, long double l, long double r, long double *out,
                          bool *past53, bool *x87Rounded);
 
+// **A constexpr member made from its read, run** (R6): its typed body over the frames the Ast's evaluator runs, the top one its
+// own - `this` the first slot of a member's, then each parameter at its place. A value is folded in its type, then converted.
+class MadeRun {
+public:
+    MadeRun(const Constexpr &c, const ConstexprMade &made, std::size_t pos)
+        : c_(c), p_(c.p_), made_(made), t_(made.tree), pos_(pos) {}
+    bool integer(long long *out) const;
+    bool floating(long double *out) const;
+    bool object(ConstObject *out) const;
+    bool construct() const;
+    std::string refused() const;     // what of the body no fold below takes, empty for none
+private:
+    const Type *typeOf(TypeId t) const;     // a reference's referent, unqualified
+    const Type *returned() const { return p_.types_.type(made_.returns)->unqualified(); }
+    const Type *type(TypedId id) const { return typeOf(TypeTable::id(t_.node(id).type)); }
+    syntax::Kind kind(TypedId id) const { return p_.syntaxTree_.node(t_.node(id).syntax).kind; }
+    TypeId callee(TypedId id) const { return t_.resolution(id).what == Resolution::Temporary ? made_.temporaries.at(id.v) : t_.resolution(id).type; }
+    const std::string &text(TypedId id) const { return p_.syntaxTree_.text(t_.node(id).syntax); }
+    bool arrow(TypedId id) const { return text(id).compare(0, 2, "->") == 0; }
+    int place(TypedId id) const;
+    const Member *member(TypedId id) const;
+    void convert(const Type *from, const Type *to, ConstexprSlot *v) const;
+    bool scalarAs(TypedId id, const Type *to, ConstexprSlot *out) const;
+    bool scalar(TypedId id, ConstexprSlot *out) const;
+    bool named(TypedId id, ConstexprSlot *out) const;
+    bool binary(TypedId id, ConstexprSlot *out) const;
+    bool objectAt(TypedId id, ConstObjectPtr *obj, int *at) const;
+    bool pointerAt(TypedId id, ConstObjectPtr *obj, int *at) const;
+    bool called(TypedId id, ConstexprSlot *v, ConstObject *o) const;
+    bool built(const std::string &ctor, TypeId signature, TypedId of, std::uint32_t from, const ConstexprSlot &self) const;
+    bool arguments(TypedId of, std::uint32_t from, const Type &f, std::vector<ConstexprSlot> *into) const;
+    std::string refusedAt(TypedId id) const;
+    std::string refusedCall(TypedId of, std::uint32_t from, TypeId signature, bool hasThis) const;
+    const Constexpr &c_;
+    Parser &p_;
+    const ConstexprMade &made_;
+    const TypedTree &t_;
+    std::size_t pos_;
+};
+
 const ConstexprSlot *Constexpr::constexprSlot(const Var &v) const {
     if (constexprFrames_.empty()) return nullptr;
     const std::vector<ConstexprSlot> &frame = constexprFrames_.back();
@@ -69,20 +120,9 @@ const ConstexprSlot *Constexpr::constexprSlot(const Var &v) const {
 
 bool Constexpr::enterConstexprCall(const Call &c, const ConstexprFn **out,
                                 std::size_t pos) const {
-    auto it = constexprFns_.find(c.symbol());
-    if (it == constexprFns_.end() && instantiateForConstant(c.symbol(), false)) it = constexprFns_.find(c.symbol());
-    if (it == constexprFns_.end()) return false;
-    const ConstexprFn &fn = it->second;
-    if ((fn.value == nullptr && !fn.made) || c.args().size() != fn.slots.size())
-        return false;
-
-    // A recursion that does not end is a compiler that does not either.
-    // The standard lets an implementation set a limit and say so; this is
-    // that limit, and it is said where it is reached.
-    if (constexprFrames_.size() >= 256)
-        p_.src_.fail(pos, "this constant expression is more than 256 calls "
-                       "deep - a 'constexpr' function that never stops "
-                           "recursing cannot be worked out while compiling");
+    const ConstexprFn *const found = functionNamed(c.symbol());
+    if (found == nullptr || c.args().size() != found->slots.size()) return false;
+    const ConstexprFn &fn = *found;
 
     std::vector<ConstexprSlot> frame;
     for (std::size_t i = 0; i < c.args().size(); i++) {
@@ -95,9 +135,37 @@ bool Constexpr::enterConstexprCall(const Call &c, const ConstexprFn **out,
         if (!foldArgument(a, &slot, pos)) return false;
         frame.push_back(slot);
     }
-    constexprFrames_.push_back(frame);
+    enterFrame(frame, pos);
     *out = &fn;
     return true;
+}
+
+const ConstexprFn *Constexpr::functionNamed(const std::string &symbol) const {
+    std::map<std::string, ConstexprFn>::const_iterator f = constexprFns_.find(symbol);
+    if (f == constexprFns_.end() && instantiateForConstant(symbol, false)) f = constexprFns_.find(symbol);
+    return f == constexprFns_.end() || (f->second.value == nullptr && f->second.made == nullptr) ? nullptr : &f->second;
+}
+
+const ConstexprCtor *Constexpr::constructorNamed(const std::string &symbol) const {
+    std::map<std::string, ConstexprCtor>::const_iterator c = constexprCtors_.find(symbol);
+    if (c == constexprCtors_.end() && instantiateForConstant(symbol, true)) c = constexprCtors_.find(symbol);
+    return c == constexprCtors_.end() ? nullptr : &c->second;
+}
+
+// Under its symbol, and under the C2 name a derived class calls it by.
+void Constexpr::keepConstructor(const std::string &symbol, const ConstexprCtor &ctor) {
+    constexprCtors_[symbol] = ctor;
+    const std::size_t c1 = symbol.find("C1E");
+    if (c1 != std::string::npos) constexprCtors_[std::string(symbol).replace(c1, 3, "C2E")] = ctor;
+}
+
+// A recursion that does not end is a compiler that does not either. The standard lets an implementation
+// set a limit and say so; this is that limit, and it is said where it is reached.
+void Constexpr::enterFrame(const std::vector<ConstexprSlot> &frame, std::size_t pos) const {
+    if (constexprFrames_.size() >= 256)
+        p_.src_.fail(pos, "this constant expression is more than 256 calls deep - a 'constexpr' "
+                       "function that never stops recursing cannot be worked out while compiling");
+    constexprFrames_.push_back(frame);
 }
 
 // **An address built on a constant pointer is a constant**, `(size_t)&((S *)0)->m` - offsetof,
@@ -166,7 +234,7 @@ bool Constexpr::fold(const Expr &e, long long *out, std::size_t pos) const {
         const ConstexprFn *fn = nullptr;
         if (!enterConstexprCall(*c, &fn, pos)) return false;
         long long result = 0;
-        const bool ok = fn->made ? (result = fn->madeValue, true) : fold(*fn->value, &result, pos);
+        const bool ok = fn->made != nullptr ? MadeRun(*this, *fn->made, pos).integer(&result) : fold(*fn->value, &result, pos);
         constexprFrames_.pop_back();
         if (!ok) return false;
         *out = result;
@@ -343,7 +411,8 @@ bool Constexpr::fold(const TypedTree &t, TypedId id, long long *out, const char 
     }
     case syntax::Kind::Cast:
         if (!type->isInteger()) return false;
-        a = n.count == 0 ? nullptr : t.node(t.child(id, n.count - 1)).type;
+        if (n.count == 0) { *out = 0; return true; }     // `T()`, [dcl.init]/8
+        a = t.node(t.child(id, n.count - 1)).type;
         if (a == nullptr || a->isFloating() || a->isPointer()) { *why = "a cast of a floating or pointer value"; return false; }
         if (!fold(t, t.child(id, n.count - 1), &l, why)) return false;
         *out = narrowTo(l, type);
@@ -372,28 +441,54 @@ bool Constexpr::fold(const TypedTree &t, TypedId id, long long *out, const char 
             return true;
         }
         if (!fold(t, t.child(id, 0), &l, why) || !fold(t, t.child(id, 1), &r, why)) return false;
-        static const char *const ops[] = { "+", "-", "*", "/", "%", "<<", ">>", "&", "|", "^", "==", "!=", "<", "<=", ">", ">=" };
-        static const Arith ariths[] = { Arith::Add, Arith::Sub, Arith::Mul, Arith::Div, Arith::Mod, Arith::Shl, Arith::Shr,
-                                        Arith::And, Arith::Or, Arith::Xor, Arith::Eq, Arith::Ne, Arith::Lt, Arith::Le, Arith::Gt, Arith::Ge };
-        std::size_t k = 0;
-        while (k < sizeof ops / sizeof ops[0] && op != ops[k]) k++;
-        if (k == sizeof ops / sizeof ops[0]) { *why = "an operator outside the fold"; return false; }
-        const bool shift = ariths[k] == Arith::Shl || ariths[k] == Arith::Shr;
+        Arith arith;
+        if (!arithNamed(op, &arith)) { *why = "an operator outside the fold"; return false; }
+        const bool shift = arith == Arith::Shl || arith == Arith::Shr;
         const Type *lc = shift ? p_.promote(a) : p_.usualArithmetic(a, b), *rc = shift ? p_.promote(b) : lc;
         if (lc != a) l = narrowTo(l, lc);
         if (rc != b) r = narrowTo(r, rc);
-        if (integerArith(ariths[k], l, r, !lc->isSigned(p_.target_), out) == ArithFault::None) {
-            if (!signedType(lc) || !signedOverflow(ariths[k], l, r, *out, lc->size(p_.target_))) return true;
+        if (integerArith(arith, l, r, !lc->isSigned(p_.target_), out) == ArithFault::None) {
+            if (!signedType(lc) || !signedOverflow(arith, l, r, *out, lc->size(p_.target_))) return true;
             *why = "a signed overflow";
             return false;
         }
         *why = "a fault the Ast fold reports";
         return false;
     }
+    case syntax::Kind::Call:
+        if (!runTimeCall(t, id)) *why = "a call";
+        return false;
     default:
         *why = syntax::kindName(kind);
         return false;
     }
+}
+
+// Parser::foldAddress over a typed expression that names a whole object, a function or a string: its symbol. `lvalue`: the object's own.
+bool Constexpr::foldAddress(const TypedTree &t, TypedId id, bool lvalue, std::string *symbol, const char **why) const {
+    const TypedNode &n = t.node(id);
+    const syntax::Kind kind = p_.syntaxTree_.node(n.syntax).kind;
+    const Resolution &res = t.resolution(id);
+    if (n.type == nullptr) { *why = "untyped"; return false; }
+    if (kind == syntax::Kind::Paren && n.count == 1) return foldAddress(t, t.child(id, 0), lvalue, symbol, why);
+    if (kind == syntax::Kind::Unary && p_.syntaxTree_.text(n.syntax) == (lvalue ? "*" : "&")) return foldAddress(t, t.child(id, 0), !lvalue, symbol, why);
+    if (kind == syntax::Kind::StringLit && n.literal != 0) { *symbol = t.stringLabel(id); return true; }
+    const bool call = kind == syntax::Kind::Call;
+    if (call && runTimeCall(t, id)) return false;
+    const bool object = res.what == Resolution::Global || res.what == Resolution::StaticMember;
+    if (kind == syntax::Kind::Name && !res.isThreadLocal && !res.symbol.empty()) {
+        if (res.what == Resolution::Function || (object && (lvalue || n.type->isArray()))) { *symbol = res.symbol; return true; }
+        if (object && !n.type->isConst()) return false;     // a pointer variable's value
+    }
+    *why = "an address of a part";
+    return false;
+}
+
+// A call to a named function that is not constexpr, whose value no fold has ([expr.const]/2).
+bool Constexpr::runTimeCall(const TypedTree &t, TypedId call) const {
+    const Resolution &f = t.resolution(call);
+    return f.what == Resolution::Call && !f.symbol.empty() && !f.indirect && constexprFns_.count(f.symbol) == 0 &&
+           (!instantiateForConstant(f.symbol, false) || constexprFns_.count(f.symbol) == 0);
 }
 
 void Constexpr::checkFold(syntax::NodeId s, bool ok, long long value, const Type *asked) const {
@@ -668,7 +763,7 @@ bool Constexpr::foldObject(const Expr &e, ConstObject *out, std::size_t pos) con
     if (const Call *c = dynamic_cast<const Call *>(&e)) {
         const ConstexprFn *fn = nullptr;
         if (enterConstexprCall(*c, &fn, pos)) {
-            ok = !fn->made && foldObject(*fn->value, out, pos);
+            ok = fn->made != nullptr ? MadeRun(*this, *fn->made, pos).object(out) : foldObject(*fn->value, out, pos);
             constexprFrames_.pop_back();
         }
     } else if (const Cast *c = dynamic_cast<const Cast *>(&e)) {
@@ -716,14 +811,9 @@ bool Constexpr::foldLeaf(const Expr &e, ConstLeaf *out, std::size_t pos) const {
 
 // **A constexpr constructor run on the object its first argument points at.**
 bool Constexpr::constructConst(const Call &c, std::size_t pos) const {
-    std::map<std::string, ConstexprCtor>::const_iterator it = constexprCtors_.find(c.symbol());
-    if (it == constexprCtors_.end() && instantiateForConstant(c.symbol(), true)) it = constexprCtors_.find(c.symbol());
-    if (it == constexprCtors_.end() || c.args().empty()) return false;
-    const ConstexprCtor &ctor = it->second;
-    if (ctor.slots.size() + 1 != c.args().size()) return false;
-    if (constexprFrames_.size() >= 256)
-        p_.src_.fail(pos, "this constant expression is more than 256 calls deep - a 'constexpr' "
-                       "function that never stops recursing cannot be worked out while compiling");
+    const ConstexprCtor *const found = c.args().empty() ? nullptr : constructorNamed(c.symbol());
+    if (found == nullptr || found->slots.size() + 1 != c.args().size()) return false;
+    const ConstexprCtor &ctor = *found;
     // A temporary the comma around this call reads back is made here, in the caller's frame.
     ConstexprSlot self;
     self.offset = ctor.thisSlot;
@@ -755,8 +845,8 @@ bool Constexpr::runConstructor(const ConstexprCtor &ctor, const ConstexprSlot &s
                                std::size_t pos) const {
     std::vector<ConstexprSlot> frame(1, self);
     for (std::size_t i = 0; i < args.size(); i++) frame.push_back(args[i]), frame.back().offset = ctor.slots[i];
-    constexprFrames_.push_back(frame);
-    bool ok = true;
+    enterFrame(frame, pos);
+    bool ok = ctor.made == nullptr || MadeRun(*this, *ctor.made, pos).construct();
     for (std::size_t i = 0; ok && i < ctor.steps.size(); i++)
         ok = ctor.steps[i] != nullptr && runConstexprEffect(*ctor.steps[i], pos);
     constexprFrames_.pop_back();
@@ -799,9 +889,8 @@ bool Constexpr::foldObject(const TypedTree &t, TypedId id, ConstObject *out, con
     const int best = viable.empty() ? -1 : p_.overload_.bestViable(viable, ranks, given, false);
     if (best < 0) return *why = "a constructor with no best candidate", false;
     const Signature &f = p_.lookup_.functions_[viable[static_cast<std::size_t>(best)]];
-    std::map<std::string, ConstexprCtor>::const_iterator c = constexprCtors_.find(f.symbol);
-    if (c == constexprCtors_.end() && instantiateForConstant(f.symbol, true)) c = constexprCtors_.find(f.symbol);
-    if (f.access != Access::Public || c == constexprCtors_.end() || c->second.slots.size() != given.size())
+    const ConstexprCtor *const c = constructorNamed(f.symbol);
+    if (f.access != Access::Public || c == nullptr || c->slots.size() != given.size())
         return *why = "a constructor not public, or not constexpr", false;
     std::vector<ConstexprSlot> args(given.size());
     for (std::size_t q = 0; q < given.size(); q++) {
@@ -814,10 +903,10 @@ bool Constexpr::foldObject(const TypedTree &t, TypedId id, ConstObject *out, con
             return false;
     }
     ConstexprSlot self;
-    self.offset = c->second.thisSlot, self.pointer = true, self.obj = std::make_shared<ConstObject>();
+    self.offset = c->thisSlot, self.pointer = true, self.obj = std::make_shared<ConstObject>();
     constexprFrames_.push_back(std::vector<ConstexprSlot>(1, ConstexprSlot()));     // foldDeclaredObject's scratch slot
     constexprFrames_.back()[0].offset = kScratchFrame;
-    const bool ok = runConstructor(c->second, self, args, 0);
+    const bool ok = runConstructor(*c, self, args, 0);
     constexprFrames_.pop_back();
     if (!ok) return *why = "a constructor's steps the evaluator does not run", false;
     *out = *self.obj;
@@ -1033,8 +1122,8 @@ bool Constexpr::foldDouble(const Expr &e, const Target &target, long double *out
         const ConstexprFn *fn = nullptr;
         if (!enterConstexprCall(*c, &fn, it == constexprFns_.end() ? 0 : it->second.pos))
             return false;
-        const bool ok = fn->made ? (*out = static_cast<long double>(fn->madeValue), true)
-                                 : foldDouble(*fn->value, target, out, past53, x87Rounded);
+        const bool ok = fn->made != nullptr ? MadeRun(*this, *fn->made, fn->pos).floating(out)
+                                            : foldDouble(*fn->value, target, out, past53, x87Rounded);
         constexprFrames_.pop_back();
         if (ok && !e.type()->isFloating())
             *out = static_cast<long double>(static_cast<long long>(*out));
@@ -1170,13 +1259,22 @@ bool Constexpr::foldFloating(const TypedTree &t, TypedId id, long double *out, b
         if (!fold(t, id, &i, why)) return false;
         numberDouble(type, p_.target_, 0, i, out, past53);
         return true;
+    case syntax::Kind::Sizeof:
+        if (!n.folded.has) { *why = "a value not recorded"; return false; }
+        numberDouble(type, p_.target_, 0, n.folded.value, out, past53);
+        return true;
     case syntax::Kind::Name: {
         const Resolution &res = t.resolution(id);
+        if (type->isInteger() && (n.folded.has || res.what == Resolution::Enumerator || (res.what == Resolution::StaticMember && res.serial == 1))) {
+            numberDouble(type, p_.target_, 0, n.folded.has ? n.folded.value : res.value, out, past53);     // the parser's Num
+            return true;
+        }
         const Parser::StaticConst *sc = res.what == Resolution::StaticMember ? p_.findStaticConst(res.symbol) : nullptr;
         const GlobalSym *g = res.what == Resolution::Global ? p_.lookup_.findGlobal(res.name.empty() ? op : res.name) : nullptr;
         if (type->isFloating() && sc != nullptr && sc->dknown) { *out = sc->dvalue; return true; }
         if (type->isFloating() && g != nullptr && g->isConstantDouble) { *out = g->constantDouble; return true; }
-        *why = "a name with no floating constant";
+        if (type->isInteger() && type->isConst()) *why = "a constant integer's name";
+        else if (res.what != Resolution::StaticMember && res.what != Resolution::Global) *why = "a name with no floating constant";
         return false;
     }
     case syntax::Kind::Conditional: {
@@ -1184,7 +1282,8 @@ bool Constexpr::foldFloating(const TypedTree &t, TypedId id, long double *out, b
         return foldFloating(t, t.child(id, i ? 1 : 2), out, past53, x87Rounded, why);
     }
     case syntax::Kind::Cast:
-        if (n.count == 0 || !type->isFloating()) { *why = "a cast to no floating type"; return false; }
+        if (!type->isArithmetic()) { *why = "a cast to no arithmetic type"; return false; }
+        if (n.count == 0) { *out = 0; return true; }     // `T()`, [dcl.init]/8
         if (!foldFloating(t, t.child(id, n.count - 1), out, past53, x87Rounded, why)) return false;
         castDouble(type, p_.target_, out);
         return true;
@@ -1198,17 +1297,404 @@ bool Constexpr::foldFloating(const TypedTree &t, TypedId id, long double *out, b
         static const Arith ariths[] = { Arith::Add, Arith::Sub, Arith::Mul, Arith::Div };
         std::size_t k = 0;
         while (k < 4 && op != ops[k]) k++;
-        if (k == 4 || !type->isFloating()) { *why = "a floating operator outside the fold"; return false; }
+        if (k == 4 || (k == 3 && !type->isFloating())) { *why = "a floating operator outside the fold"; return false; }
         if (!foldFloating(t, t.child(id, 0), &l, past53, x87Rounded, why) || !foldFloating(t, t.child(id, 1), &r, past53, x87Rounded, why))
             return false;
         if (binaryDouble(ariths[k], type, p_.target_, l, r, out, past53, x87Rounded)) return true;
         *why = "a floating fault";
         return false;
     }
+    case syntax::Kind::Call:
+        if (!runTimeCall(t, id)) *why = "a call";
+        return false;
     default:
         *why = syntax::kindName(kind);
         return false;
     }
+}
+
+const Type *MadeRun::typeOf(TypeId id) const {
+    const Type *t = p_.types_.type(id);
+    return t == nullptr ? nullptr : (t->isReference() ? t->referent() : t)->unqualified();
+}
+
+// A name of a parameter: its slot's place in the frame; -1 for another.
+int MadeRun::place(TypedId id) const {
+    const syntax::NodeId decl = t_.node(id).decl;
+    for (std::size_t i = 0; decl.valid() && i < made_.params.size(); i++)
+        if (made_.params[i].v == decl.v) return static_cast<int>(i) + (made_.hasThis ? 1 : 0);
+    return -1;
+}
+
+// The data member `m`, `o.m` or `p->m` names, in the class of its object; null for none a constant object keeps a leaf of.
+const Member *MadeRun::member(TypedId id) const {
+    const bool own = kind(id) == syntax::Kind::Name;
+    const Type *cls = own ? typeOf(made_.cls) : type(t_.child(id, 0));
+    if (!own && arrow(id)) cls = cls != nullptr && cls->isPointer() ? cls->pointee()->unqualified() : nullptr;
+    if (cls == nullptr || !cls->isStructOrUnion() || (own && !made_.hasThis) || t_.resolution(id).what != Resolution::Member) return nullptr;
+    const Member *m = cls->findMember(own ? text(id) : text(id).substr(arrow(id) ? 2 : 1));
+    return m == nullptr || m->isBitField() || m->type->isReference() ? nullptr : m;
+}
+
+// [conv]: `v`, of arithmetic type `from`, as one of `to`.
+void MadeRun::convert(const Type *from, const Type *to, ConstexprSlot *v) const {
+    if (to->isFloating()) {
+        if (!v->floating) v->d = from->isSigned(p_.target_) ? static_cast<long double>(v->i) : static_cast<long double>(static_cast<unsigned long long>(v->i));
+        v->d = inType(to, p_.target_, v->d);
+    } else if (to->isBool()) {
+        v->i = v->floating ? v->d != 0 : v->i != 0;
+    } else {
+        if (v->floating) v->i = to->isSigned(p_.target_) ? static_cast<long long>(v->d) : static_cast<long long>(static_cast<unsigned long long>(v->d));
+        v->i = c_.narrowTo(v->i, to);
+    }
+    v->floating = to->isFloating();
+}
+
+bool MadeRun::scalarAs(TypedId id, const Type *to, ConstexprSlot *out) const {
+    if (!scalar(id, out)) return false;
+    convert(type(id), to, out);
+    return true;
+}
+
+bool MadeRun::integer(long long *out) const {
+    ConstexprSlot v;
+    const Type *t = returned();
+    if (!t->isInteger() || !scalarAs(made_.value, t, &v)) return false;
+    *out = v.i;
+    return true;
+}
+
+bool MadeRun::floating(long double *out) const {
+    ConstexprSlot v;
+    const Type *t = returned();
+    if (!t->isArithmetic() || !scalarAs(made_.value, t, &v)) return false;
+    *out = v.floating ? v.d : static_cast<long double>(v.i);
+    return true;
+}
+
+bool MadeRun::object(ConstObject *out) const {
+    ConstObjectPtr obj;
+    int at = 0;
+    if (!returned()->isStructOrUnion() || !objectAt(made_.value, &obj, &at)) return false;
+    *out = Constexpr::subObject(*obj, at, returned()->size(p_.target_));
+    return true;
+}
+
+// The members in the order their class declares them ([class.base.init]/13), each a scalar stored, a class copied or one built.
+bool MadeRun::construct() const {
+    const ConstexprSlot self = c_.constexprFrames_.back()[0];
+    for (const ConstexprMade::Built &m : made_.members) {
+        const Type *t = typeOf(m.type);
+        const int at = static_cast<int>(self.i) + m.offset, size = t->size(p_.target_);
+        ConstexprSlot slot;
+        if (t->isStructOrUnion() && m.ctor != "$bytes") {
+            slot.obj = self.obj, slot.pointer = true, slot.i = at;
+            if (!built(m.ctor, m.signature, m.entry, 0, slot)) return false;
+            continue;
+        }
+        ConstObject whole;
+        if (t->isStructOrUnion()) {
+            ConstObjectPtr from;
+            int fromAt = 0;
+            if (!objectAt(t_.child(m.entry, 0), &from, &fromAt)) return false;
+            whole = Constexpr::subObject(*from, fromAt, size);
+        } else {
+            slot.floating = t->isFloating();     // `: m()`, its zero
+            if (t_.node(m.entry).count != 0 && !scalarAs(t_.child(m.entry, 0), t, &slot)) return false;
+            ConstLeaf leaf;
+            leaf.type = t, leaf.i = slot.i, leaf.d = slot.d;
+            whole[0] = leaf;
+        }
+        Constexpr::storeSubObject(*self.obj, at, size, whole);
+    }
+    return true;
+}
+
+// A name or a member access of arithmetic type: a constant the node or its record carries, a parameter, a leaf of an object.
+bool MadeRun::named(TypedId id, ConstexprSlot *out) const {
+    const Resolution &r = t_.resolution(id);
+    const int at = place(id);
+    if (at >= 0) {
+        const ConstexprSlot &slot = c_.constexprFrames_.back()[static_cast<std::size_t>(at)];
+        out->i = slot.i, out->d = slot.d;
+        return slot.obj == nullptr;
+    }
+    if (r.what == Resolution::Enumerator || (r.what == Resolution::StaticMember && r.serial == 1)) return out->i = r.value, true;
+    if (r.what == Resolution::StaticMember) {
+        const Parser::StaticConst *sc = p_.findStaticConst(r.symbol);
+        if (sc == nullptr || !(out->floating ? sc->dknown : sc->known)) return false;
+        return out->i = sc->value, out->d = sc->dvalue, true;
+    }
+    if (r.what == Resolution::Global) {
+        const GlobalSym *g = p_.lookup_.findGlobal(r.name.empty() ? text(id) : r.name);
+        if (g == nullptr || !(out->floating ? g->isConstantDouble : g->isConstantValue)) return false;
+        return out->i = g->constantValue, out->d = g->constantDouble, true;
+    }
+    ConstObjectPtr obj;
+    int leafAt = 0;
+    if (!objectAt(id, &obj, &leafAt)) return false;
+    const ConstObject::const_iterator leaf = obj->find(leafAt);
+    if (leaf == obj->end() || leaf->second.type->unqualified() != type(id)) return false;
+    return out->i = leaf->second.i, out->d = leaf->second.d, true;
+}
+
+bool MadeRun::scalar(TypedId id, ConstexprSlot *out) const {
+    const TypedNode &n = t_.node(id);
+    const Type *const t = type(id);
+    out->floating = t->isFloating();
+    if (n.folded.has) return out->i = n.folded.value, !out->floating;
+    switch (kind(id)) {
+    case syntax::Kind::Paren:
+        return scalar(t_.child(id, 0), out);
+    case syntax::Kind::FloatLit:
+        return out->d = inType(t, p_.target_, t_.literal(id).dvalue), true;
+    case syntax::Kind::Name: case syntax::Kind::Member:
+        return named(id, out);
+    case syntax::Kind::Conditional: {
+        ConstexprSlot cond;
+        return scalarAs(t_.child(id, 0), p_.types_.get(Kind::Bool), &cond) && scalarAs(t_.child(id, cond.i != 0 ? 1 : 2), t, out);
+    }
+    case syntax::Kind::Cast:
+        return n.count == 0 || scalarAs(t_.child(id, n.count - 1), t, out);     // `T()`, [dcl.init]/8
+    case syntax::Kind::Unary: {
+        const std::string &op = text(id);
+        ConstexprSlot v;
+        if (!scalarAs(t_.child(id, 0), t, &v)) return false;
+        out->i = v.i, out->d = op == "-" ? -v.d : v.d;
+        if (op == "!") return out->i = v.i == 0, true;
+        if (op == "~") return out->i = c_.narrowTo(~v.i, t), true;
+        if (op != "-" || out->floating) return true;
+        return integerArith(Arith::Neg, v.i, 0, false, &out->i) == ArithFault::None &&
+               !(c_.signedType(t) && signedOverflow(Arith::Neg, v.i, 0, out->i, t->size(p_.target_)));
+    }
+    case syntax::Kind::Binary:
+        return binary(id, out);
+    case syntax::Kind::Call:
+        return called(id, out, nullptr);
+    default:
+        return false;
+    }
+}
+
+bool MadeRun::binary(TypedId id, ConstexprSlot *out) const {
+    const std::string &op = text(id);
+    const TypedId l = t_.child(id, 0), r = t_.child(id, 1);
+    ConstexprSlot a, b;
+    if (op == "&&" || op == "||") {
+        const Type *const truth = p_.types_.get(Kind::Bool);
+        if (!scalarAs(l, truth, &a)) return false;
+        if ((op == "&&") != (a.i != 0)) return out->i = a.i, true;
+        return scalarAs(r, truth, &b) && (out->i = b.i, true);
+    }
+    Arith arith = Arith::Add;
+    if (!arithNamed(op, &arith)) return false;
+    const bool shift = arith == Arith::Shl || arith == Arith::Shr;
+    const Type *const lt = (shift ? p_.promote(type(l)) : p_.usualArithmetic(type(l), type(r)))->unqualified();
+    const Type *const rt = shift ? p_.promote(type(r))->unqualified() : lt;
+    if (!scalarAs(l, lt, &a) || !scalarAs(r, rt, &b)) return false;
+    if (lt->isFloating()) {
+        bool past53 = false, x87 = false;
+        return out->floating ? binaryDouble(arith, lt, p_.target_, a.d, b.d, &out->d, &past53, &x87) : floatingCompare(arith, a.d, b.d, &out->i);
+    }
+    switch (integerArith(arith, a.i, b.i, !lt->isSigned(p_.target_), &out->i)) {
+    case ArithFault::None:
+        if (c_.signedType(type(id)) && signedOverflow(arith, a.i, b.i, out->i, type(id)->size(p_.target_))) return false;
+        if (type(id) == lt) out->i = c_.narrowTo(out->i, lt);
+        return true;
+    case ArithFault::DivZero: p_.src_.fail(pos_, "division by zero in a constant expression");
+    case ArithFault::Shift: p_.src_.fail(pos_, "shift count out of range in a constant expression");
+    case ArithFault::NotArith: break;
+    }
+    return false;
+}
+
+// Where an expression lies in a constant object, a prvalue of a class in one of its own.
+bool MadeRun::objectAt(TypedId id, ConstObjectPtr *obj, int *at) const {
+    if (kind(id) == syntax::Kind::Paren) return objectAt(t_.child(id, 0), obj, at);
+    if (kind(id) == syntax::Kind::Unary) return text(id) == "*" && pointerAt(t_.child(id, 0), obj, at);
+    if (kind(id) == syntax::Kind::Call) {
+        *obj = std::make_shared<ConstObject>();
+        *at = 0;
+        const Resolution &r = t_.resolution(id);
+        if (r.what != Resolution::Temporary) return called(id, nullptr, obj->get());
+        ConstexprSlot self;
+        self.obj = *obj, self.pointer = true;
+        return built(r.symbol, callee(id), id, 1, self);
+    }
+    const int slot = place(id);
+    if (slot >= 0) {
+        *obj = c_.constexprFrames_.back()[static_cast<std::size_t>(slot)].obj;
+        *at = static_cast<int>(c_.constexprFrames_.back()[static_cast<std::size_t>(slot)].i);
+        return *obj != nullptr;
+    }
+    const Member *const m = member(id);
+    if (m == nullptr) return false;
+    if (kind(id) == syntax::Kind::Name) {
+        *obj = c_.constexprFrames_.back()[0].obj;
+        *at = static_cast<int>(c_.constexprFrames_.back()[0].i);
+    } else if (!(arrow(id) ? pointerAt(t_.child(id, 0), obj, at) : objectAt(t_.child(id, 0), obj, at))) {
+        return false;
+    }
+    *at += m->offset;
+    return *obj != nullptr;
+}
+
+bool MadeRun::pointerAt(TypedId id, ConstObjectPtr *obj, int *at) const {
+    if (kind(id) == syntax::Kind::Paren) return pointerAt(t_.child(id, 0), obj, at);
+    if (kind(id) == syntax::Kind::Unary) return text(id) == "&" && objectAt(t_.child(id, 0), obj, at);
+    const int slot = t_.resolution(id).what == Resolution::This ? 0 : place(id);
+    if (slot < 0) return false;
+    *obj = c_.constexprFrames_.back()[static_cast<std::size_t>(slot)].obj;
+    *at = static_cast<int>(c_.constexprFrames_.back()[static_cast<std::size_t>(slot)].i);
+    return *obj != nullptr;
+}
+
+// Folded in the caller's frame, each to its parameter: a class by value copied, by reference or pointer the object itself.
+bool MadeRun::arguments(TypedId of, std::uint32_t from, const Type &f, std::vector<ConstexprSlot> *into) const {
+    for (std::uint32_t k = from; k < t_.node(of).count; k++) {
+        const Type *const p = f.params()[into->size()], *const u = p->unqualified();
+        const TypedId a = t_.child(of, k);
+        ConstexprSlot slot;
+        int at = 0;
+        if (u->isArithmetic()) {
+            if (!scalarAs(a, u, &slot)) return false;
+        } else {
+            if (!(u->isPointer() ? pointerAt(a, &slot.obj, &at) : objectAt(a, &slot.obj, &at))) return false;
+            slot.pointer = !u->isStructOrUnion();
+            if (slot.pointer) slot.i = at;
+            else slot.obj = std::make_shared<ConstObject>(Constexpr::subObject(*slot.obj, at, u->size(p_.target_)));
+        }
+        into->push_back(slot);
+    }
+    return true;
+}
+
+bool MadeRun::built(const std::string &ctor, TypeId signature, TypedId of, std::uint32_t from, const ConstexprSlot &self) const {
+    std::vector<ConstexprSlot> args(1, self);
+    if (!arguments(of, from, *p_.types_.type(signature), &args)) return false;
+    const ConstexprCtor *const c = c_.constructorNamed(ctor);
+    if (c == nullptr || c->slots.size() + 1 != args.size()) return false;
+    ConstexprSlot at = self;
+    at.offset = c->thisSlot;
+    args.erase(args.begin());
+    return c_.runConstructor(*c, at, args, pos_);
+}
+
+// A call of a constexpr function, whichever evaluator runs it: a number in `v`, or an object in `o`.
+bool MadeRun::called(TypedId id, ConstexprSlot *v, ConstObject *o) const {
+    const Resolution &r = t_.resolution(id);
+    std::vector<ConstexprSlot> frame;
+    if (r.hasThis) {
+        const TypedId by = t_.child(id, 0);
+        ConstexprSlot self = c_.constexprFrames_.back()[0];
+        int at = static_cast<int>(self.i);
+        if (kind(by) == syntax::Kind::Member &&
+            !(arrow(by) ? pointerAt(t_.child(by, 0), &self.obj, &at) : objectAt(t_.child(by, 0), &self.obj, &at))) return false;
+        self.pointer = true, self.i = at;
+        frame.push_back(self);
+    }
+    if (!arguments(id, 1, *p_.types_.type(r.type), &frame)) return false;
+    const ConstexprFn *const fn = c_.functionNamed(r.symbol);
+    if (fn == nullptr || fn->slots.size() != frame.size()) return false;
+    for (std::size_t i = 0; i < frame.size(); i++) frame[i].offset = fn->slots[i];
+    c_.enterFrame(frame, pos_);
+    bool ok = false;
+    if (fn->made != nullptr) {
+        const MadeRun body(c_, *fn->made, pos_);
+        ok = o != nullptr ? body.object(o) : v->floating ? body.floating(&v->d) : body.integer(&v->i);
+    } else {
+        ok = o != nullptr ? c_.foldObject(*fn->value, o, pos_) : v->floating ? c_.foldFloating(*fn->value, &v->d) : c_.fold(*fn->value, &v->i, pos_);
+    }
+    c_.constexprFrames_.pop_back();
+    return ok;
+}
+
+// Asked before the body is made, so what these folds would not take replays by name and one evaluator answers for both modes.
+std::string Constexpr::madeRuns(const ConstexprMade &made) const { return MadeRun(*this, made, 0).refused(); }
+
+std::string MadeRun::refused() const {
+    for (const ConstexprMade::Built &m : made_.members) {
+        const Type *t = typeOf(m.type);
+        std::string why;
+        if (p_.types_.type(m.type)->isReference() || !(t->isArithmetic() || t->isStructOrUnion())) return "a member that is no number or class";
+        if (t->isStructOrUnion() && m.ctor != "$bytes") why = refusedCall(m.entry, 0, m.signature, true);
+        else if (t_.node(m.entry).count > 1) return "a member from more than one value";
+        else if (t_.node(m.entry).count == 1) why = refusedAt(t_.child(m.entry, 0));
+        if (!why.empty()) return why;
+    }
+    if (!made_.value.valid()) return std::string();
+    const Type *r = returned();
+    if (r->isReference() || r->isPointer()) return std::string();     // a call returning one folds in neither evaluator
+    if (!r->isArithmetic() && !(r->isStructOrUnion() && !r->nonTrivialCopy())) return "a return of neither a number nor a plain class";
+    return refusedAt(made_.value);
+}
+
+// The parts of `of` from `from` on, against the parameters they initialise.
+std::string MadeRun::refusedCall(TypedId of, std::uint32_t from, TypeId signature, bool hasThis) const {
+    const Type *f = p_.types_.type(signature);
+    const std::size_t given = t_.node(of).count - from, own = hasThis ? 1 : 0;
+    if (f == nullptr || !f->isFunction() || f->isVariadicFn() || f->params().size() != given + own) return "a call whose arguments are not its parameters'";
+    for (std::uint32_t k = 0; k < given; k++) {
+        const Type *p = f->params()[k + own], *a = type(t_.child(of, from + k));
+        const Type *u = p->unqualified(), *to = p->isReference() ? p->referent()->unqualified() : u->isPointer() ? u->pointee()->unqualified() : u;
+        const bool object = to->isStructOrUnion() && (to != u || !to->nonTrivialCopy());
+        if (!(object ? a == (u->isPointer() ? u : to) || (u->isPointer() && a != nullptr && a->isPointer() && a->pointee()->unqualified() == to)
+                     : u->isArithmetic() && a != nullptr && a->isArithmetic())) return "an argument that is no number or object of its parameter's class";
+        const std::string why = refusedAt(t_.child(of, from + k));
+        if (!why.empty()) return why;
+    }
+    return std::string();
+}
+
+std::string MadeRun::refusedAt(TypedId id) const {
+    const TypedNode &n = t_.node(id);
+    const Resolution &r = t_.resolution(id);
+    const Type *const t = type(id);
+    const syntax::Kind k = kind(id);
+    const std::string named = "a '" + std::string(syntax::kindName(k)) + "' no constant is folded of";
+    if (t == nullptr) return "an expression with no type";
+    if (n.folded.has) return t->isInteger() ? std::string() : named;
+    if (k == syntax::Kind::Call) {
+        if (r.what != Resolution::Temporary && (r.what != Resolution::Call || r.indirect || r.symbol.empty())) return named;
+        const TypedId by = t_.child(id, 0);
+        const bool own = r.what == Resolution::Call && r.hasThis;
+        const std::string why = refusedCall(id, 1, callee(id), r.what == Resolution::Temporary || own);
+        if (!why.empty() || !own) return why;
+        const Type *self = p_.types_.type(r.type)->params()[0]->pointee()->unqualified();
+        const Type *of = typeOf(made_.cls);
+        if (kind(by) == syntax::Kind::Member) {
+            of = type(t_.child(by, 0));
+            if (arrow(by)) of = of != nullptr && of->isPointer() ? of->pointee()->unqualified() : nullptr;
+        } else if (!made_.hasThis) {
+            return named;
+        }
+        if (of != self) return "a call on another class than its member's";
+        return kind(by) == syntax::Kind::Member ? refusedAt(t_.child(by, 0)) : std::string();
+    }
+    if (r.what == Resolution::Call) return "an operator's call";
+    const bool number = t->isArithmetic(), object = t->isStructOrUnion() || (t->isPointer() && t->pointee()->unqualified()->isStructOrUnion());
+    if (k == syntax::Kind::FloatLit) return n.literal != 0 && t->isFloating() ? std::string() : named;
+    if (r.what == Resolution::This) return std::string();
+    if (k == syntax::Kind::Name || k == syntax::Kind::Member) {
+        if (place(id) >= 0) return number || object ? std::string() : named;
+        if (number && k == syntax::Kind::Name && (r.what == Resolution::Enumerator || r.what == Resolution::StaticMember || r.what == Resolution::Global)) return std::string();
+        if (member(id) == nullptr || !(number || t->isStructOrUnion())) return named;
+        return k == syntax::Kind::Member ? refusedAt(t_.child(id, 0)) : std::string();
+    }
+    Arith arith = Arith::Add;
+    const std::string &op = text(id);
+    if (k == syntax::Kind::Paren ? n.count != 1
+        : k == syntax::Kind::Unary ? !(op == "*" || op == "&" ? object : number && (op == "-" || op == "+" || op == "!" || (op == "~" && t->isInteger())))
+        : k == syntax::Kind::Binary ? !(op == "&&" || op == "||" || arithNamed(op, &arith))
+        : k == syntax::Kind::Conditional ? !number
+        : k != syntax::Kind::Cast || !number || n.count > 1) return named;
+    for (std::uint32_t from = 0; from < n.count; from++) {
+        const Type *const part = type(t_.child(id, from));
+        if (part == nullptr || (number && !part->isArithmetic())) return named;
+        const std::string why = refusedAt(t_.child(id, from));
+        if (!why.empty()) return why;
+    }
+    return std::string();
 }
 
 }   // namespace sema

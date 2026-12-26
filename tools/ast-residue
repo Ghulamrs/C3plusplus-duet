@@ -7,6 +7,7 @@
                                   tools/ast-residue.start on a line without the user's mark; print the delta from the start
     tools/ast-residue --record    write today's counts as the baseline; refused for any count above the baseline
     tools/ast-residue --readers   every file under src/ that includes Ast.h, with its count of node-kind names
+    tools/ast-residue --selftest  the node-refs reading on known lines; --check runs it first
 
 M3b.7 deleted x86's walk of `Ast.h` and kept the rest (design 12.2): the parser's building half, `Classes`'
 synthesised bodies and the constant evaluator's reads (the tms6747 walker went at M6d, arm64's at M5.3). Each
@@ -97,11 +98,31 @@ def sources():
                 yield os.path.relpath(path, ROOT), text
 
 
+CAST = re.compile(r"\b(?:dynamic|static|reinterpret|const)_cast\s*<\s*(?:const\s+)?(\w+)\s*(?:const\s*)?[*&]")
+REF = re.compile(r"\b(\w+)\s*(?:const\s*)?[*&]+\s*(?:const\s+)?[A-Za-z_]\w*\s*[,;=()\[{:]")
+HELD = re.compile(r"\b(?:unique_ptr|shared_ptr|Owned)\s*<\s*(?:const\s+)?(\w+)\s*>")
+
+
+def line_refs(line, kinds):
+    """The node kinds one code line holds by another spelling; `kind == Kind::Assign && i` compares, it declares nothing."""
+    bare = CAST.sub(" ", line)
+    out = []
+    for m in list(REF.finditer(bare)) + list(HELD.finditer(bare)):
+        if m.group(1) in kinds and not re.search(r"[=!]=\s*(?:\w+\s*::\s*)*$", bare[:m.start(1)]):
+            out.append(m.group(1))
+    return out
+
+
+def selftest():
+    """A declaration is still counted and a comparison is not; [] when both hold."""
+    kinds = {"Assign", "Call"}
+    cases = [("const Assign &a = x;", 1), ("void f(Call &&c);", 1), ("std::unique_ptr<Call> p;", 1), ("Assign *p = q;", 1),
+             ("if (n.kind == syntax::Kind::Assign && i == 1) {", 0), ("b = k != Kind::Call && copies);", 0)]
+    return [c for c, n in cases if len(line_refs(c, kinds)) != n]
+
+
 def sites():
     kinds = node_kinds()
-    cast = re.compile(r"\b(?:dynamic|static|reinterpret|const)_cast\s*<\s*(?:const\s+)?(\w+)\s*(?:const\s*)?[*&]")
-    ref = re.compile(r"\b(\w+)\s*(?:const\s*)?[*&]+\s*(?:const\s+)?[A-Za-z_]\w*\s*[,;=()\[{:]")
-    held = re.compile(r"\b(?:unique_ptr|shared_ptr|Owned)\s*<\s*(?:const\s+)?(\w+)\s*>")
     alias = re.compile(r"\b(?:typedef\s+(?:ExprPtr|StmtPtr)\s+\w+|using\s+\w+\s*=\s*(?:ExprPtr|StmtPtr))\b")
     visit = re.compile(r"\bvisit\s*\(\s*const\s+(\w+)\s*&")
     found, readers = [], []
@@ -118,13 +139,11 @@ def sites():
         for lineno, line in enumerate(code_only(text).split("\n"), 1):
             for m in re.finditer(r"\b(ExprPtr|StmtPtr)\b", line):
                 found.append((rel, lineno, m.group(1)))
-            for m in cast.finditer(line):
+            for m in CAST.finditer(line):
                 if m.group(1) in kinds:
                     found.append((rel, lineno, "node-casts " + m.group(1)))
-            bare = cast.sub(" ", line)
-            for m in list(ref.finditer(bare)) + list(held.finditer(bare)):
-                if m.group(1) in kinds:
-                    found.append((rel, lineno, "node-refs " + m.group(1)))
+            for kind in line_refs(line, kinds):
+                found.append((rel, lineno, "node-refs " + kind))
             for m in alias.finditer(line):
                 found.append((rel, lineno, "node-refs alias"))
     return found, readers
@@ -183,6 +202,13 @@ def main(argv):
                 f.write("%s %d%s\n" % (k, now[k], " " + was[k][1] if keep else ""))
         print("ast-residue: baseline recorded: " + " ".join("%s %d" % (k, now[k]) for k in KINDS))
         return 0
+    if argv[1] == "--selftest" or argv[1] == "--check":
+        for c in selftest():
+            print("ast-residue: the node-refs reading is wrong for: %s" % c)
+        if selftest():
+            return 1
+        if argv[1] == "--selftest":
+            return 0
     if argv[1] == "--check":
         was, start = counts(BASELINE), counts(START)
         for k in KINDS:

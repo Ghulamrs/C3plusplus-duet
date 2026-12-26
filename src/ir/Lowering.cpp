@@ -706,6 +706,12 @@ void Lowering::classLocal(sema::TypedId var, ValueId slot, const Type &t) {
             closeFull();
             return;
         }
+        if (zeroedCast(child(var, 0))) {     // a made body's `T t = T();`: the zeroed temporary's bytes, as `P t = P();`'s
+            openFull();
+            copyObject(slot, temporary(child(var, 0)).v, t);
+            closeFull();
+            return;
+        }
         if (!objectNode(child(var, 0)))
             outside(std::string("a class local initialised by a '") + syntax::kindName(syn(child(var, 0)).kind) + "' that is not an object");
         openFull();     // a call's arguments' temporaries die after the copy, at the declarator's end
@@ -1550,7 +1556,7 @@ void Lowering::staticConstruction(sema::TypedId var, const std::string &symbol, 
             outside("a static local's default constructor of parameters");
         }
         directCall(g.ctor, g.ctorSig, ops);
-    } else if (plainClass(c) && !(v.count == 1 && objectNode(child(var, 0)))) {
+    } else if (plainClass(c) && !(v.count == 1 && (objectNode(child(var, 0)) || zeroedCast(child(var, 0))))) {
         std::vector<sema::TypedId> parts;     // [stmt.dcl]/4: `static P p = { g(x), 1 };`, placed leaf by leaf
         for (std::uint32_t i = 0; i < v.count; i++) parts.push_back(child(var, i));
         aggregateInit(obj, c, parts);
@@ -4721,6 +4727,7 @@ Lowering::Val Lowering::expr(sema::TypedId id) {
         break;
     }
     case syntax::Kind::Cast: {
+        if (k == 0 && (zeroedCast(id) || temporaryNode(id))) { temporary(id); e = Val(); break; }     // a made body's `T();`: built, unread
         if (k == 0) { e = valueInitialised(id); break; }
         if (k == 1 && text(id).compare(0, 12, "dynamic_cast") == 0) { e = dynamicCastPointer(id); break; }
         if (k != 1 || !n.castType.valid()) broken("a cast not recorded");

@@ -1732,15 +1732,17 @@ bool microsoftClassRttiNames(const Type *cls, MicrosoftRtti *out,
 }
 
 // The code a type descriptor spells a type by: a builtin's letter, `?AUE@@` for
-// a class, `PEAUE@@` for a pointer - the Microsoft mangler's own spelling.
+// a class, `?AW4E@@` for an enumeration (clang's `_TI1?AW4Level@@`), `PEAUE@@`
+// for a pointer - the Microsoft mangler's own spelling.
 static bool microsoftDescriptorCode(const Type *t, std::string *code,
                                     std::string *problem) {
-    if (const char *letter = microsoftBuiltin(t->kind())) { *code = letter; return true; }
+    if (!t->isEnumeration())
+        if (const char *letter = microsoftBuiltin(t->kind())) { *code = letter; return true; }
     Microsoft m;
     if (t->isStructOrUnion()) m.classAsTypeName(t);
     else m.anyType(t);
     if (!m.ok) { *problem = m.problem; return false; }
-    *code = m.out;
+    *code = (t->isEnumeration() ? "?A" : "") + m.out;
     return true;
 }
 
@@ -1797,7 +1799,7 @@ bool microsoftThrowNames(const Type *t, int size, MicrosoftThrow *out,
         std::string code;
         if (pointee->isVoid()) code = "X";
         else if (!microsoftDescriptorCode(pointee, &code, problem)) return false;
-        if (pointee->isStructOrUnion()) code = code.substr(2);   // `?AUB@@` to `UB@@`
+        if (pointee->isStructOrUnion() || pointee->isEnumeration()) code = code.substr(2);   // `?AUB@@` to `UB@@`
         out->decorated = ".PEA" + code;
         out->descriptor = "??_R0PEA" + code + "@8";
         MicrosoftThrow::Catchable self;

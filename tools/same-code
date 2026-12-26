@@ -5,9 +5,9 @@
 #   tools/same-code <cxx3> <source.cpp> [flags...]     prints one line a difference, "<name> <target> <level>: <what>"
 import collections, os, re, subprocess, sys, tempfile
 
-TARGETS = ('x86_64-linux', 'x86_64-windows')
+TARGETS = ('x86_64-linux', 'x86_64-windows', 'tms6747')
 LEVELS = ('-O0', '-O2')
-STRING = re.compile(r'\.L\.str\.\d+|\$_L_str_\d+|\$SG\d+|__real@\w+|\.LC\d+|L_\.str\.\d+|l_\.str\.\d+')
+STRING = re.compile(r'\.L\.str\.\d+|\$_L_str_\d+|\$SG\d+|__real@\w+|\.LC\d+|L_\.str\.\d+|l_\.str\.\d+|L\$str\$\d+')
 GNU_LABEL = re.compile(r'^("[^"]+"|[^\s.#;"][^\s]*):$')
 MASM_PROC = re.compile(r'^(\S+) PROC\b')
 

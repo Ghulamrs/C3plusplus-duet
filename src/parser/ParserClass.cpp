@@ -184,7 +184,9 @@ void Parser::registerDestructor(const std::string &cls, std::size_t pos,
             }
         }
     // [class.virtual]/4, for the destructor: `override` wants a base's virtual one and `final` a virtual one.
-    if (virt.isOverride && !foundBase)
+    const bool waits = (virt.isOverride || (virt.isFinal && !isVirtual)) && !foundBase && baseWaits(cls);
+    isVirtual = isVirtual || waits;
+    if (virt.isOverride && !foundBase && !waits)
         src_.fail(virt.overrideAt, "'" + cls + "::" + name + "' is marked 'override' but overrides "
                                    "nothing - no base has a virtual destructor");
     if (virt.isFinal && !isVirtual)
@@ -202,6 +204,7 @@ void Parser::registerDestructor(const std::string &cls, std::size_t pos,
     if (target_.microsoftNames()) out = microsoftDestructorName(cls, lookup_.findTypedef(cls), code);
     else                          itaniumDestructorName(cls, lookup_.findTypedef(cls), true, &out);
 
+    if (waits) overridesWait_[out] = virt.isOverride ? virt.overrideAt : virt.finalAt;
     lookup_.functionIndex_[key].push_back(lookup_.functions_.size());
     lookup_.functions_.push_back(Signature{ "~" + localOf(cls), out, types_.get(Kind::Void),
                                     params, false, false, pos, false, cls, false,
@@ -1926,7 +1929,7 @@ void Parser::declareStaticMember(const std::string &cls, Type *owner,
         syntax::NodeId init;
         if (patternBody_ && d.type->isConst() && dependentType(d.type)) {    // a read's `static const T value = v;`: folded to nothing
             init = syn(conditional());
-            s.folded = true;
+            s.folded = s.valueDependent = true;
         } else if (!d.type->isConst() || !d.type->isInteger())
             src_.fail(d.pos, "'" + cls + "::" + d.name + "' is initialised "
                              "inside the class, and only a 'static const' of "
@@ -1934,7 +1937,7 @@ void Parser::declareStaticMember(const std::string &cls, Type *owner,
                              "definition outside the class instead");
         if (!s.folded) {
             s.folded = true;
-            s.value = constantExpression("a static member's value", nullptr, &init);
+            s.value = constantExpression("a static member's value", &s.valueDependent, &init);
         }
         if (logging_ != nullptr && !logging_->placed.empty() && logging_->placed.back().name == d.name)
             logging_->placed.back().init = init.v, logging_->placed.back().end = at_;     // R3 3R-d: the read's node, and its end
@@ -2072,6 +2075,7 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
         src_.fail(d.pos, "'" + d.qualifier + "::" + d.name + "' was declared '" +
                          s->type->describe() + "' and this defines it as '" +
                          d.type->describe() + "'");
+    if (patternBody_) return readStaticInitialiser(d.type);
     for (const Global &g : program.module.data.globals)
         if (g.symbol == s->symbol)
             src_.fail(d.pos, "'" + d.qualifier + "::" + d.name + "' is defined "
@@ -2107,14 +2111,14 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
             return;
         }
 
-    std::vector<GlobalPiece> pieces;
-    bool hasInit = false, stored = false;
     // **A static reference member is a slot holding an address**, bound as one at
     // namespace scope is: a global's address in the image, anything else before main.
     if (s->type->isReference()) {
         Declared m = d;
         m.name = d.qualifier + "::" + d.name;
         m.type = s->type;
+        std::vector<GlobalPiece> pieces;
+        bool hasInit = false;
         const FunctionState outer = enterInitFunction();
         bindStaticReference(m, s->symbol, pieces, hasInit, &initSink());
         leaveInitFunction(outer, s->symbol);
@@ -2127,8 +2131,35 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
         if (threadLocal && !hasInit) tlsDynamic_.insert(s->symbol);
         return;
     }
-    if (consume("=") || atBracedInitialiser(d.name)) {
-        Init in = parseInitialiser();
+    const bool written = consume("=") || atBracedInitialiser(d.name);
+    Init in;
+    if (written) in = parseInitialiser();
+    defineStaticObject(d.qualifier + "::" + d.name, owner, *s, written ? &in : nullptr, d.pos, program);
+    expect(";");
+}
+
+// A read's `= e`, `{...}` or `(...)` on a static member's definition, kept as the `var` node's parts.
+void Parser::readStaticInitialiser(const Type *type) {
+    if (consume("(")) {
+        while (!consume(")")) {
+            assign();
+            if (!peek().is(")")) expect(",");
+        }
+    } else if (consume("=") || peek().is("{")) {
+        const OverloadTarget hold(*this, type);
+        parseInitialiser();
+    }
+    expect(";");
+}
+
+// The static member's object with its initialiser, or none: as bytes, or stored before main.
+void Parser::defineStaticObject(const std::string &full, const Type *owner, const Type::StaticMember &member, Init *init,
+                                std::size_t pos, Program &program) {
+    const Type::StaticMember *const s = &member;
+    std::vector<GlobalPiece> pieces;
+    bool hasInit = false, stored = false;
+    if (init != nullptr) {
+        Init &in = *init;
         // Read while the initialiser tree is still in scope, as the
         // namespace-scope path does: flattenInit answers in bytes rather than
         // in the value the read-back wants.
@@ -2154,7 +2185,7 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
             flattenInit(s->type, in, 0, pieces);
             hasInit = true;
         } else {
-            dynamicInitialiseStaticMember(d.qualifier + "::" + d.name, s->symbol,
+            dynamicInitialiseStaticMember(full, s->symbol,
                                           s->type, in, owner->isSpecialization());
             stored = true;
         }
@@ -2163,22 +2194,21 @@ void Parser::defineStaticMember(Declared &d, Program &program, bool threadLocal)
         // object holds the declaration's value - `&Outer::K` read a zero (1.27, 2026-10-21, review
         // of 1.25, item 3).
         Init in;
-        in.pos = d.pos;
+        in.pos = pos;
         in.value.reset(new Num(s->value));
         in.value->setType(s->type->unqualified());
         flattenInit(s->type, in, 0, pieces);
         hasInit = true;
     }
-    expect(";");
 
-    program.module.data.globals.push_back(Global{ d.qualifier + "::" + d.name, s->symbol,
+    program.module.data.globals.push_back(Global{ full, s->symbol,
                                       s->type, std::move(pieces), hasInit, false,
                                       s->type->isConst() && !stored });
     // A template's static member is defined by every unit that uses it, and
     // the linker keeps one - a weak object, as its vtable is.
     program.module.data.globals.back().isInline = owner->isSpecialization();
-    program.module.data.globals.back().isThreadLocal = threadLocal;
-    if (threadLocal && stored) tlsDynamic_.insert(s->symbol);
+    program.module.data.globals.back().isThreadLocal = s->isThreadLocal;
+    if (s->isThreadLocal && stored) tlsDynamic_.insert(s->symbol);
 }
 
 // [expr.prim.general]/13: nothing reads it, so an lvalue of the member's type at no
@@ -2232,7 +2262,9 @@ ExprPtr Parser::staticMemberRef(const Type *owner, const Type::StaticMember &s,
     if (s.folded) {
         ExprPtr n(new Num(s.value));
         n->setType(s.type);
-        return resolve(std::move(n), resolvedAs(Resolved::StaticMember, s.type, s.symbol, 1, s.value, owner));
+        Resolved r = resolvedAs(Resolved::StaticMember, s.type, s.symbol, 1, s.value, owner);
+        r.valueDependent = s.valueDependent;
+        return resolve(std::move(n), r);
     }
     if (unevaluated_ == 0 && !patternUses_) usedStaticMembers_.insert(s.symbol);
     Var *v = Var::global(cls + "::" + s.name);
@@ -2266,6 +2298,22 @@ void Parser::checkNotAbstract(const Type *t, std::size_t pos,
             src_.fail(pos, why);
         }
     src_.fail(pos, why + "it has a pure virtual nothing has overridden");
+}
+
+// Whether a member of `cls` overrides a virtual of any of its bases, one whose slots did not come down too.
+bool Parser::overridesOther(const std::string &cls, const std::string &name, const Type *returns, const std::vector<const Type *> &params,
+                            bool constThis, RefQual refThis, std::size_t pos) {
+    const Type *const self = lookup_.findTypedef(cls);
+    for (std::size_t bi = 0; self != nullptr && bi < self->bases().size(); bi++) {
+        const std::map<std::string, std::vector<VSlot> >::const_iterator it = classes_.vtables_.find(self->bases()[bi].type->tag());
+        for (std::size_t i = 0; it != classes_.vtables_.end() && i < it->second.size(); i++) {
+            if (!classes_.overrides(it->second[i], name, params, constThis, refThis)) continue;
+            classes_.checkOverrideReturn(it->second[i], returns, cls, name, pos);
+            checkNotFinal(it->second[i], cls, name, pos);
+            return true;
+        }
+    }
+    return false;
 }
 
 void Parser::declareMember(const std::string &cls, const Declared &d,
@@ -2337,27 +2385,14 @@ void Parser::declareMember(const std::string &cls, const Declared &d,
         break;
     }
 
-    // **The slots that came down are the primary base's**, and a class may
-    // override a virtual of any base - a second one, or a virtual one, whose
-    // function then takes a new slot here and a thunk in that base's table.
-    if (!isVirtual)
-        if (const Type *self = lookup_.findTypedef(cls)) {
-            const std::vector<Type::BaseSpec> &bs = self->bases();
-            for (std::size_t bi = 0; bi < bs.size() && !isVirtual; bi++) {
-                std::map<std::string, std::vector<VSlot> >::const_iterator it =
-                    classes_.vtables_.find(bs[bi].type->tag());
-                if (it == classes_.vtables_.end()) continue;
-                for (std::size_t i = 0; i < it->second.size(); i++)
-                    if (classes_.overrides(it->second[i], d.name, params, constThis, refThis)) {
-                        classes_.checkOverrideReturn(it->second[i], fn->returns(), cls, d.name, d.pos);
-                        checkNotFinal(it->second[i], cls, d.name, d.pos);
-                        isVirtual = foundBase = true;
-                        break;
-                    }
-            }
-        }
+    // A virtual of another base than the primary: a new slot here, and a thunk in that base's table.
+    if (!isVirtual && overridesOther(cls, d.name, fn->returns(), params, constThis, refThis, d.pos)) isVirtual = foundBase = true;
     // [class.virtual]/4: `override` wants a base's virtual to replace, and `final` a virtual to mark.
-    if (virt.isOverride && !foundBase)
+    bool waits = baseWaits(cls);
+    for (const Type *p : params) waits = waits || (readLayout_ && dependentType(p));
+    waits = waits && !foundBase && (virt.isOverride || (virt.isFinal && !isVirtual));
+    isVirtual = isVirtual || waits;
+    if (virt.isOverride && !foundBase && !waits)
         src_.fail(virt.overrideAt, "'" + cls + "::" + d.name + "' is marked 'override' but "
                                    "overrides nothing - no base declares a virtual '" + d.name +
                                    "' with these parameters");
@@ -2372,6 +2407,7 @@ void Parser::declareMember(const std::string &cls, const Declared &d,
     const std::string symbol = linkage_.memberSymbol(cls, d.name, fn, access, constThis,
                                             refThis, d.pos, isVirtual);
     if (!pendingDefaults_.empty()) defaultArgs_[symbol] = pendingDefaults_;
+    if (waits) overridesWait_[symbol] = virt.isOverride ? virt.overrideAt : virt.finalAt;
     if (!pendingDefaults_.empty())
         defaultArgNamespace_[symbol] = namespaceStack_;
     pendingDefaults_.clear();

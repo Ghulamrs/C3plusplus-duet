@@ -172,7 +172,7 @@ struct OutlineMark { std::size_t pos; char what; bool angle; std::string text; b
 // R3 3R-a: one member declaration of a read class body (Parser::memberLog_); kind by branch, the first class key and `enum` its
 // decl-specifiers read (npos if none), and what it added to each table (its sizes before, until the next declaration).
 struct MemberRecord {
-    enum Kind { Declaration, Template, Using, Friend } kind;
+    enum Kind { Declaration, Template, Using, Friend, FriendClass } kind;
     std::size_t start, classKeyAt, enumAt;
     bool enumPlain, enumNamed, enumsOther;     // `enum [E] { ... };` alone, as a class body's enumeration; a second `enum` read
     std::size_t members, statics, enumerators, functions, typedefs;
@@ -191,10 +191,11 @@ struct MemberRecord {
     std::vector<std::pair<std::string, std::size_t> > dataNames;     // 3R-l: each non-static data member's name and its position
     bool assertWritten;     // 3R-l: it is a `static_assert`
     std::vector<OutlineMark> outline;     // 3R-l step 7: its tokens namedLater asks, in order (logOutline, at the body's `}`)
+    bool unnamedUnion;     // the first class key opens `union {`
 };
 
 // R3 3R-j: a read class's `#pragma pack` and `alignas`; 3R-l step 9: its tokens' outline before its first member (all, if none).
-struct ReadHead { int pack = 0; bool alignasRead = false; std::vector<OutlineMark> outline; };
+struct ReadHead { std::vector<OutlineMark> outline; };
 
 struct TypedefName {
     std::string name;
@@ -212,12 +213,18 @@ struct EnumConst {
     bool valueDependent = false;
     // A local enumeration's enumerator: its function's symbol and block, `f#3`, the block that declares it ([basic.scope.block]).
     std::string owner;
+    // A read's local one over the parameters: the initialiser it counts from, a node of the tree, and how far past it.
+    std::uint32_t from = 0;
+    long long past = 0;
 
     // C++11 has no aggregate with a member initialiser, so the braces call this.
     EnumConst(std::string name = std::string(), long long value = 0,
               const Type *type = nullptr)
         : name(std::move(name)), value(value), type(type) {}
 };
+
+// `catch (T x)` under a binding: its type_info or descriptor, and the copy constructor of a class caught by value.
+struct HandlerMade { std::string info; bool byRef, isConst; std::string copy; const Type *copyType; };
 
 // A vptr a constructor or destructor stores (M3b.2): `symbol` + `addend` into the word `at` bytes from `this`,
 // the symbol empty where the value comes from a VTT or the word sits below a virtual base.
@@ -383,7 +390,7 @@ struct TemplateDecl {
     std::size_t declaredAt = 0; // the declaration's afterParams, kept when the definition replaces it
     bool layered = false;       // R3 3R-h: read in a class read, its `pattern`'s own parameters after the class's (classParams.size() + i)
     // R5 step 3: what its pattern's read saw past `)` and before the name - the declaration a formed trial declares from.
-    bool patternConst = false, patternPlain = false;     // plain: no volatile, exception specification or constexpr
+    bool patternConst = false, patternPlain = false;     // plain: no volatile, constexpr or exception specification but a bare one
     RefQual patternRef = RefQual::None;
 };
 
@@ -492,6 +499,8 @@ struct Init {
     std::size_t pos = 0;
 };
 
+struct ConstexprMade;     // Typing.h's: a constexpr member's body made from its read
+
 // **A `constexpr` function, kept so that fold() can run it.** [dcl.constexpr] in
 // C++11 lets the body be one return statement, which makes evaluating a call an
 // expression fold. The function is still compiled and callable at run time.
@@ -499,8 +508,7 @@ struct ConstexprFn {
     const Expr *value = nullptr;   // owned by the Function in the Program
     std::vector<int> slots;        // parameter frame slots, in order
     std::size_t pos = 0;
-    bool made = false;             // R5 (m8r5k8): made from its read, `value` null - the return's constant, folded on the typed tree
-    long long madeValue = 0;
+    std::shared_ptr<const ConstexprMade> made;     // R6: made from its read, `value` null
 };
 
 // **A constant object of literal class type** - [basic.types]/10, [expr.const]/2: its scalar
@@ -515,7 +523,12 @@ struct Effect {
     Effect(ExprPtr e = ExprPtr(), int g = 0) : expr(std::move(e)), guard(g), loop(-1), count(0), when(-1), above(0) {}
 };
 // A `constexpr` constructor, kept as its steps in order (a null one a statement no constant takes): this slot, then the parameters'.
-struct ConstexprCtor { std::vector<const Expr *> steps; std::vector<int> slots; int thisSlot = 0; };
+struct ConstexprCtor {
+    std::vector<const Expr *> steps;
+    std::vector<int> slots;
+    int thisSlot = 0;
+    std::shared_ptr<const ConstexprMade> made;     // as ConstexprFn's, `steps` empty
+};
 
 // One frame per call being folded, holding what each parameter slot is worth:
 // an integer, or a double when the parameter's type is floating (A11).
@@ -549,6 +562,23 @@ struct BasesLaid {
     int widest = 1;
     bool endsZero = false, leadsZero = false;
 };
+
+// A base as its class's head writes it.
+struct WrittenBase { const Type *type; Access access; bool isVirtual; };
+
+// A class's bases as Parser::layHead lays them, and the class's own members after them: what Parser::layTail completes.
+struct ClassHead : BasesLaid {
+    std::vector<const Type *> vbases;     // the virtual ones, one each, those behind a base too
+    std::vector<Access> vaccess;
+    std::size_t nonVirtualBases = 0;
+    int msVbptrAt = -1;
+    bool firstPolymorphic = false;
+    long long msUnitStart = 0, msUnitBits = 0, unionBits = 0;     // cl's open bit-field unit, none at zero; a union's widest member
+};
+
+// A class's data members as its body wrote them, the unnamed bit-fields among them: `width` a bit-field's, else -1.
+struct LaidField { const Type *type; int width, alignAs; bool named; };
+struct LaidClass { int pack = 0, align = 0; bool over = false; std::vector<LaidField> fields; };     // `over`: an alignas over the parameters
 
 // A member function body written inside the class, held until the class closes.
 // `start` is the token the whole declaration begins at, so the replay re-reads the

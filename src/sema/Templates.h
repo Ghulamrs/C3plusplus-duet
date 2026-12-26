@@ -207,7 +207,6 @@ public:
     std::string defaultFailure_;     // 4c: the kernel's answer that the default does not substitute, in the replay's words
     mutable std::map<std::string, long> defaultReport_;
     void countAhead(const std::string &tag, bool constructor, bool made);     // constexpr-ahead, by whether its class was made; made: a member body
-    std::string constexprMade(const PendingBody &body, const std::string &symbol, long long *out) const;     // R5: empty = made, `out` its constant
     void aheadShaped(const Specialization &sp, const PendingBody &body);     // R5: a constexpr-ahead body typed as the batch types it
     std::string trialShape(const TemplateDecl &decl, bool defaulted) const;
     std::set<std::size_t> memberTemplateRead_;                         // a member template's body the read read, by `afterParams`
@@ -272,6 +271,7 @@ public:
                          std::vector<std::pair<const Type *, const Type *> > needed;     // ids its door made at first need: the map's
                          std::vector<const Type *> valueTypes;     // 3R-h: a class value parameter's declared type, by index
                          const FoldLeaf *leaf = nullptr;
+                         int lengthValues = -1;     // the value packs its read wrote out for one length: from this parameter on (valueShape)
                          std::size_t readShift = 0; };     // R5-o: its member bodies read at a pack length's key (classArity)     // 3R-f: the id step's values folded through it (foldArg's `wide`)
     // R2, slice 4d: a value trial's ids, their value arguments folded under the deduced binding (`keys`: each id's, all folded; else
     // none and why counted); under the check held against the replay's ids after it (`replayed`: it succeeded). Counted in `valueReport_`.
@@ -290,7 +290,18 @@ public:
     std::string trialKind(const Type *e) const;     // the kind of the leaf the kernel did not carry, the census's split
     bool madeAtUse(const Type *e) const;     // a not-carried leaf the trial asks again At the use
     // 4f: a return `decltype` of a member call the binding types (its one public member function's return), or why not.
+    const Type *decltypeScalar(const Substituted &s, const Type *fn, const DepExpr *k, std::size_t pos);
+    const char *decltypeCall(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out);
+    struct Valued { enum Category { Prvalue, Lvalue, Xvalue }; const Type *type = nullptr; Category category = Prvalue; bool null = false; };     // null: a literal 0
+    const char *valueOf(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out, const Type **declared = nullptr);
+    const char *memberValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out, const Type **declared);
+    const char *callValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out);
+    const char *operatorValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out);
+    const char *constructedValue(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, Valued *out);
+    const char *rankedOver(const std::vector<std::size_t> &set, const std::vector<Valued> &given, std::size_t *chosen);
+    const char *pointerOperator(const std::string &c, const std::vector<Valued> &ops, Valued *out);
     const char *decltypeUnder(const Substituted &s, const Type *fn, const Type *leaf, std::size_t pos, const Type **out);
+    const char *decltypeExpr(const Substituted &s, const Type *fn, const DepExpr *e, std::size_t pos, const Type **out, bool id = false);
     std::string formedHeld(const TemplateDecl &decl, const Type *formed, const Signature &read) const;     // -check=templates' line
     std::map<std::string, long> sfinaeReport_;
     bool idUnder(const Substituted &s, const Type *e, std::string *name, std::vector<TemplateArg> *args) const;     // `$TT<i>` renamed, its list laid
@@ -311,7 +322,15 @@ public:
     bool readLocalMade(const Substituted &s, const Type *t) const;
     bool listedExactly(const Type *cls, const std::vector<const Type *> &argTypes) const;
     bool readAggregate(syntax::NodeId call, const Type *cls, const Type *made);
-    std::string localClassesMade(syntax::NodeId body, std::size_t which, const std::vector<FrameEvent> &steps, Substituted *s,
+    void localEnumsMade(syntax::NodeId body, const std::string &owner, Substituted *s);
+    void stringsLaid(const std::string &symbol);
+    std::set<std::string> stringsLaid_;
+    const Type *lambdaReturnUnder(std::size_t start, const Substituted &s);
+    const Type *signatureUnder(const Substituted &s, const Signature &f);
+    void localFunctionsMade(const std::vector<std::pair<PendingBody, Signature> > &read, const std::string &tag, const Substituted &s, std::vector<PendingBody> *bodies);
+    bool unnamedOver(const Type *read, const Substituted &s) const;
+    std::string unnamedMade(const Type *read, const std::string &owner, Substituted *s);
+    std::string localClassesMade(syntax::NodeId body, const std::string &owner, const std::vector<FrameEvent> &steps, Substituted *s,
                                  std::vector<PendingBody> *closures);
     bool patternArgs(const Substituted &s, std::vector<TemplateArg> *args, std::size_t pos) const;     // a member template's own, renumbered
     const DepExpr *exprPattern(const Substituted &s, const DepExpr *e, std::size_t pos) const;     // a value over both layers, or null
@@ -332,6 +351,7 @@ public:
     bool argTypeUnder(const Substituted &s, const Type **t, Templates *maker, std::size_t pos) const;     // Made: false if not carried
     const Type *carriedId(const Substituted &s, const Type *e, const Substituted *early) const;
     const Type *valueUnder(const Substituted &s, const Type *t) const;      // an expression's: a reference reads as its referent
+    std::pair<const Type *, bool> refCastUnder(syntax::NodeId id, const Substituted &s) const;
     std::pair<const Type *, bool> castUnder(const Substituted &s, const std::pair<const Type *, bool> &read) const;
     std::pair<TypeId, bool> castRecord(std::uint32_t id, const std::string &binding) const;     // a node's cast, under `binding`
     const Type *valueInitScalar(syntax::NodeId id, const Type *to) const;     // R5-b: `T()`'s scalar type, whose zero it is, or null
@@ -345,15 +365,21 @@ public:
     // symbol and operand: heldDelete's, the operator delete of a delete the read typed void and the member it frees
     typedef std::map<std::uint32_t, std::pair<std::size_t, const Type *> > Copies;     // a by-value argument's move constructor and class, by its node
     struct Deleted { const Type *made = nullptr, *dtorSig = nullptr, *ctorSig = nullptr; std::string dtor, ctor, symbol; int dslot = -1; std::uint32_t operand = 0;
-                     bool placed = false, bytes = false, guarded = false, zero = false;
+                     bool placed = false, bytes = false, guarded = false, zero = false, array = false;
+                     std::string loop; int cookie = 0;     // an array's, by the class's loop
                      Copies copies; std::size_t defaulted = static_cast<std::size_t>(-1); };
     std::string literalShape(syntax::NodeId id) const;     // R5-l's census: a refused sizeof's or literal's form
     const Type *sizedUnder(const Substituted &s, syntax::NodeId id) const;     // R5-l: a dependent sizeof's type, or null
+    long long measuredUnder(const Substituted &s, syntax::NodeId id) const;
+    const Type *operandNeeded(const Substituted &s, syntax::NodeId e);
+    const Type *operandUnder(const Substituted &s, syntax::NodeId e) const;
+    std::size_t plainRecord(syntax::NodeId call) const;
     // The first thing a read body holds apart, or empty; `calls` takes each dependent-name call's function, by its node.
     std::string substShape(syntax::NodeId body, const Substituted &s, std::map<std::uint32_t, std::size_t> *calls,
                            std::map<std::uint32_t, const Type *> *members, std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns,
                            std::vector<syntax::NodeId> *requests, std::map<std::uint32_t, Deleted> *deletes,
                            std::map<std::uint32_t, std::size_t> *addresses);     // requests: calls a function template answers
+    bool ownEnumerator(syntax::NodeId id, const Substituted &s);
     std::string scopedAddress(const std::pair<const Type *, std::string> &scope, const Substituted &s, std::size_t *chosen);
     const Type *boundObjectType(syntax::NodeId id, const Substituted &s, bool classBound, bool *unnamed);     // boundObject's class
     const Type *memberElement(syntax::NodeId member, const Substituted &s) const;     // `o.p[i]`'s class, of a bound object's member
@@ -363,11 +389,13 @@ public:
     const Type *autoFrameType(const FrameEvent &d, const Substituted &s);     // the same at a read frame's 'd'
     std::string boundAssign(syntax::NodeId id, const Substituted &s, bool classBound,
                             std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns, std::vector<std::uint32_t> *byCall);
+    std::string assignedValue(syntax::NodeId id, const Type *to, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                              std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns);
     std::string assignOperator(const Type *cls, bool moved, syntax::NodeId v, std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns);     // why `a = b` replays (R5-d)
     std::string boundOperator(syntax::NodeId id, const Substituted &s, bool classBound, std::map<std::uint32_t, std::size_t> *calls,
                               std::map<std::uint32_t, const Type *> *members);     // why `a == b` replays (R5-d)
     std::string boundUnary(syntax::NodeId id, const Substituted &s, bool classBound, std::map<std::uint32_t, std::size_t> *calls,
-                           std::map<std::uint32_t, const Type *> *members);     // why `*a` replays (R5-d step 13)
+                           std::map<std::uint32_t, const Type *> *members, const Type *object = nullptr, bool lvalue = true);     // why `*a` replays (R5-d step 13)
     std::string derefDeduced(syntax::NodeId id, const Substituted &s, bool classBound);     // DeducedCall: `*i == *j` asked once made (m8r5e67)
     std::string operatorOperands(syntax::NodeId id, const Substituted &s, bool classBound, std::vector<const Type *> *argTypes,
                                  bool *prvalue = nullptr, bool *leftPrvalue = nullptr);
@@ -377,13 +405,18 @@ public:
                                bool rightPrvalue = false, bool leftPrvalue = false, bool selfRef = false);
     const Type *boundObjectClass(syntax::NodeId member, const Substituted &s) const;     // `o.m`'s class where `o` is of one bound
     const Type *fixedLvalueClass(syntax::NodeId id);     // an lvalue of a class no binding changes, its type
-    const Type *fixedObjectClass(syntax::NodeId member) const;     // `o.m`'s class where no binding changes `o`'s type
+    const Type *fixedObjectClass(syntax::NodeId member);     // `o.m`'s class where no binding changes `o`'s type
     std::size_t thrownCopy(syntax::NodeId id) const;
+    std::string thrownInfo(const Type *t, std::size_t pos, bool thrown = true);
+    void thrownObject(const Type *cls, std::uint32_t pos);
+    std::string caughtUnder(syntax::NodeId id, const Substituted &s);
     std::string thrownInfo(syntax::NodeId id);     // Microsoft's ThrowInfo for a made throw, finished in the unit; what keeps it, or nothing     // a throw's copy, the read's: its constructor; npos - 1 bytes; npos none
     std::size_t fixedTemporary(syntax::NodeId call) const;     // `E(a)`, E no binding changes: the read's constructor
     std::size_t fixedStaticCall(syntax::NodeId call) const;     // `C::f(a)`, C no binding changes: the read's function
     const Type *overReadObject(syntax::NodeId member, const Substituted &s);     // `a.m`'s, `a` of a class read over the parameters
     const Type *pointerCallee(syntax::NodeId call, const Substituted &s) const;     // `o.fp(x)`'s function type (R5, m8r5e16)
+    const Type *memberPointerHeld(syntax::NodeId id) const;
+    const Type *memberPointerCalled(const Type &f) const;
     // [expr.cond]/7: `c ? p : 0` - the pointer arm's type when the other is a literal 0 or a nullptr_t, else null (m8r5e18).
     static const Type *pointerBesideNull(const syntax::Tree &st, syntax::NodeId cond, const Type *x, const Type *y);
     static bool zeroLiteral(const syntax::Tree &st, syntax::NodeId id);     // an integer literal whose value is 0
@@ -412,15 +445,17 @@ public:
     // R5-f (m8r5f4): a copied return's constructor and its type, `T *` first, by the `return` node; the read's frame it asks.
     std::map<std::uint32_t, std::pair<std::string, const Type *> > *returnsHeld_ = nullptr;
     const std::vector<FrameEvent> *returnFrames_ = nullptr;
-    std::size_t bodyOpen_ = static_cast<std::size_t>(-1);     // the function door's body `{` while its walk runs, else -1
+    std::size_t bodyOpen_ = static_cast<std::size_t>(-1);     // the body's `{` while its walk runs, else -1
     const Type *readReturns_ = nullptr;     // that body's return type as the read declared it, before the binding
     std::string returnsCopied(syntax::NodeId body, const Substituted &s, std::vector<std::uint32_t> *operators);     // the function door's: why a by-value class replays
     std::set<std::uint32_t> returnedCasts_;     // `return To(r)`'s casts returnsCopied let through: layFrame's 'P' lays their temporaries
     std::string returnCopy(const Type *obj, int what, int serial, const Type *declared, bool deref, syntax::NodeId ret);
     const char *memInitShape(syntax::NodeId init, const Type *cls) const;     // a mem-initialiser's, for the census (R5-m)
     std::string newShape(syntax::NodeId id, const Substituted &s);     // a `new`'s or `delete`'s form and type, for the census (R5-i)
-    bool boundNew(syntax::NodeId id, const Substituted &s, std::map<std::uint32_t, Deleted> *deletes) const;     // made from the read's facts
-    bool valuePlaced(syntax::NodeId id, const Type *u, std::map<std::uint32_t, Deleted> *deletes, bool placed = true);     // `new (p) T()`, `new T()`
+    bool boundNew(syntax::NodeId id, const Substituted &s, std::map<std::uint32_t, Deleted> *deletes);     // made from the read's facts
+    bool valuePlaced(syntax::NodeId id, const Type *u, std::map<std::uint32_t, Deleted> *deletes, bool placed = true, bool zeroed = true);     // `new (p) T()`, `new T()`
+    bool boundArray(syntax::NodeId id, const Substituted &s, std::map<std::uint32_t, Deleted> *deletes);
+    void arrayLoops(std::map<std::uint32_t, Deleted> *deletes);
     bool boundPlaced(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                      std::map<std::uint32_t, Deleted> *deletes);     // `new (p) T(v)` of a bound class
     bool boundClassNew(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -445,28 +480,51 @@ public:
     bool functorCallee(syntax::NodeId callee, const Substituted &s) const;     // a data member or local of a class under the binding
     const Type *resultClass(syntax::NodeId member, syntax::NodeId inner, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                             const std::map<std::uint32_t, const Type *> &members, bool *temporary, bool through = true) const;     // `f().m`'s class (R5-c step 25)
+    std::string scalarMemberCall(syntax::NodeId call, const Substituted &s, const Type *obj, const std::string &name, const std::string &on,
+                                 std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members);
     std::string implicitMemberCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                                    std::size_t *chosen, const Type **full, syntax::NodeId use = syntax::NodeId());     // why `f(x)` on `this` replays (R5-c)
+    int virtualSlot(const Signature &f, const Type *object) const;
     bool foundMembers(syntax::NodeId callee) const;     // the definition's lookup found members alone ([temp.dep.candidate])
     bool overScopedCall(syntax::NodeId call) const;     // an argument is a scoped call, asked after the walk
+    bool dependentStaticCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                             const Type *cls, std::size_t *chosen);
     std::string dependentMemberCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                                     std::size_t *chosen, const Type **full);     // why such a `f(t)` replays, or empty (R5-c step 12)
     int bodyThis_ = -1;     // the made member body's `this`: 1 const, 0 not, -1 no member body (R5-c step 12)
     const Type *bodyOwner_ = nullptr;     // an ordinary class whose member template's body is made (madeMemberTemplate)
     std::string valueCast(syntax::NodeId id, const Substituted &s,
                           const std::map<std::uint32_t, std::size_t> *calls = nullptr);     // why a cast to no reference replays, or empty
+    // `T::s`, the bound class's static member, or `B<T>::m`, a base's data member at `offset` (-1 for a static).
+    struct Named { const Type *type, *owner; std::string symbol; bool isVolatile; int offset; };
     std::vector<std::uint32_t> *castsHeld_ = nullptr;     // R5-h step 30: `(T *)f(n)` held until f is chosen (R5-e: `T(f(n))` too)
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *arrowsHeld_ = nullptr;     // the function door's Bound::arrows
     std::map<std::uint32_t, std::pair<long long, const Type *> > *enumeratorsHeld_ = nullptr;     // and its Bound::enumerators
+    std::map<std::uint32_t, Named> *namesHeld_ = nullptr;     // and its Bound::names
+    std::map<std::uint32_t, const Type *> *paramsHeld_ = nullptr;     // and its Bound::params
+    std::map<int, const Type *> *paramSerialsHeld_ = nullptr;
+    bool baseMemberNamed(const Type *made, const Type *in, const std::string &name, syntax::NodeId id);
+    std::vector<std::uint32_t> *casesHeld_ = nullptr;     // R6: a function body's `case` over a parameter, folded once valueShape ran
     std::map<std::uint32_t, const Type *> *plainsHeld_ = nullptr;     // and its Bound::plains
     Copies *copiesHeld_ = nullptr;     // and its Bound::copies
+    std::map<std::uint32_t, HandlerMade> *handlersHeld_ = nullptr;     // and its Bound::handlers
+    std::map<std::uint32_t, std::pair<std::string, TypeId> > *thrownHeld_ = nullptr;     // and its Bound::thrown
+    std::map<std::uint32_t, int> *slotsHeld_ = nullptr;     // and its Bound::slots
+    std::set<std::uint32_t> *stepsHeld_ = nullptr;     // and its Bound::steps
+    bool basedOn(const Type *from, const Type *to) const;
+    bool referenceCast(syntax::NodeId id, const Type *to, const Substituted &s);
     bool plainTemporaryClass(const Type *cls) const;     // `C()` its zeroed bytes, the parser's plain temporary
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *convertsHeld_ = nullptr;     // m8r5k29: the function door's Bound::converts
     std::unordered_map<std::uint32_t, const Type *> operandTypes_;     // `s[j].label == t`: an operand typed after the walk
     std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *returnsConverted_ = nullptr;     // m8r5e82: either door's, a return's constructor
+    bool discardedLocal(syntax::NodeId operand, const Type *to) const;
     std::string classCast(const Type *v, const Type *to, syntax::NodeId operand);     // `(bool)a` by a's conversion function
     std::string notConverted(syntax::NodeId id, const Substituted &s);     // m8r5k37: `!a` the same way
+    bool rvalueResult(syntax::NodeId member, const std::map<std::uint32_t, std::size_t> &calls, const std::map<std::uint32_t, const Type *> &members) const;
+    bool resultMemberHeld(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                          const std::map<std::uint32_t, const Type *> &members) const;
     std::string castsAfter(const Substituted &s, std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members,
+                           std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns,
                            const std::vector<std::uint32_t> &held);     // those asked again over the chosen calls
     std::string resultMemberCall(syntax::NodeId call, syntax::NodeId inner, const Substituted &s, std::map<std::uint32_t, std::size_t> *calls,
                                  std::map<std::uint32_t, const Type *> *members);
@@ -476,6 +534,17 @@ public:
     std::string passedFits(const std::map<std::uint32_t, std::size_t> &calls, const Passed &p) const;
     std::string passedAfter(const std::map<std::uint32_t, std::size_t> &calls, const std::vector<Passed> &held) const;
     std::string pointerCallsBind(syntax::NodeId body, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls);
+    struct LateOperand { syntax::NodeId op; std::string why; };     // an operator over it, and its refusal where it is a class's
+    bool lateReturn(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                    const std::map<std::uint32_t, const Type *> &members);
+    bool lateAssign(syntax::NodeId id, const Substituted &s, bool classBound, std::map<std::uint32_t, std::size_t> *calls,
+                    std::map<std::uint32_t, const Type *> *members, std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns);
+    bool scalarMember(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                      const std::map<std::uint32_t, const Type *> &members, const Type *from, bool reached = false);
+    bool scalarOperator(syntax::NodeId op, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                        const std::map<std::uint32_t, const Type *> &members);
+    bool vaBuiltin(syntax::NodeId id) const;
+    const Type *vaRead(syntax::NodeId id, const Substituted &s) const;
     const Type *armUnder(syntax::NodeId arm, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                          const std::map<std::uint32_t, const Type *> &members, bool *lvalue);     // a `?:` arm's type (R5-g)
     std::string conditionalShape(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -494,17 +563,22 @@ public:
     const Type *arrayLocal(syntax::NodeId id, const Substituted &s);     // a scalar local by name (operatorOperands)
     bool overRead(const Type *read) const;     // a read type over the parameters: a class it names comes from the binding
     // Slice 2f: each value-dependent name of a read worth its value under `values`, by node; why it is not, or empty.
-    std::string valueShape(syntax::NodeId body, const Specialization &sp, std::map<std::uint32_t, std::size_t> *values) const;
+    void ownValue(syntax::NodeId id, const Type *own, std::map<std::string, int> *params) const;
+    std::string valueShape(syntax::NodeId body, const Specialization &sp, const Substituted &s, std::map<std::uint32_t, std::size_t> *values, std::map<std::string, long long> *laid, int lengths,
+                           const Type *own = nullptr) const;
     bool foldUnder(syntax::NodeId id, const std::map<std::string, int> &params, const std::map<std::string, int> &consts,
-                   int depth, long long *out) const;
+                   int depth, long long *out, const Substituted *sized = nullptr) const;
+    std::string boundsUnder(syntax::NodeId body, const Specialization &sp, Substituted *s, const Type *own = nullptr) const;     // a local's bound as written, folded
+    static std::string writtenBound(int k) { return "[" + std::to_string(k) + "]"; }     // its key in Substituted::bounds, no member's name
     std::string dependentCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                               std::size_t *chosen);                                // why it waits, or empty
+    bool variadicTakes(std::size_t which, const std::vector<const Type *> &argTypes) const;
     std::string qualifiedCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                               std::size_t *chosen);                                // `ns::f(x)` over the definition's set (R5-c)
     std::string adlOnlyCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                             std::size_t *chosen);                                  // `f(x)` the definition found nothing for (R5-c)
     std::string scopedCall(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
-                           std::size_t *chosen);                                   // `order::less(x)`, `KeyOf::get(x)`: a static (R5-c)
+                           std::size_t *chosen, const Type **full);                                   // `order::less(x)`, `KeyOf::get(x)`: a static (R5-c)
     bool fixedArguments(syntax::NodeId call, std::vector<const Type *> *argTypes) const;     // [temp.nondep]: the read's deduced parameters
     std::string templateCandidates(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> *calls = nullptr);    // a function template deduced at the instantiation
     std::string explicitUnder(syntax::NodeId call, const Substituted &s, std::vector<const Type *> *written);
@@ -551,6 +625,8 @@ public:
                            std::map<std::uint32_t, std::size_t> *calls, Needing *needing,
                            std::map<std::uint32_t, const Type *> *members = nullptr);     // each requestCall, in the doors' order
     const std::vector<TemplateDecl> *ownMemberTemplates(syntax::NodeId call) const;
+    bool templatesBeside(syntax::NodeId call, const Substituted &s) const;
+    void makeTemplatesBeside(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls);
     std::string ownMemberTemplateCall(const std::vector<TemplateDecl> &set, syntax::NodeId call, const Substituted &s,
                                       const std::map<std::uint32_t, std::size_t> &calls, std::size_t *chosen, const Type **full);
     // `calls` the body's records so far, null before any is asked: an argument that is a call then waits for its request.
@@ -576,7 +652,21 @@ public:
     void symbolUsed(const std::string &read);     // the function of the read's symbol under the binding, marked used
     std::size_t functionOf(const std::string &read) const;     // the unit's function of the read's symbol under the binding, or its count
     std::vector<std::string> readChosen(syntax::NodeId id) const;     // the functions the read chose at a non-dependent operator, arrow or conversion
+    std::vector<std::string> readBuilt(syntax::NodeId id) const;      // the constructors and destructors of the class values the read made there
     std::map<std::size_t, syntax::NodeId> readBody_;            // a function template's read body, by its `afterParams`
+    std::map<std::string, std::string> madeDisplay_;     // a made member template's specialization as a debugger names it, by its symbol
+    std::map<std::size_t, const Type *> aliasRead_;             // an alias template's type-id as its read declares it, by its `aliasAt`
+    std::map<std::size_t, const Type *> outOfLineClass_;     // R6: the class an out-of-line member's read re-read, by its start
+    std::string madeStatic(const Specialization &cls, const TemplateDecl::OutOfLine &o, const Substituted &given);
+    std::string madeStored(const Specialization &cls, const TemplateDecl::OutOfLine &o, const Substituted &given, const std::string &tag,
+                           const Type *owner, const Type::StaticMember &m);
+    std::string builtStored(syntax::NodeId var, const Type *cls, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                            std::size_t *chosen);
+    std::string storedValue(syntax::NodeId value, const Type::StaticMember &m, std::string *address);
+    bool staticValue(syntax::NodeId id, const Specialization &cls, const Type *owner, const Substituted &s, std::size_t at, Init *out);
+    std::map<std::size_t, std::size_t> outOfLineOverload_;     // R6: an out-of-line constructor's place among its class's, by its start
+    std::set<std::uint32_t> resultsWritten_;     // each `f(x).m` castsAfter asks that is written to where it stands
+    std::map<std::pair<std::string, const Type *>, const Type *> unnamedMade_;     // an unnamed one, by the read's
     std::map<std::string, const Type *> localsMade_;     // a read's local class, by instance symbol and its read tag
     const Type *shapedClosure_ = nullptr;     // while memberShape asks a lambda's call operator: the read's closure
     // A body over a type pack read again for one length of it (readArity), kept by arityKey: the pack's members
@@ -591,11 +681,13 @@ public:
     std::map<std::string, CoveredPick> coveredPick_;
     std::map<std::string, Substituted> arityCovered_;     // by tag: coveredFor's
     const Substituted &coveredFor(const Specialization &cls, const Substituted &s);
+    Substituted outOfLineFor(const Specialization &cls, const Substituted &s, std::size_t start);
     std::size_t memberShift_ = 0;     // while a member body of such a class is made: its read's key past the template's own
     std::size_t readOf(const PendingBody &body) const { return body.start + memberShift_; }
     syntax::NodeId arityRead(syntax::NodeId read, syntax::NodeId replay);
     int classArityDiffers(syntax::NodeId read, syntax::NodeId replay) const;
     std::size_t readAt(const Specialization &sp) const;
+    static bool lengthRead(const TemplateParam &p);
     const Packs *arity_ = nullptr;
     std::size_t readShift_ = 0;
     std::set<std::size_t> arityTried_;
@@ -620,14 +712,28 @@ public:
     std::map<std::string, std::string> readSymbol_;     // a covered class's, which its bodies' records are typed by (Typer::record)
     const std::string &symbolUnder(const std::string &symbol) const;     // readSymbol_'s for a read member's, else `symbol`
     bool overRead(const Substituted &s, const Type *t) const;     // a class the read named over its parameter, the map lacks
+    const Type *nestedUnder(const Substituted &s, const Type *t) const;
+    void befriendsUnder(const Type *read, const Type *made);
+    std::size_t slotTaken(const std::string &tag, const Signature &f);
+    void slotFromRead(const std::string &tag, const Signature &f, const VSlot *written, std::size_t at);
+    void nestedStand(std::size_t start, const Type *made, Substituted *s) const;
+    void declareNested(std::size_t start, const Type *made);
+    Type *namedEnum(const Type *within, const std::string &tag);
+    bool memberBounds(std::size_t start, const Substituted &s, const std::vector<TemplateParam> &params, const std::vector<long long> &values,
+                      std::map<std::string, long long> *bounds);
+    bool boundFolds(std::uint32_t node, const Type *in, const Substituted &s, const std::vector<TemplateParam> &params,
+                    const std::map<std::string, long long> &named, long long *v);
+    void ownNested(const std::string &tag, Substituted *s) const;
     void readStands(std::size_t start, const Type *made, Substituted *s) const;     // the read class, and one declared apart, for `made`
     int offsetUnder(const Substituted &s, const Type *owner, const std::string &spelled, int offset) const;     // a read member's in `s`'s class
+    bool foldsAsValue(const Type *t) const;
+    const Type *memberUnder(const Substituted &s, const Type *owner, const std::string &spelled) const;     // its type there
     // Slice 2b: a covered specialization's read body and its parameters' types, by symbol; what the lowering made of each.
     struct RangeMade { std::size_t begin = 0, end = 0; const Type *beginType = nullptr, *endType = nullptr, *iter = nullptr; };     // R5: rangeEnds'
     const Type *boundMemberRange(syntax::NodeId range, const Substituted &s) const;
     std::string rangeEnds(syntax::NodeId range, const Substituted &s, RangeMade *out);
     struct Bound { syntax::NodeId read; Substituted s; std::map<std::uint32_t, std::size_t> calls, values; std::map<std::uint32_t, const Type *> members;
-                   std::map<std::uint32_t, std::pair<std::string, const Type *> > assigns; bool folds = false, throws = false;
+                   std::map<std::uint32_t, std::pair<std::string, const Type *> > assigns; bool folds = false;
                    std::map<std::uint32_t, Deleted> deletes;     // deletes: `delete p` of a class, by its node
                    Copies copies;     // a member call's class temporary passed by value: the constructor that copies it, by the argument's node
                    std::vector<std::size_t> shapeUses;     // what substShape itself marked used (an exception object's copy, a temporary's destructor)
@@ -636,19 +742,31 @@ public:
                    std::map<std::uint32_t, std::pair<std::size_t, const Type *> > converts;     // m8r5k29: a cast's class operand's conversion
                    std::map<std::uint32_t, std::pair<std::size_t, const Type *> > arrows;     // `it->m`: the operand's operator->
                    std::map<std::uint32_t, std::pair<long long, const Type *> > enumerators;     // `T::e`: an enumerator of the bound class
+                   std::map<std::uint32_t, HandlerMade> handlers;     // `catch (T x)`, by its node
+                   std::map<std::uint32_t, std::pair<std::string, TypeId> > thrown;     // `throw x` of a class: its copy constructor, by position
+                   std::map<std::uint32_t, int> slots;     // a virtual member call: its slot in the table of its object's class
+                     std::map<std::uint32_t, Named> names;     // `T::s`, `B<T>::m`: a name the read left to the binding
+                     std::set<std::uint32_t> steps;     // a call's argument converted to a base's pointer or reference at a nonzero offset
+                   std::map<std::uint32_t, const Type *> params;     // a parameter's `var` the binding does not carry: the made function's own
+                   std::map<int, const Type *> paramSerials;     // and by the parameter's serial, for its names
                    std::set<std::uint32_t> inPlace;     // m8r5k46: `return f(...);` the read recorded no form for - buildReturned's form 2
+                   std::set<std::uint32_t> named;     // namedReturn's local, by its `var`, and each `return` of it - buildReturned's form 1
                    std::map<std::uint32_t, std::size_t> addresses;     // `&C<T>::f`: the static member function named, by the name and its `&`
                    std::map<std::uint32_t, const Type *> plains;     // `C<T>()` of a class no constructor builds, by the call and its callee
                    std::map<std::uint32_t, RangeMade> ranges;     // a range-for over a dependent range, by its `for`
+                   std::map<std::string, long long> laid;     // a static const int local's value over the parameters, by the read's symbol
                    std::vector<PendingBody> closures; };     // each lambda's call operator, made before the body (madeMember)
-    std::string inPlaceReturns(syntax::NodeId body, const Substituted &s, Bound *made) const;
+    std::size_t bodyBrace(std::size_t at, bool *trailing = nullptr) const;
+    std::string namedReturn(syntax::NodeId body, std::size_t open, const Substituted &s, Bound *made);
+    std::string inPlaceReturns(syntax::NodeId body, const Substituted &s, Bound *made);
     std::string rangesMade(syntax::NodeId body, const Substituted &s, Bound *made);
     bool inPlaceCallee(const Bound *b, std::uint32_t callee) const;
+    bool holdsResult(const FrameEvent &d, std::uint32_t callee) const;
     std::string staticUnder(const Substituted &s, const Type *owner, const std::string &symbol, bool folded, bool tls, syntax::NodeId id, Bound *made);
     // calls: callee and call nodes; values: 2f's folds, each + 2^31; members: a member call's function type, `this` first;
     // assigns: `a.m = b.m`'s operator= (Parser::assignCalls_'s fact), by the value's node; folds: 3R-d's, each value on its node;
-    // throws: a noexcept member's deduced call that may throw - [except.spec]/9's wrap where the body lays no pads (m8r5e11)
     std::map<std::string, Bound> bound_;
+    bool caseLabels(const std::vector<std::uint32_t> &cases, Bound *made) const;
     bool madeConstant(const Bound &b, syntax::NodeId id, int depth, bool *sized, long long *out) const;     // R5: foldUnder's over constantOf
     std::map<std::string, Substituted> coveredClass_;      // slice 3b, step 2: a covered class's binding, by its tag
     // While the function door asks a body's shape: its binding, and each id the id step made over it at first need (R1, m8r1k).
@@ -673,8 +791,13 @@ public:
                     const std::vector<std::pair<PendingBody, std::string> > &held, std::size_t functionsFrom, std::size_t typedefsFrom);     // 3R-g
     std::string classBefore(std::size_t start, const std::vector<TemplateParam> &params, const std::vector<const Type *> &binding, Substituted *s,
                             std::vector<const Type *> *wanted = nullptr);
-    void laidFromRead(const Type *read, const Substituted &s, ClassLaidOut *laid) const;
-    std::vector<Type::BaseSpec> basesUnder(const Type *read, const Substituted &s, BasesLaid *bases, const std::string &seed = std::string()) const;
+    void laidFromRead(const Type *read, const Substituted &s, Type *type, ClassHead &head, bool anyVirtual, ClassLaidOut *laid) const;
+    const Type *unionUnder(const Type *read, const Substituted &s) const;
+    bool overridesOther(const std::string &tag, const Signature &f);
+    const Member *bitField(syntax::NodeId id, const Substituted &s) const;
+    bool bitFieldRead(syntax::NodeId user, syntax::NodeId of, const Substituted &s);
+    LaidClass laidAs(const Type *read) const;
+    std::vector<WrittenBase> writtenUnder(const Type *read, const Substituted &s) const;
     std::string vtableHeld(const std::string &readTag, const std::string &tag, const std::map<std::string, std::string> &symbols) const;
     std::map<std::size_t, ReadHead> readHeads_;     // R3 3R-j: by start, its pack and alignas as the read took them
     std::string fromReadWhyNot(std::size_t start) const;     // step (1): what a class made from the read cannot carry yet, by name
@@ -688,7 +811,7 @@ public:
                        const std::vector<long long> &values, const std::string &enums);     // 3R-d's census: the read's node folded
     bool staticFolded(syntax::NodeId init, const Type *owner, const Substituted &s, const std::vector<TemplateParam> &params,
                       const std::map<std::string, long long> &named, const std::string &enums, long long *out, std::size_t makeAt = 0,
-                      long double *dout = nullptr, ConstObject *oout = nullptr);
+                      long double *dout = nullptr, ConstObject *oout = nullptr, const Type **typed = nullptr);
     bool staticBefore(std::uint32_t init, const Type *owner, const Substituted &s, const std::vector<TemplateParam> &params,
                       const std::vector<long long> &values, const std::string &enums, long long *out, std::size_t at,
                       long double *dout = nullptr, ConstObject *oout = nullptr);     // staticsFromRead's fold; `dout` a floating one's, `oout` an object's
@@ -766,6 +889,21 @@ public:
     std::vector<Function> readFns_;
     std::map<std::size_t, std::size_t> readFnAt_;
     void keepRead(std::size_t at, const Function &f);
+    // A read's static local: what named it (Linkage::staticSymbolIn's) and, laid as data, its object - a made function's own by them.
+    // valued: a const int over the parameters; typed: of a type over them, a scalar's zero under the binding
+    struct ReadStatic { std::string symbol, name; int block; bool named, data, threadLocal, valued, typed; Global laid; syntax::NodeId sized; };
+    std::vector<ReadStatic> readStatics_;
+    void staticNamed(const std::string &symbol, const std::string &name, int block, bool named);
+    int staticAt(const std::string &symbol) const;     // its place in readStatics_ from 1; 0 where the read named none
+    void staticLaid(const Global &g, bool valued, bool typed, syntax::NodeId init);
+    bool holdsParameters(syntax::NodeId e) const;
+    bool staticMakes(syntax::NodeId var) const;
+    struct StaticMade { std::string read, made; const Type *type; };
+    std::vector<StaticMade> staticsUnder(const std::vector<FrameEvent> &read, const std::string &owner, bool shared, const Substituted &s);
+    std::map<std::string, std::map<std::string, std::string> > madeStatics_;     // a made function's: each one's own symbol, by the read's
+    const std::string &staticLocalUnder(const std::string &made, const std::string &read) const;
+    static const Function &definedBy(const std::vector<Function> &fns);
+    const Signature *virtualDestructor(const std::string &symbol) const;     // the virtual destructor of that symbol, or null
     // A read's capturing closure (Parser::lambdaExpression): its call operator's function, body and frame steps, by its first token.
     bool keepsClosures() const { return substitute_; }
     void keepClosure(std::size_t start, const Function &f, syntax::NodeId body, const std::vector<FrameEvent> &steps) {
@@ -789,21 +927,37 @@ public:
     bool madeWithoutReplay(const Specialization &sp, const Substituted &s, int startAlign, int alignHad, std::string *why, const PendingBody *member = nullptr,
                            const std::vector<std::string> *guards = nullptr);
     std::map<std::size_t, std::pair<std::string, Substituted> > memberMade_;     // by start: a covered member body owed no replay, its symbol
+    std::string localsMade(syntax::NodeId body, const std::string &owner, const Specialization &cls, const std::vector<FrameEvent> &steps, Bound *made);
+    bool closuresMade(const std::string &symbol);
     bool madeMember(const PendingBody &body);           // in replayInlineBodies, in place of its topLevel: false replays it
-    bool astTarget() const;     // a target whose generator may walk the Ast body: a made member replays there
+    const Type *madeReturns_ = nullptr;     // the instance's declared return type while its read frame is laid
+    bool ofLocalClass(const std::string &symbol) const;
+    struct MadeReturns {
+        Templates *of;
+        const Type *was;
+        MadeReturns(Templates *t, const std::string &symbol);
+        ~MadeReturns() { of->madeReturns_ = was; }
+    };
     std::string foldsHeld(const std::string &symbol, std::vector<std::string> *held = nullptr) const;     // why a fold makes a held body ahead
+    bool enteredByFold(const std::string &symbol) const;
+    bool calledOn(syntax::NodeId body, syntax::NodeId call) const;
     bool heldBody(const std::string &symbol) const;     // a class specialization's member body still held for its batch
     struct BuiltBy { std::string symbol; const Type *signature; bool zeroed; bool defaulted; };     // zeroed: `: m()` by an implicit constructor
     typedef std::vector<std::pair<std::string, BuiltBy> > Built;     // by memberBuilt_ keys
+    std::string constexprMade(const PendingBody &body, const std::string &symbol, const Built &built, ConstexprMade *out) const;     // R6: empty = made
     std::string membersBuilt(const PendingBody &body, const std::string &symbol, Built *out, std::vector<std::string> *guards,
                              const Substituted &s, std::vector<std::string> *pads = nullptr);     // what the read builds members by
     std::string basesBuilt(const std::string &tag, const Type *cls, const Type *read, const std::string &symbol, Built *out,
                            std::vector<std::string> *guards, const std::map<std::string, syntax::NodeId> &named, const Substituted &s,
                            const Bound *bound, std::vector<std::string> *pads = nullptr);     // and its bases and vptrs by
+    std::string basesDestroyed(const std::string &tag, const Type *cls, const std::string &symbol, Built *out);     // a destructor's
+    std::pair<std::string, BuiltBy> baseDestroyed(const std::string &symbol, const Type *base, const Signature &d) const;
+    void vptrsStored(const std::string &tag, const Type *cls, const std::string &symbol);
     bool guardOwed(const Type *built, const Type *asRead) const;     // a pad the replay lays for it and the read did not
     std::size_t guardsOwed(const PendingBody &body, const Substituted &s) const;     // every such pad of a constructor, none stopping
     std::string memberConstructor(syntax::NodeId init, const Type *mc, const Substituted &s, const Bound &b, const Signature **chosen);
-    const Type *keptValue(syntax::NodeId e, const Bound &b) const;
+    const Type *typeUnder(syntax::NodeId e, const Bound &b);
+    const Type *keptValue(syntax::NodeId e, const Bound &b);
     bool boundByReference(syntax::NodeId arg, const Bound &b) const;
     std::string constructorFor(const Type *mc, const std::vector<const Type *> &argTypes, const std::string &what, const Signature **chosen,
                                const Ranking &how = Ranking());
@@ -820,14 +974,21 @@ public:
     bool valueInitBound(syntax::NodeId a, const Type *param) const;     // m8r5e81: `V()` bound by a `const V &` or `V &&`
     const Type *memberTypeCalled(syntax::NodeId callee, const Substituted &s);     // R5-e: the member type a callee names, or null
     const Type *temporarySignature(std::size_t f) const;     // R5-e: constructor `f`'s function type, `this` first
+    bool unbuilt(const Type *cls) const;
+    bool elementsBuilt(const Type *cls) const;
+    bool laidAlone(const Type *cls) const;
+    bool plainAggregate(const Type *cls) const;
+    bool fillsAggregate(syntax::NodeId var, const Type *cls, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
+                        const std::map<std::uint32_t, const Type *> &members);
     std::string ownedShape(syntax::NodeId var, const Type *cls, bool array, bool param) const;     // R5-e: a class local over the parameters
+    const Type *valueInitOf(syntax::NodeId a, const Substituted &s);
     std::string ownedLocal(syntax::NodeId var, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls, std::size_t *chosen);
     bool movedMember(syntax::NodeId init, const Type *mc, const Substituted &s) const;     // `: m(static_cast<M &&>(x))`
     std::string movedConstructor(const Type *mc, const Signature **chosen);     // the constructor that xvalue builds it by
     const Signature *constCopy(const Type *cls, const std::vector<const Type *> &argTypes) const;     // `C(c)`, c a const C lvalue
     bool templateDeduces(const std::string &key, const std::vector<const Type *> &argTypes);     // a constructor template a candidate
     std::vector<FrameEvent> guardedFrame(const std::vector<FrameEvent> &read, std::size_t guards) const;     // with the guards' slots
-    bool throwsWrapped(const Bound &b, std::size_t start, bool guarded) const;     // m8r5e11: Bound::throws's wrap, after layFrame
+    bool throwsWrapped(const Bound &b, std::size_t start, bool guarded) const;     // m8r5e11: a noexcept body's wrap, after layFrame
     std::string builtApart(const std::string &symbol, const Built &own) const;
     std::vector<std::string> builtFailed_;      // -check=templates: a covered body whose members' constructors differ, by place
     void memberNamed(const PendingBody &body, Function *g) const;     // its display name; a constructor's or destructor's alias
@@ -861,7 +1022,8 @@ private:
     struct OwedFormed { TemplateDecl mt; Owed w; std::size_t at; std::string made; };
     std::vector<OwedFormed> owedFormed_;
     const Signature *declareFormedMember(const TemplateDecl &mt, const Owed &w, const Type *formed, bool owe = true);
-    const Type *formedMember(const TemplateDecl &mt, const std::vector<const Type *> &binding, const std::vector<long long> &values, const Packs &packs);
+    const Type *formedMember(const TemplateDecl &mt, const std::vector<const Type *> &binding, const std::vector<long long> &values, const Packs &packs,
+                             std::size_t pos);
 public:
     std::string madeMemberTemplate(const TemplateDecl &mt, const Owed &w, std::size_t at);
     void replayOwedMembers();     // [temp.point]: the owed bodies of those chosen, at the unit's end

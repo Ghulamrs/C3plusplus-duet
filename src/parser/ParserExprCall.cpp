@@ -6,6 +6,7 @@
 #include "../Mangle.h"
 #include "../Source.h"
 
+#include <algorithm>
 #include <climits>
 #include <cstring>
 
@@ -743,6 +744,8 @@ ExprPtr Parser::completeCall(const std::string &name, const std::string &symbol,
     }
 
     int slot = returns->isStructOrUnion() ? allocateFrameSlot(returns) : 0;
+    if (patternBody_ && callee == nullptr && !returns->isStructOrUnion() && !returns->isReference() && dependentType(returns))
+        logFrame('N', returns, 0, frameSize_);     // a read's `T f()` by its symbol: this slot, where the binding makes T a class (a pointer's: 'I')
     int named = static_cast<int>(params.size());
 
     std::vector<int> argSlots(args.size(), 0);
@@ -1125,7 +1128,7 @@ bool Parser::memberReachable(const Type *n, const Type *decl, Access own) const 
 }
 
 // S8b: a member named through `object` from inside class `ctx` (or null) and function `fn`, asked of them alone -
-// the class itself, a class nested in it, a derived class for protected, a friend function; true is checkAccessible's yes.
+// the class itself, a class nested in it, a friend class, a derived class for protected, a friend function; true is checkAccessible's yes.
 bool Parser::accessibleIn(const Type *ctx, const std::string &fn, const Type *object, const Member &m) const {
     if (m.access == Access::Public) return true;
     const Type *owner = m.declaredIn != nullptr ? m.declaredIn : object;
@@ -1133,6 +1136,9 @@ bool Parser::accessibleIn(const Type *ctx, const std::string &fn, const Type *ob
     const Type *want = owner->unqualified();
     for (const Type *e = ctx; e != nullptr; e = e->enclosing())
         if (e->unqualified() == want) return true;
+    const std::map<std::string, std::vector<std::string> >::const_iterator classes = friendClasses_.find(want->tag());
+    for (const Type *e = classes != friendClasses_.end() ? ctx : nullptr; e != nullptr; e = e->enclosing())     // [class.friend]/2
+        if (std::find(classes->second.begin(), classes->second.end(), e->unqualified()->tag()) != classes->second.end()) return true;
     if (ctx != nullptr && m.access == Access::Protected && derivesFrom(ctx, want)) return true;
     std::map<std::string, std::vector<std::string> >::const_iterator it = friends_.find(want->tag());
     for (std::size_t i = 0; !fn.empty() && it != friends_.end() && i < it->second.size(); i++)

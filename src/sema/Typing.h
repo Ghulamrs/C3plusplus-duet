@@ -93,7 +93,7 @@ struct StaticGuard {
 };
 
 // One object of the init function (M3b.3): its `var` typed, its symbol, how it was built, and a template static's guard.
-struct DynamicInit { TypedId var; std::string symbol, once; StaticGuard built; };
+struct DynamicInit { TypedId var; std::string symbol, once, under; StaticGuard built; };     // under: the binding a made one's read is typed by
 
 // A `new` or `delete` as the parser built it (M3b.2): the global allocation function it called, the type made or freed,
 // the initialiser - 0 none, 1 value-initialised, 2 one value - and `why` where the SSA lowering may not take it.
@@ -172,6 +172,18 @@ private:
     std::vector<std::string> labels_;        // beside literals_: a string literal's label, else empty
 };
 
+// **A constexpr member made from its read** (R6): its body typed under the binding, which Constexpr's MadeRun runs.
+struct ConstexprMade {
+    struct Built { TypedId entry; int offset; TypeId type; std::string ctor; TypeId signature; };     // `ctor`: a class's, "$bytes" its copy
+    TypedTree tree;
+    TypeId cls, returns;                    // its class, for a name of a member; what it returns
+    bool hasThis = false;
+    std::vector<syntax::NodeId> params;     // each parameter's `var`, in order
+    TypedId value;                          // the one return's operand; none for a constructor
+    std::vector<Built> members;             // a constructor's, in the order the class declares them
+    std::map<std::uint32_t, TypeId> temporaries;     // the constructor's type of each `T(...)`, by its typed node
+};
+
 // **The census of what the typed tree covers** (M2.15): every function the backends emit, split into those whose body the
 // grammar read - each with a syntax root, found by symbol - and those the compiler wrote, counted by kind.
 struct Census {
@@ -213,6 +225,7 @@ public:
     // What Sema emits after the parse - a class's type_info - goes into `program`: parse()'s own local is gone by then.
     void emitInto(Program &program);
     std::string typeInfoSymbol(TypeId t) const;   // the type_info a catch of t names, Sema's; empty where none can be made
+    bool handlerMade(syntax::NodeId handler, HandlerMade &out) const;
     std::string unnamedCaught(syntax::NodeId handler) const;   // what an Itanium `catch (T)` with no name named; empty otherwise
     bool memberZeroed(const std::string &ctor, const std::string &member) const;   // `: m()` zeroes before its constructor
     int dynamicCast(syntax::NodeId cast, std::string &src, std::string &dst) const;   // 1 a runtime walk, 2 an upcast, 3 to void *, 0 none
@@ -236,6 +249,7 @@ public:
     void typeAggregateDefaults();   // what a braced list leaves to member initialisers ([dcl.init.aggr]/7, C++14)
     TypedId memberDefault(const std::string &ctor, const std::string &member) const;
     bool staticGuard(const std::string &symbol, StaticGuard &out) const;   // false where guardOnce built none
+    void loweringUnder(const std::string &binding) { lowered_ = binding; }
     bool dynamicInits(std::vector<DynamicInit> &out, bool tls);    // the init function's or __tls_init's, in order; false where one was not recorded whole
     bool guardedStatic(const std::string &symbol) const;  // a static local built at run time, under its guard   // a pack was expanded in the body: one node stands for its members   // Parser::scopedFunctions_'s bits, 0 for a body at file scope
     // The constructor the parser chose, in constructor `ctor`, for a member an entry at `pos` names (0: one the list leaves alone), and
@@ -316,11 +330,15 @@ private:
     const Type *literal(syntax::NodeId id);
     const Type *named(syntax::NodeId id, syntax::NodeId *decl);
     // Slice 2b: while a read body is typed, each template parameter's type is its argument's; else nothing is bound.
+    bool asking_ = false;
     std::string binding_;                                   // the symbol whose Templates::Bound is in force, empty for none
     std::string lowered_;     // the binding of the read typeBody last returned, which the lowering asks after binding_ is cleared
     TypeId bound(TypeId t) const;
     void scopedCheck(syntax::NodeId id, TypeId from) const;
     static const Type *autoType(const Parser &p, const std::string &binding, syntax::NodeId id);     // m8r5k47: an `auto` local's type
+    TypeId boundParam(syntax::NodeId id) const;
+    TypeId heldUnder(syntax::NodeId id, TypeId read) const;
+    static bool heldRecord(const Parser &p, const std::string &binding, syntax::NodeId id, TypeId was, TypeId owner, TypeId typed);
     TypeId boundValue(TypeId t) const;      // an expression's type under the binding (Templates::valueUnder)
     // Where two typed bodies differ for the lowering, empty if nowhere; a local's serial, a frame fact, is the replay's (`serials`).
     std::string typedApart(TypedId a, TypedId b, std::map<int, int> &serials, std::vector<std::pair<TypedId, TypedId> > &locals) const;

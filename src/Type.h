@@ -208,6 +208,14 @@ public:
     int boundParam() const {
         return kind_ == Kind::Array && length_ <= -2 ? static_cast<int>(-2 - length_) : -1;
     }
+    // A function read's local `int a[N + 1]`: the bound is its expression as written, by its place in Parser::localBounds_.
+    static const int boundWritten = 1 << 20;
+    int boundExpr() const { return boundParam() >= boundWritten ? boundParam() - boundWritten : -1; }
+    bool overWrittenBound() const {
+        for (const Type *t = unqualified(); t->isArray(); t = t->pointee()->unqualified())
+            if (t->boundExpr() >= 0) return true;
+        return false;
+    }
 
     // The expression a `Kind::DependentExpr` is `decltype` of, and whether it is spelled `Dt`.
     const DepExpr *dependentExpr() const { return kind_ == Kind::DependentExpr ? expr_ : nullptr; }
@@ -369,6 +377,7 @@ public:
     void setScoped() { scoped_ = true; }
     bool enumDefined() const { return cls().enumDefined_; }
     void setEnumDefined() { enumDefined_ = true; }
+    void setEnumUndefined() { enumDefined_ = false, enumerators_.clear(); }
 
     // **The namespace the template was declared in**, kept beside the bare name rather than folded
     // into it: `templateName_` is also the key `templates_` is looked up by, and that map is keyed
@@ -553,6 +562,7 @@ public:
         long long value = 0;
         bool isThreadLocal = false;   // `static thread_local`: one object per thread
         bool isVolatile = false;      // `static volatile`, as Member's
+        bool valueDependent = false;  // in a template's read: `value` its stand-in ([temp.dep.constexpr]/2)
     };
     const std::vector<StaticMember> &staticMembers() const {
         return cls().statics_;
@@ -689,6 +699,7 @@ public:
     static const int packMemberBase = 1 << 20;
     const Type *packMember(int param, std::size_t m);
     static bool isPackMember(const Type *t);
+    int packMemberParam(const Type *t) const;     // the parameter a pack member was made under, or -1
     // `auto`, before deduction has replaced it.
     const Type *deducedType();
     // `owner::name`, where owner is a pattern. Interned on the pair.

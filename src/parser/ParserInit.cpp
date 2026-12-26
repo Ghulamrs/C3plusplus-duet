@@ -371,6 +371,7 @@ void Parser::initZero(const std::string &name, std::vector<InitStep> &path,
 // [dcl.init.aggr]/8 for n objects of `type` from the path's on, in a local's list: past 64 bytes with nothing to
 // construct, one memset of their bytes, as a member's `= {}` (ParserClass.cpp) and `new T[n]()` are; else false.
 bool Parser::zeroRun(const std::string &name, std::vector<InitStep> &path, const Type *type, long long n, std::vector<Effect> &out) {
+    if (patternBody_ && dependentType(type)) return true;     // a read's: the binding's to size and fill
     const long long bytes = n * type->size(target_);
     if (!blockZero_ || bytes <= 64 || needsConstruction(type) || holdsMemberDefault(type) || type->isReference()) return false;
     const Type *voidPtr = types_.pointerTo(types_.get(Kind::Void));
@@ -511,6 +512,7 @@ void Parser::emitAggregate(const std::string &name, std::vector<InitStep> &path,
 
 void Parser::emitInit(const std::string &name, std::vector<InitStep> &path,
                       const Type *type, Init &in, std::vector<Effect> &out) {
+    if (patternBody_ && in.isList && !type->isComplete() && dependentType(type)) return;     // its members are the binding's
     // Value-initialisation, which for everything that reaches here is zeroing:
     // a class with a constructor to run never does, the declaration parser
     // takes that shape before an `Init` is built for it.
@@ -1158,7 +1160,7 @@ Parser::FunctionState Parser::enterInitFunction() {
 // part of the state struct, so they are moved by hand. The token index is put
 // back to where the initialiser ended, since the restore rewinds it.
 void Parser::leaveInitFunction(const FunctionState &outer, const std::string &symbol) {
-    if (initSink().size() > dynInitMark_) dynInits_.push_back(DynamicInit{ symbol, syntax::NodeId(), initSink().size() - dynInitMark_, tlsObject_ });
+    if (initSink().size() > dynInitMark_) dynInits_.push_back(DynamicInit{ symbol, syntax::NodeId(), initSink().size() - dynInitMark_, tlsObject_, false });
     (tlsObject_ ? tlsInitFrame_ : dynInitFrame_) = frameSize_;
     for (std::size_t i = initGuardMark_; i < guardSlots_.size(); i++)
         (tlsObject_ ? tlsInitGuards_ : dynInitGuards_).push_back(guardSlots_[i]);
@@ -1634,8 +1636,8 @@ void Parser::dynamicInitialiseScalar(const std::string &name, const std::string 
     leaveInitFunction(outer, symbol);
 }
 
-Kept Parser::guardTemplateMember(const std::string &symbol,
-                                    std::vector<Kept> built) {
+// The weak guard of a template's static member built before main, one for the program.
+std::string Parser::templateMemberGuard(const std::string &symbol) {
     const bool ms = target_.microsoftNames();
     const std::string guard = ms ? symbol + "$guard"
                                  : "_ZGV" + symbol.substr(symbol.compare(0, 2, "_Z") == 0 ? 2 : 0);
@@ -1645,6 +1647,13 @@ Kept Parser::guardTemplateMember(const std::string &symbol,
                                         std::vector<GlobalPiece>(), false,
                                         false, false });
     current_->module.data.globals.back().isInline = true;
+    return guard;
+}
+
+Kept Parser::guardTemplateMember(const std::string &symbol,
+                                    std::vector<Kept> built) {
+    const bool ms = target_.microsoftNames();
+    const std::string guard = templateMemberGuard(symbol);
     // The first byte is what Itanium reads; the whole int on Microsoft.
     const Type *readAs = types_.get(ms ? Kind::Int : Kind::UChar);
     Var *seen = Var::global(guard);
@@ -1671,6 +1680,38 @@ Kept Parser::guardTemplateMember(const std::string &symbol,
         body.push_back(std::move(built[i]));
     return ifStatement(std::move(fresh), Kept(std::move(body)),
                           Kept());
+}
+
+// A pointer or reference member of a template that holds the address of a whole object, a function or a string.
+void Parser::defineStaticAddress(const std::string &full, const Type *owner, const Type::StaticMember &member, const std::string &address, Program &program) {
+    const bool reference = member.type->isReference();
+    const Type *slot = reference ? types_.pointerTo(member.type->referent()) : member.type;
+    program.module.data.globals.push_back(Global{ full, member.symbol, slot, std::vector<GlobalPiece>(1, GlobalPiece{ 0, slot->size(target_), 0, address }),
+                                      true, false, !reference && member.type->isConst() });
+    program.module.data.globals.back().isInline = owner->isSpecialization();
+}
+
+// A template's static member stored before main from its read `var`, typed under the binding its symbol keys (Templates::madeStored).
+void Parser::storeStaticObject(const std::string &full, const Type *owner, const Type::StaticMember &member, syntax::NodeId var, Program &program) {
+    const std::string &symbol = member.symbol;
+    const bool reference = member.type->isReference();
+    const FunctionState outer = enterInitFunction();
+    if (staticGuards_.count(symbol) != 0) {
+        Declared d;
+        d.name = full;
+        d.type = member.type;
+        d.pos = syntaxTree_.node(var).loc;
+        std::vector<Effect> registered;     // the lowering's to make (staticConstruction); only the helper is wanted here
+        registerDestruction(d, symbol, target_.microsoftNames() ? linkage_.atexitHelperName(symbol + "@") : std::string(), registered);
+    }
+    if (!reference && owner->isSpecialization()) templateMemberGuard(symbol);
+    initSink().push_back(Kept());
+    leaveInitFunction(outer, symbol);
+    dynInits_.back().var = var;
+    dynInits_.back().made = true;
+    program.module.data.globals.push_back(Global{ full, symbol, reference ? types_.pointerTo(member.type->referent()) : member.type,
+                                      std::vector<GlobalPiece>(), false, false, false });
+    program.module.data.globals.back().isInline = owner->isSpecialization();
 }
 
 void Parser::dynamicInitialiseStaticMember(const std::string &name,

@@ -1,0 +1,2 @@
+x86_64-linux  clang 19 spells a non-type parameter of dependent type TnT_, which cxx1, cl and earlier clangs do not (tests/open/names-register.txt): the three `mixed`, and nothing else.
+arm64-darwin  the same three.

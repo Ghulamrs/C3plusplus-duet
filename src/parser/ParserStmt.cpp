@@ -511,6 +511,7 @@ Kept Parser::declarationBody() {
             const std::size_t mine = locals_.size() - 1;
             Init dynamic;
             bool dependentInit = false;
+            syntax::NodeId laidFrom;
             if (parenInit || consume("=") || atBracedInitialiser(d.name)) {
                 OverloadTarget hold(*this, d.type);
                 Init in = parenInit ? parenthesisedInitialiser(d)
@@ -519,11 +520,14 @@ Kept Parser::declarationBody() {
                     d.type = types_.arrayOf(d.type->pointee(),
                                             inferredLength(in, d.type->pointee(), d.pos));
                 dependentInit = d.type->isConst() && valueDependentRead(syn(in.value));
+                if (in.value != nullptr) laidFrom = in.value->syntax();
                 const sema::Constexpr::StandIn standIn(constant_, dependentInit);
                 // [stmt.dcl]/4: one that is not a constant expression is initialised the
                 // first time control passes, under the guard a constructor gets; a constant
                 // stays data, and `constexpr` keeps its demand for one.
-                if (quals.isConstexpr || staticallyInitialisable(d.type, in)) {
+                if (patternBody_ && dependentType(d.type)) {
+                    hasInit = true;     // a read's, of a type over the parameters: laid under each binding (Templates::madeWithoutReplay)
+                } else if (quals.isConstexpr || staticallyInitialisable(d.type, in)) {
                     flattenInit(d.type, in, 0, pieces);
                     hasInit = true;
                 } else {
@@ -549,6 +553,7 @@ Kept Parser::declarationBody() {
             current_->module.data.globals.back().isInline = sharedStaticLocal(symbol);
             current_->module.data.globals.back().align = quals.alignAs;
             current_->module.data.globals.back().isThreadLocal = quals.isThreadLocal;
+            if (patternBody_ && dynamic.value == nullptr && !dynamic.isList) tmpl_.staticLaid(current_->module.data.globals.back(), dependentInit, dependentType(d.type), laidFrom);
             if (dynamic.value != nullptr || dynamic.isList) {
                 std::vector<Kept> body;
                 std::vector<InitStep> path;
@@ -575,11 +580,14 @@ Kept Parser::declarationBody() {
             } else {
             consume("=");
             in = parseInitialiser();
+            if (patternBody_ && frameLog_ != nullptr && !frameLog_->empty() && frameLog_->back().kind == 'Z' && in.value &&
+                frameLog_->back().serial == static_cast<int>(syn(in.value).v))
+                frameLog_->back().block = 1;     // `T t = T();`: the declarator's own value
             if (d.type->isArray() && d.type->length() < 0)
                 d.type = types_.arrayOf(d.type->pointee(),
                                         inferredLength(in, d.type->pointee(), d.pos));
             }
-        } else if (d.type->isArray() && d.type->length() < 0) {
+        } else if (d.type->isArray() && d.type->length() < 0 && !d.type->overWrittenBound()) {
             src_.fail(d.pos, "'" + d.name + "' has no length and no initialiser "
                              "to take one from");
         }
@@ -601,7 +609,7 @@ Kept Parser::declarationBody() {
             long double dvalue = 0;
             const sema::Constexpr::StandIn standIn(constant_, locals_[mine].valueDependent);     // the read's stand-in, under the mark
             if (constant_.constantInitialiser(d.type, in, &value)) {
-                locals_[mine].isConstantValue = true;
+                locals_[mine].isConstantValue = !patternBody_ || !in.value || !dependentType(in.value->type());     // `sizeof(T)`: no value in a read
                 locals_[mine].constantValue = value;
             } else if (constant_.constantFloatingInitialiser(d.type, in, &dvalue)) {
                 // A const floating local reads back the same way a global does.
@@ -790,6 +798,7 @@ Kept Parser::dependentRangeFor(const Declared &d, const Qualifiers &quals, const
     declare(d.name, d.type, d.pos, quals.alignAs);
     const syntax::NodeId loopVar = noteParts(syntax::Kind::Var, d.type->describe() + " " + d.name, d.pos, syntaxTree_.size(), d.pos);
     declaredTypes_[loopVar.v] = d.type;
+    rangeVars_[loopVar.v] = node.v;
     noteDeclaredLocal(loopVar, d.name);
     std::vector<Kept> body;
     loopDepth_++;
@@ -874,8 +883,10 @@ Kept Parser::rangeForStatement() {
     const syntax::NodeId rs = range->syntax();     // `r.v`, `p->v` over a dependent object: a named object's member, an lvalue
     const bool namedMember = rs.valid() && syntaxTree_.node(rs).kind == syntax::Kind::Member && syntaxTree_.node(rs).count > 0 &&
                              (syntaxTree_.text(rs) == "->" || syntaxTree_.node(syntaxTree_.child(rs, 0)).kind == syntax::Kind::Name);
-    if (patternBody_ && !braced && dependentType(rt) && !rt->isArray() && (isGlvalue(*range) || namedMember) && !tmpl_.mentionsDeduced(d.type))
-        return dependentRangeFor(d, quals, rt, range->syntax(), rpos);
+    const bool held = patternBody_ && !braced && dependentType(rt) && !rt->isArray() && (isGlvalue(*range) || namedMember);
+    // `for (auto e : x)` over such a range: e's type the element's, which the binding gives (Templates::autoVarType).
+    if (held && d.type->unqualified()->kind() == Kind::Deduced) d.type = tmpl_.substituteDeduced(d.type, dependentResult());
+    if (held && !tmpl_.mentionsDeduced(d.type)) return dependentRangeFor(d, quals, rt, range->syntax(), rpos);
     // `auto &&` deduces `T &` from the lvalue `*__b`; a `T &&` written out cannot bind one.
     if (d.type->kind() == Kind::RValueRef && !tmpl_.mentionsDeduced(d.type))
         src_.fail(d.pos, "'" + d.name + "' is '" + d.type->describe() + "', and each element "
@@ -1214,11 +1225,12 @@ Kept Parser::switchStatement() {
     } else {
         cond = contextualScalar(endFullExpression(decay(expr())), pos, "this condition");
     }
-    if (!cond->type()->isInteger())
+    const bool held = patternBody_ && dependentType(cond->type());     // a read's `switch (c)`, c a T: promoted under the binding
+    if (!held && !cond->type()->isInteger())
         src_.fail(pos, "a switch needs an integer, not '" +
                        cond->type()->describe() + "'");
-    const Type *governing = promote(cond->type());
-    cond = convert(std::move(cond), governing);
+    const Type *governing = held ? cond->type() : promote(cond->type());
+    if (!held) cond = convert(std::move(cond), governing);
     expect(")");
 
     switches_.push_back(SwitchCtx{ {}, false, governing, jumpGuards() });
@@ -1252,6 +1264,7 @@ Kept Parser::caseLabel() {
                                  : "'case' is not inside a switch");
 
     long long value = 0;
+    bool held = false;     // a read's `case sizeof(T):`, its value the binding's
     if (isDefault) {
         if (switches_.back().deflt)
             src_.fail(pos, "a switch has only one 'default'");
@@ -1266,12 +1279,13 @@ Kept Parser::caseLabel() {
             src_.fail(at, "value of type '" + et->describe() + "' is not implicitly "
                           "convertible to '" + governing->describe() + "'");
         long long folded;
-        const sema::Constexpr::StandIn standIn(constant_, valueDependentRead(syn(e)));
+        held = valueDependentRead(syn(e)) || (patternBody_ && dependentType(et));
+        const sema::Constexpr::StandIn standIn(constant_, held);
         if (!constant_.fold(*e, &folded, at))
             src_.fail(at, "expected a case value, and this is not an integer constant expression");
-        value = constant_.narrowTo(folded, governing);
+        value = dependentType(governing) ? folded : constant_.narrowTo(folded, governing);
         for (long long v : switches_.back().values)
-            if (v == value)
+            if (v == value && !held)
                 src_.fail(pos, "duplicate case value " + std::to_string(value));
     }
     expect(":");
@@ -1294,7 +1308,7 @@ Kept Parser::caseLabel() {
     builtCase_ = CaseFacts{ value, isDefault, caseIds_++ };
     SwitchCtx &sw = switches_.back();
     if (isDefault) sw.deflt = true;
-    else sw.values.push_back(value);
+    else if (!held) sw.values.push_back(value);
     return labelStatement(std::string(), std::move(body));
 }
 
@@ -1738,7 +1752,7 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
         std::string caughtName;
         const Type *caught = nullptr;      // what the type_info names
         const Type *declaredType = nullptr; // what the handler's own name is
-        bool byRef = false;
+        bool byRef = false, waits = false;
         if (consume("...")) {
             sawCatchAll = true;
         } else {
@@ -1769,7 +1783,8 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
             // The Itanium type_info is emitted by asking for it, so the Microsoft
             // ABI - which names a type descriptor instead - must not ask.
             std::string why;
-            if (!microsoft) {
+            waits = dependentType(caught);     // a read's `catch (T)`: its type_info, copy and destructor the binding's
+            if (!microsoft && !waits) {
                 h.type = classes_.typeInfoSymbolFor(caught, cpos, &why);
                 if (h.type.empty())
                     src_.fail(cpos, "'catch' cannot name this type: " + why);
@@ -1791,17 +1806,19 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
             MsHandler mh;
             mh.pos = cpos;
             if (caught != nullptr) {
-                MicrosoftThrow names;
-                std::string why;
-                if (!microsoftThrowNames(caught, caught->size(target_),
-                                         &names, &why))
-                    src_.fail(cpos, "'catch' cannot name this type: " + why);
-                // A type only ever caught still needs its descriptor emitted.
-                finishMicrosoftThrow(names, false);
-                mh.descriptor = names.descriptor;
-                mh.objectSize = caught->size(target_);
                 mh.byReference = byRef;
-                mh.constPointer = names.isConst;
+                if (!waits) {
+                    MicrosoftThrow names;
+                    std::string why;
+                    if (!microsoftThrowNames(caught, caught->size(target_),
+                                             &names, &why))
+                        src_.fail(cpos, "'catch' cannot name this type: " + why);
+                    // A type only ever caught still needs its descriptor emitted.
+                    finishMicrosoftThrow(names, false);
+                    mh.descriptor = names.descriptor;
+                    mh.objectSize = caught->size(target_);
+                    mh.constPointer = names.isConst;
+                }
                 if (!caughtName.empty()) {
                     mh.objectSlot = declare(caughtName, declaredType, cpos);
                     noteDeclaredVar(caughtName, declaredType, cpos);
@@ -1855,7 +1872,7 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
             inMsHandler_ = wasInHandler;
             inHandlerBody_ = wasBody;
             leaveScope();
-            noteMsCatch(caught != nullptr, caughtName.empty(), mh, cpos, handlerMark);
+            noteMsCatch(declaredType, caughtName.empty(), mh, cpos, handlerMark);
             continue;
         }
 
@@ -2077,6 +2094,7 @@ Kept Parser::tryStatement(std::size_t pos, const std::function<Kept()> &bodyFn, 
         leaveScope();
         const syntax::NodeId catchNode = noteParts(syntax::Kind::Catch, caught == nullptr ? "..." : "", cpos, handlerMark, cpos);
         if (caught != nullptr && caughtName.empty()) unnamedCaught_[catchNode.v] = h.type;
+        if (patternBody_ && caught != nullptr) caughtTypes_[catchNode.v] = declaredType;
         if (caughtCopy != nullptr)
             caughtCopy_[catchNode.v] = MemberBuilt{ caughtCopy->symbol, types_.functionType(types_.get(Kind::Void),
                 std::vector<const Type *>{ types_.pointerTo(caught->unqualified()), caughtCopy->params[0] }, false), false, false };
@@ -2342,6 +2360,9 @@ Kept Parser::statementBody() {
                 pendingReturnBraces_ = braces;      // set after the list: a lambda's return inside it clears its own
             } else
                 returned = returnType_->isReference() ? expr() : decay(expr());
+            if (patternBody_ && frameLog_ != nullptr && !frameLog_->empty() && frameLog_->back().kind == 'Z' && returned &&
+                frameLog_->back().serial == static_cast<int>(syn(returned).v))
+                frameLog_->back().argument = true;     // `return T();`: the returned value itself
         }
         // **The temporary that *is* the returned value must not be destroyed
         // here.**
@@ -2436,7 +2457,8 @@ Kept Parser::statementBody() {
         // constructor**, and nothing did: the byte move let the destructor's elision
         // stand in. The copy is built into a slot of this frame, and that is elided.
         std::vector<Kept> before;
-        if (returnType_->isStructOrUnion() && !elidable && !ownedTemporary && !builtInPlace &&
+        const bool inPlaceLater = patternBody_ && dependentType(returnType_) && returnType_->unqualified()->nonTrivialCopy();     // built in the caller's object
+        if (returnType_->isStructOrUnion() && !elidable && !ownedTemporary && !builtInPlace && !inPlaceLater &&
             value->type() != nullptr &&
             value->type()->unqualified() == returnType_->unqualified() &&
             isGlvalue(*value) &&
@@ -2682,7 +2704,11 @@ Kept Parser::statementBody() {
     if (peek().is("{")) return block();
     if (consume(";")) return Kept(std::vector<Kept>());
 
-    ExprPtr e = endFullExpression(expr());
+    ExprPtr e = expr();
+    if (patternBody_ && frameLog_ != nullptr && !frameLog_->empty() && frameLog_->back().kind == 'Z' && e &&
+        frameLog_->back().serial == static_cast<int>(syn(e).v))
+        frameLog_->back().block = 2;     // `T();`: the statement's own value
+    e = endFullExpression(std::move(e));
     expect(";");
     return Kept(std::move(e));
 }

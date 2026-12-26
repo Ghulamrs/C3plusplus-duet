@@ -1465,8 +1465,17 @@ Kept Parser::throwStatement(ExprPtr value, std::size_t pos) {
 }
 
 std::vector<Parser::Effect> Parser::throwEffects(ExprPtr value, std::size_t pos) {
-    if (patternBody_ && dependentOperand(value->type()))   // a read's: the type_info and the size are the arguments' to give
-        throw SubstitutionFailure("a throw of a value whose type waits for the arguments");
+    if (patternBody_ && dependentOperand(value->type())) {   // a read's: its slot alone, the type_info and the size the arguments' to give
+        if (target_.microsoftNames()) logFrame('J', value->type()->unqualified(), 0, frameSize_, static_cast<int>(syn(value).v));     // the object itself
+        else allocateFrameSlot(types_.pointerTo(types_.get(Kind::Void)));
+        if (!target_.microsoftNames())     // the slot's guard, where its copy may throw; with a block's pad outside a `try` and its handlers
+            logFrame('E', nullptr, 0, frameSize_, static_cast<int>(pos), nullptr, tryChainLabel_.empty() && handlerResumeLabel_.empty());
+        refTemps_++;
+        std::vector<Effect> read;
+        read.push_back(Effect{ std::move(value), 0 });
+        temporaryEffects(read);
+        return read;
+    }
     const Type *thrown = value->type()->unqualified();
     if (target_.microsoftNames()) return microsoftThrow(std::move(value), pos);
 
@@ -1691,18 +1700,20 @@ ExprPtr Parser::newExpression(std::size_t pos) {
     }
 
     std::vector<ExprPtr> ctorArgs;
-    // A read's `new __tree_node<V>(v)` over a class no pattern has made: its operands read, its value a zero.
-    if (patternBody_ && !made->isComplete() && dependentType(made)) {
-        const bool braced = peek().is("{");
+    // A read's `new __tree_node<V>(v)` over a class no pattern has made, or `new Node[n]` of a nested one: its operands read, its value a zero.
+    if (patternBody_ && dependentType(made) && (!made->isComplete() || (array && made->isStructOrUnion()))) {
+        const bool braced = peek().is("{"), valued = peek().is("(");
         if (braced) parseInitialiser();
         else if (consume("(")) parseArguments(ctorArgs);
-        // `new T(v)`, one value and the global allocation function: the facts and the pointer's slot the instance's
+        // `new T(v, w)`, `new T()` and the global allocation function: the facts and the pointer's slot the instance's
         // newExpression lays, for Templates::boundClassNew to make under the binding (its constructor chosen there).
-        if (!braced && !array && placement == nullptr && !nothrow && !userAlloc && ctorArgs.size() == 1 && made->isStructOrUnion()) {
+        if (!braced && (!array || !valued) && placement == nullptr && !nothrow && !userAlloc && made->isStructOrUnion()) {
             pendingNew_ = NewFacts();
             pendingNew_.made = made;
-            pendingNew_.init = 2;
-            pendingNew_.symbol = target_.microsoftNames() ? "??2@YAPEAX_K@Z" : std::string("_Znw") + itaniumBuiltinCode(target_.sizeType());
+            pendingNew_.init = !ctorArgs.empty() ? 2 : valued ? 1 : 0;
+            pendingNew_.array = array;
+            pendingNew_.symbol = target_.microsoftNames() ? (array ? "??_U@YAPEAX_K@Z" : "??2@YAPEAX_K@Z")
+                                                          : std::string(array ? "_Zna" : "_Znw") + itaniumBuiltinCode(target_.sizeType());
             allocateFrameSlot(types_.pointerTo(made));
             if (frameLog_ != nullptr) {     // guardFlag's int where the bound constructor may throw (layFrame's 'G', its block's 'H')
                 pendingNew_.guardMark = static_cast<int>(frameLog_->size());

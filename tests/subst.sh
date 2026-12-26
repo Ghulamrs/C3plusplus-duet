@@ -115,6 +115,16 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
         CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo $f -templates=subst -S tests/cases/$p.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/$p.$how"
     done; done
     probe() { grep -qxF -- "$3" "$OUT/$1.$2" || { echo "FAIL $1 ($2): no \"$3\""; bad=$((bad + 1)); }; }      # <case> <how> <line>
+    # A made body's strings and its lambdas' keep the text's order, and so their labels.
+    for a in x86_64-linux x86_64-windows tms6747; do
+        for m in "" -templates=subst; do $CXX1 -nologo -arch $a $m -S tests/cases/template-lambda-strings.cpp -o "$OUT/strings$m.s" > /dev/null 2>&1; done
+        cmp -s "$OUT/strings.s" "$OUT/strings-templates=subst.s" || { echo "FAIL template-lambda-strings ($a): its strings in another order under substitution"; bad=$((bad + 1)); }
+    done
+    # A made body makes no callee ahead of itself that the replay's fold never reaches: the default mode's order of functions.
+    for a in x86_64-linux x86_64-windows tms6747; do
+        for m in "" -templates=subst; do $CXX1 -nologo -arch $a $m -S tests/cases/template-subst-fold-ends-at-plain-call.cpp -o "$OUT/foldends$m.s" > /dev/null 2>&1; done
+        cmp -s "$OUT/foldends.s" "$OUT/foldends-templates=subst.s" || { echo "FAIL template-subst-fold-ends-at-plain-call ($a): its functions in another order under substitution"; bad=$((bad + 1)); }
+    done
     # template-subst and template-subst-refused, decision ii's two: every body M8.2's, none by reason, the stand-in taking none.
     for p in template-subst template-subst-refused; do for how in plain check g; do
         grep -q '^template-census: .* by-substitution=0$' "$OUT/$p.$how" || { echo "FAIL $p ($how): the stand-in substituted"; bad=$((bad + 1)); }
@@ -129,7 +139,7 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
         probe template-subst-order $how "-check=templates replay (14): substituted with no replay"
         probe template-subst-ref $how "-check=templates replay (16): substituted with no replay"
         probe template-subst-arg $how "-check=templates replay (20): substituted with no replay"
-        probe template-subst-class $how "-check=templates replay (4): substituted with no replay"
+        probe template-subst-class $how "-check=templates replay (5): substituted with no replay"
         probe template-subst-adl $how "-check=templates replay (11): substituted with no replay"
         probe template-subst-nest $how "-check=templates replay (9): substituted with no replay"
         probe template-subst-classarg $how "-check=templates replay (20): substituted with no replay"
@@ -137,14 +147,14 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
         probe template-subst-bound $how "-check=templates replay (7): substituted with no replay"
         probe template-subst-fwd $how "-check=templates replay (15): substituted with no replay"
         probe template-subst-fwdclass $how "-check=templates replay (10): substituted with no replay"
-        probe template-subst-cast $how "-check=templates replay (7): substituted with no replay"
-        probe template-subst-castptr $how "-check=templates replay (8): substituted with no replay"
+        probe template-subst-cast $how "-check=templates replay (12): substituted with no replay"
+        probe template-subst-castptr $how "-check=templates replay (9): substituted with no replay"
         probe template-subst-spec $how "-check=templates replay (8): substituted with no replay"
-        probe template-subst-member $how "-check=templates replay (4): substituted with no replay"
-        probe template-subst-plain $how "-check=templates replay (6): substituted with no replay"
-        probe template-subst-mcall $how "-check=templates replay (5): substituted with no replay"
+        probe template-subst-member $how "-check=templates replay (5): substituted with no replay"
+        probe template-subst-plain $how "-check=templates replay (7): substituted with no replay"
+        probe template-subst-mcall $how "-check=templates replay (6): substituted with no replay"
         probe template-subst-assign $how "-check=templates replay (3): substituted with no replay"
-        probe value-init-member-defaults-template $how "-check=templates replay (3): substituted with no replay"
+        probe value-init-member-defaults-template $how "-check=templates replay (5): substituted with no replay"
     done
     probe template-subst check "-check=templates replay (42): beside a replay, under -check=templates"
     probe template-subst check "-check=templates made (42): equal"
@@ -156,7 +166,7 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
     probe template-subst-order check "-check=templates made (14): equal"
     probe template-subst-ref check "-check=templates made (16): equal"
     probe template-subst-arg check "-check=templates made (20): equal"
-    probe template-subst-class check "-check=templates made (4): equal"
+    probe template-subst-class check "-check=templates made (5): equal"
     probe template-subst-adl check "-check=templates made (11): equal"
     probe template-subst-nest check "-check=templates made (9): equal"
     probe template-subst-classarg check "-check=templates made (20): equal"
@@ -165,26 +175,21 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
     probe template-subst-bound check "-check=templates made (7): equal"
     probe template-subst-fwd check "-check=templates made (15): equal"
     probe template-subst-fwdclass check "-check=templates made (10): equal"
-    probe template-subst-cast check "-check=templates made (7): equal"
-    probe value-init-member-defaults-template check "-check=templates made (3): equal"
-    probe value-init-member-defaults-template check "-check=templates frame (3): equal"
-    probe template-subst-cast check "-check=templates subst (1): replayed: a cast to its operand's own type, which the replay records as its operand; C-style to a scalar"
-    probe template-subst-cast check "-check=templates subst (2): replayed: a cast to its operand's own type, which the replay records as its operand; functional to a scalar"
-    probe template-subst-cast check "-check=templates subst (2): replayed: a cast to its operand's own type, which the replay records as its operand; static_cast to a scalar"
-    probe template-subst-castptr check "-check=templates made (8): equal"
-    probe template-subst-castptr check "-check=templates frame (8): equal"
+    probe template-subst-cast check "-check=templates made (12): equal"
+    probe value-init-member-defaults-template check "-check=templates made (5): equal"
+    probe value-init-member-defaults-template check "-check=templates frame (5): equal"
+    probe template-subst-cast check "-check=templates subst (12): covered: typed under the binding, the replay's frame kept"
+    probe template-subst-castptr check "-check=templates made (9): equal"
+    probe template-subst-castptr check "-check=templates frame (9): equal"
     probe template-subst-spec check "-check=templates made (8): equal"
-    probe template-subst-member check "-check=templates made (4): equal"
-    probe template-subst-plain check "-check=templates made (6): equal"
+    probe template-subst-member check "-check=templates made (5): equal"
+    probe template-subst-plain check "-check=templates made (7): equal"
     probe template-subst-assign check "-check=templates made (3): equal"
     probe template-subst-mcall check "-check=templates made (5): equal"
     probe template-subst-mcall check "-check=templates frame (5): equal"
     probe template-subst-mcall check "-check=templates subst (1): replayed: a member call on a bound class of a function a base at a nonzero offset declares, whose conversion the replay lays a slot for; its callee a member of a bound class through . or ->"
     probe template-subst-member check "-check=templates subst (1): replayed: a reference or pointer to a bound class's base at a nonzero offset, whose conversion the replay lays a slot for"
-    probe template-subst-mcall check "-check=templates subst (1): replayed: a bound class's virtual member function, which the replay calls through its slot; its callee a member of a bound class through . or ->"
-    probe template-subst-value check "-check=templates subst (2): replayed: a static local, its object the read's under the pattern's name, which the replay defines under its own"
-    probe template-subst-value check "-check=templates subst (1): replayed: a value-dependent name the binding does not fold, bound by name"
-    probe template-subst-value check "-check=templates subst (2): replayed: a 'case' in the body, its value over a parameter or a form left to the replay"
+    probe template-subst-value check "-check=templates subst (5): covered: typed under the binding, the replay's frame kept"
     # A by-value class parameter with a destructor on the Microsoft ABI, whose callee destroys it: made from the read.
     for pn in template-subst-byvaldtor:3 template-subst-byvaltag:2; do
         p=${pn%:*} n=${pn#*:}
@@ -194,7 +199,7 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
     done
     # A noexcept member whose deduced call may throw: the Microsoft ABI wraps none, and its body is made from the read.
     CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch x86_64-windows -check=templates -templates=subst -S tests/cases/template-subst-noexcept-throws.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-noexcept-throws.win"
-    probe template-subst-noexcept-throws win "-check=templates made (6): member: equal"
+    probe template-subst-noexcept-throws win "-check=templates made (8): member: equal"
     # A mem-initialiser from `std::move(v)`, an xvalue of the member's class, made from the read; a const xvalue's copy replays.
     CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -templates=subst -S tests/cases/template-subst-movemember.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-movemember.plain"
     probe template-subst-movemember plain "-check=templates replay (3): member: substituted with no replay"
@@ -348,7 +353,13 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
         CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch $arch -templates=subst -S tests/cases/template-subst-duration-convert.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-duration-convert.$arch"
         probe template-subst-duration-convert $arch "-check=templates falling back=0 classes=0 functions=0 members=0 member-templates=0 sfinae-trials=0 constexpr-ahead=0 aliases=0 defaults=0"
         CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch $arch -templates=subst -S tests/cases/template-subst-shared-count-new.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-shared-count-new.$arch"
-        probe template-subst-shared-count-new $arch "-check=templates falling back=2 classes=0 functions=0 members=0 member-templates=1 sfinae-trials=1 constexpr-ahead=0 aliases=0 defaults=0"
+        probe template-subst-shared-count-new $arch "-check=templates falling back=0 classes=0 functions=0 members=0 member-templates=0 sfinae-trials=0 constexpr-ahead=0 aliases=0 defaults=0"
+        CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch $arch -templates=subst -S tests/cases/template-subst-sfinaemade.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-sfinaemade.$arch"
+        probe template-subst-sfinaemade $arch "-check=templates falling back=0 classes=0 functions=0 members=0 member-templates=0 sfinae-trials=0 constexpr-ahead=0 aliases=0 defaults=0"
+        if [ "$arch" = x86_64-linux ]; then for c in member-template-bare-name member-template-out-of-line template-subst-scalar-from-class-result; do
+            $CXX1 -nologo -arch $arch -O0 -g -S tests/cases/$c.cpp -o "$OUT/$c.g.s" 2> /dev/null; $CXX1 -nologo -arch $arch -O0 -g -templates=subst -S tests/cases/$c.cpp -o "$OUT/$c.gs.s" 2> /dev/null
+            [ "$(grep -h '\.asciz' "$OUT/$c.g.s" | sort)" = "$(grep -h '\.asciz' "$OUT/$c.gs.s" | sort)" ] || { echo "FAIL $c: a made body's name under -g is not the replay's"; bad=$((bad + 1)); }
+        done; fi
         CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch $arch -templates=subst -S tests/cases/template-subst-make-shared-explicit.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-make-shared-explicit.$arch"
         probe template-subst-make-shared-explicit $arch "-check=templates falling back=0 classes=0 functions=0 members=0 member-templates=0 sfinae-trials=0 constexpr-ahead=0 aliases=0 defaults=0"
         CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch $arch -templates=subst -S tests/cases/template-subst-make-shared-moved.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/template-subst-make-shared-moved.$arch"
@@ -417,7 +428,7 @@ whole $(cat "$OUT"/*.census | grep -c '^-check=templates unit: replayed whole')"
     while read -r c a n w; do
         case "$c" in '#'*) continue ;; esac
         [ -f "$OUT/$c.made.$a" ] || CXX1_TEMPLATE_CENSUS=1 $CXX1 -nologo -arch $a $(sed 's/-templates=subst//' tests/cases/$c.flags 2>/dev/null) -templates=subst -S tests/cases/$c.cpp -o /dev/null 2>&1 | tr -d '\r' > "$OUT/$c.made.$a"
-        got=$(sed -n "s/^-check=templates replay (\([0-9]*\)): $w\$/\1/p" "$OUT/$c.made.$a")
+        got=$(sed -n "s/^-check=templates \(replay\|sfinae trial\) (\([0-9]*\)): $w\$/\2/p" "$OUT/$c.made.$a")
         [ "${got:-0}" -ge "$n" ] || { echo "FAIL $c ($a): ${got:-0} of $n made: $w"; bad=$((bad + 1)); }
     done < tests/subst-made.list
     ;;

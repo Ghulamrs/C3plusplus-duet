@@ -36,6 +36,8 @@ public:
                                    std::string &helper);
     // With its type, an inline function's static local takes the ABI's name (1.28).
     std::string uniqueStaticSymbol(const std::string &name, const Type *type = nullptr);
+    std::string staticSymbolIn(const std::string &owner, bool shared, int block, const std::string &name, const Type *type,
+                               std::vector<std::string> *taken) const;
     // A static data member: declared inside the class, defined outside it,
     // and reached by all three of `C::n`, `obj.n` and `p->n`.
     std::string staticMemberSymbol(const std::string &cls, const std::string &name,

@@ -1399,6 +1399,7 @@ void Parser::topLevel(Program &program) {
                 memberDefaultFor_.clear();
                 std::vector<ExprPtr> none;
                 if (!one && memberOf->kind() != Kind::Union && m->anonUnion == nullptr) {
+                    if (patternBody_ && m->type->isArray() && dependentType(m->type)) logFrame('A', m->type, 0, frameSize_);     // its elements' counter, if built
                     Effect built = constructMember(d.qualifier, memberOf, *m, thisOffset_, none, d.pos, false);
                     one = built.expr != nullptr;
                     if (built.loop >= 0) step.statement = memberLoop(std::move(built), memberOf, *m, thisOffset_, d.pos);
@@ -2009,9 +2010,7 @@ void Parser::topLevel(Program &program) {
         ctorSteps.thisSlot = ctorThis;
         for (const Param &p : paramSlots)
             if (p.offset != ctorThis) ctorSteps.slots.push_back(p.offset);
-        constant_.constexprCtors_[definedSymbol] = ctorSteps;
-        const std::size_t c1 = definedSymbol.find("C1E");
-        if (c1 != std::string::npos) constant_.constexprCtors_[std::string(definedSymbol).replace(c1, 3, "C2E")] = ctorSteps;
+        constant_.keepConstructor(definedSymbol, ctorSteps);
     }
     if (constexprBody) {
         // The body is the definition's block; one the parser wrapped for a throw(...) list or a function try block is no one return.
@@ -2618,7 +2617,7 @@ std::string Parser::nrvoCandidate() const {
 }
 
 // nrvoCandidate's choice off the tokens of the body opened at `open`, its return type not asked.
-std::string Parser::nrvoNamed(std::size_t open) const {
+std::string Parser::nrvoNamed(std::size_t open, bool *declaredConstexpr) const {
     if (open >= tokens_.size() || !tokens_[open].is("{")) return std::string();
     std::size_t end = open;
     for (int depth = 0; end < tokens_.size(); end++) {
@@ -2630,9 +2629,9 @@ std::string Parser::nrvoNamed(std::size_t open) const {
         if (tokens_[i].is("return")) returns.push_back(i);
     std::string found;
     for (std::size_t r = 0; r < returns.size(); r++) {
-        const std::size_t at = returns[r];
-        if (tokens_[at + 1].kind != TokenKind::Ident || !tokens_[at + 2].is(";")) continue;
-        const std::string &name = tokens_[at + 1].text;
+        const std::size_t ret = returns[r];
+        if (tokens_[ret + 1].kind != TokenKind::Ident || !tokens_[ret + 2].is(";")) continue;
+        const std::string &name = tokens_[ret + 1].text;
         if (name == found) continue;
         int maybeDeclared = 0, afterType = 0;
         std::size_t declaredAt = 0;
@@ -2658,6 +2657,8 @@ std::string Parser::nrvoNamed(std::size_t open) const {
         if (!every) continue;
         if (!found.empty()) return std::string();
         found = name;
+        for (std::size_t i = declaredAt; declaredConstexpr != nullptr && i > open && !tokens_[i].is(";") && !tokens_[i].is("{") && !tokens_[i].is("}"); i--)
+            *declaredConstexpr = *declaredConstexpr || tokens_[i].is("constexpr");
     }
     return found;
 }

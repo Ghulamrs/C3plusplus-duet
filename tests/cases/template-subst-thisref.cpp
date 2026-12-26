@@ -1,7 +1,7 @@
 // R5-c: a class template's member calling its own members by name on `this` over reference parameters - `T &`, `const T &`,
 // a class's `const Box &` - each binding a local lvalue as it is, made from the read under -templates=subst; a temporary
-// bound to a `const T &` and a class taken by value are refused by name and replay; `pick(total)` and `twice(total)`, a
-// type-dependent argument, are ranked under the binding.
+// is bound to a `const T &` and a class taken by value is copied by its bytes (template-subst-this-call-class-by-value);
+// `pick(total)` and `twice(total)`, a type-dependent argument, are ranked under the binding.
 extern "C" int printf(const char *, ...);
 
 struct Box { int w; };

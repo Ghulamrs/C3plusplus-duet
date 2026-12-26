@@ -374,10 +374,10 @@ const Type *Parser::readTemplateDeclaration(const TemplateDecl &decl,
                 if (tokens_[q].is("&") || tokens_[q].is("&&")) patternQuals_.ref = tokens_[q].is("&") ? RefQual::LValue : RefQual::RValue;
                 q++;
             }
-            patternQuals_.other = patternQuals_.other || tokens_[q].is("noexcept") || tokens_[q].is("throw");
             if (tokens_[q].is("noexcept") && !tokens_[q + 1].is("(")) patternNoexcept_ = true;
             if (tokens_[q].is("throw") && tokens_[q + 1].is("(") && tokens_[q + 2].is(")"))
                 patternNoexcept_ = true;
+            patternQuals_.other = patternQuals_.other || (!patternNoexcept_ && (tokens_[q].is("noexcept") || tokens_[q].is("throw")));
         }
         // `template <class T> auto f(T) -> T`: the pattern's return type is the trailing one.
         if (tmpl_.mentionsDeduced(written) && tokens_[skipFunctionQualifiers(at_)].is("->")) {
@@ -532,6 +532,7 @@ bool Parser::templateDeclaration() {
         at_ = decl.afterParams;
         skipTemplatedDefinition();
         owner.outOfLine.push_back(ool);
+        if (owner.defined && (tmpl_.substitute_ || tmpl_.checkBodies_)) tmpl_.readDeclaration(owner, sema::Templates::ReadOutOfLine, owner.outOfLine.size() - 1);
         return true;
     }
 
@@ -690,7 +691,7 @@ bool Parser::templateDeclaration() {
         ool.isData = !defined && (sawInit || constructs || dataNoInit);
         ool.nested = nestedIn;
         owner->second.outOfLine.push_back(ool);
-        if (!ool.isData && owner->second.defined) tmpl_.readDeclaration(owner->second, sema::Templates::ReadOutOfLine, owner->second.outOfLine.size() - 1);
+        if ((!ool.isData || tmpl_.substitute_) && owner->second.defined) tmpl_.readDeclaration(owner->second, sema::Templates::ReadOutOfLine, owner->second.outOfLine.size() - 1);
         return true;
     }
 
@@ -846,6 +847,9 @@ bool Parser::functionExplicitSpecialization(std::size_t pos) {
                            "so specializing it here is too late - the specialization goes before the first use");
         tmpl_.specializations_.back().start = copy;
         lookup_.functions_.back().used = true;          // a definition the program wrote, emitted as one
+        // Its definition read once where it is written, no parameter standing in it: the body the specialization is made from.
+        plain.name = name, plain.ns = overloads[m.which].ns;
+        if (tmpl_.substitute_ || tmpl_.checkBodies_) tmpl_.readDeclaration(plain);
         at_ = defEnd;
         return true;
     }
@@ -987,6 +991,30 @@ void Parser::skipTemplateArguments() {
     }
 }
 
+// Whether parameter `i`'s default names one before it that a pattern holds without a value: `M = N + 1` in `Two<K>`.
+bool Parser::namesHeldValue(const TemplateDecl &decl, std::size_t i, const std::vector<TemplateArg> &args) const {
+    for (std::size_t t = decl.params[i].defBegin; t < decl.params[i].defEnd; t++)
+        for (std::size_t k = 0; k < i && k < args.size(); k++)
+            if ((args[k].isParam || args[k].dependentValue) && tokens_[t].kind == TokenKind::Ident && tokens_[t].text == decl.params[k].name) return true;
+    return false;
+}
+
+// Such a default, each parameter it names replaced by its argument: `K + 1`. Null past literals, parameters and operators.
+static const DepExpr *defaultOver(TypeTable &types, const DepExpr *e, const std::vector<TemplateArg> &args) {
+    DepExpr n = *e;
+    if (e->op == DepExpr::TemplateParam) {
+        if (e->index < 0 || static_cast<std::size_t>(e->index) >= args.size()) return nullptr;
+        const TemplateArg &a = args[static_cast<std::size_t>(e->index)];
+        if (a.expr != nullptr) return a.expr;
+        if (a.isType || a.isPack || a.isTemplate || (a.dependentValue && !a.isParam)) return nullptr;
+        if (a.isParam) n.index = a.paramIndex;
+        else n.op = DepExpr::Literal, n.type = a.type, n.value = a.value, n.index = -1;
+    } else if (e->op != DepExpr::Literal && e->op != DepExpr::Operator) return nullptr;
+    for (const DepExpr *&k : n.kids)
+        if ((k = defaultOver(types, k, args)) == nullptr) return nullptr;
+    return types.intern(n);
+}
+
 // `<int, 3>` at a use, read against the parameter list it is for. A type parameter
 // takes a type-id and a non-type one a constant expression, so which is which is
 // decided by the template and never by the shape of what is written.
@@ -1043,9 +1071,18 @@ void Parser::templateArguments(const TemplateDecl &decl,
                     Packs op(1, std::vector<const Type *>());
                     tmpl_.bindTemplateParameters(one, ob, ov, op, &undo);
                 }
+            const bool over = patternBody_ && tmpl_.substitute_ && namesHeldValue(decl, i, *args);
+            const DepExpr *const kept = over && p.type != nullptr && !p.isTemplate && p.defExpr != nullptr ? defaultOver(types_, p.defExpr, *args) : nullptr;
+            if (over && kept == nullptr) throw SubstitutionFailure("a default template argument over a value the binding gives");
             const std::size_t saved = at_;
             at_ = p.defBegin;
-            if (p.isTemplate) {
+            if (kept != nullptr) {
+                a.isType = false, a.type = paramTypeIn(p, *binding);
+                a.isParam = kept->op == DepExpr::TemplateParam;
+                if (a.isParam) a.paramIndex = kept->index;
+                else a.dependentValue = true, a.expr = kept;
+                binding->push_back(a.type); values->push_back(0);
+            } else if (p.isTemplate) {
                 const TemplateDecl &named = templateTemplateArgument(decl, p);
                 a.isType = a.isTemplate = true;
                 a.type = named.ttParam >= 0 ? types_.templateParam(named.ttParam) : templateNameTypeOf(named);
@@ -1089,7 +1126,7 @@ void Parser::templateArguments(const TemplateDecl &decl,
             // **`first` and not `a.pack.empty()`.** An expansion may contribute
             // nothing - `A<R...>` where R is empty is how a recursion ends - so
             // emptiness cannot say whether a comma is due.
-            bool first = true;
+            bool first = true, written = false;     // written: a pack a read for its length wrote out is expanded in this list
             while (!atClosingAngle()) {
                 if (!first) expect(",");
                 first = false;
@@ -1106,15 +1143,29 @@ void Parser::templateArguments(const TemplateDecl &decl,
                                                   "' of '" + decl.name + "' takes " +
                                                   (a.packIsValue ? "values" : "types"));
                         packExpanded_.insert(at_);
-                        if (a.packIsValue && tokens_[at_ - 1].is("<") && (tokens_[at_ + 2].is(">") || tokens_[at_ + 2].is(">>"))) valueArgs_[at_] = at_ + 2;
+                        if (a.packIsValue) valueArgs_[at_] = at_ + 2;
                         at_ += 2;
                         // **In a pattern the pack stands for itself**, and the argument is its expansion -
                         // `JXspT_EE`, `JDpT_E` - which deduction binds from the members it is given.
+                        // One list holds one pack's expansion (expandsParam): a second beside a written-out one declines the read.
+                        const bool own = pb.isValue && patternBody_ && !pb.types.empty() && TypeTable::isPackMember(pb.types[0]);
+                        const int expands = own ? types_.packMemberParam(pb.types[0]) : pb.standsForItself() ? static_cast<int>(pb.types[0]->length()) : -1;
+                        if (a.expandsParam >= 0 && expands >= 0 && a.expandsParam != expands && (own || written))
+                            throw SubstitutionFailure("an id over two packs' expansions, one written out for its length");
+                        written = written || own;
                         if (pb.standsForItself()) {
                             expandedAt = tokens_[at_ - 2].pos;
                             a.expandsParam = static_cast<int>(pb.types[0]->length());
                             a.pack.push_back(pb.types[0]);
                             if (a.packIsValue) a.packValues.push_back(0);
+                            continue;
+                        }
+                        // A value pack read for one length: the id is the pattern's, its expansion made under the binding's values.
+                        if (own) {
+                            expandedAt = tokens_[at_ - 2].pos;
+                            a.expandsParam = expands;
+                            a.pack.push_back(types_.templateParam(a.expandsParam));
+                            a.packValues.push_back(0);
                             continue;
                         }
                         for (std::size_t k = 0; k < pb.types.size(); k++) {
@@ -1148,7 +1199,9 @@ void Parser::templateArguments(const TemplateDecl &decl,
                         continue;
                     }
                     const std::size_t argPos = peek().pos, valueFrom = at_;
-                    const long long v = constantExpression("a template argument");
+                    bool standIn = false;
+                    const long long v = constantExpression("a template argument", &standIn);
+                    if (standIn) throw SubstitutionFailure("a template argument over a value the binding gives");
                     valueArgs_[valueFrom] = at_;
                     tmpl_.checkNonTypeArgument(a.type, v, argPos);
                     a.pack.push_back(a.type);
@@ -1246,7 +1299,9 @@ void Parser::templateArguments(const TemplateDecl &decl,
                                  (nonTypePatternParams_.count(t.text) != 0 || boundTypeParams_.count(t.text) != 0))
                             namesParam = true;
                     }
-                const long long v = constantExpression("a template argument");
+                bool standIn = false;     // a member's or a local's value over the parameters: the read has no id for it
+                const long long v = constantExpression("a template argument", &standIn);
+                if (standIn) throw SubstitutionFailure("a template argument over a value the binding gives");
                 tmpl_.checkNonTypeArgument(pt, v, argPos);
                 binding->push_back(pt);
                 values->push_back(v);
@@ -1533,8 +1588,10 @@ void Parser::bindPatternMember(std::size_t from, std::size_t end, std::size_t m,
                 p.name = t.text;
                 if (pb.isValue) p.type = pb.valueType;
                 bound.push_back(p);
-                types.push_back(pb.isValue ? pb.valueType : pb.types[m]);
-                values.push_back(pb.isValue ? pb.values[m] : 0);
+                // A value pack read for one length: its m-th member a parameter of its own, as a pattern's is.
+                const bool stands = pb.isValue && TypeTable::isPackMember(pb.types[m]);
+                types.push_back(pb.isValue && !stands ? pb.valueType : pb.types[m]);
+                values.push_back(pb.isValue && !stands ? pb.values[m] : 0);
             }
         }
         tokens_.push_back(t);
@@ -1598,6 +1655,12 @@ bool Parser::expandPackValues(TemplateArg &a) {
     const std::size_t end = packPatternEnd(true, &members);
     if (end == 0) return false;
     const std::size_t from = at_;
+    // A read for one length holds each member as a parameter: a constant over one is no value yet, and the read declines.
+    for (std::size_t i = from; patternBody_ && i + 1 < end; i++) {
+        const std::map<std::string, PackBinding>::const_iterator pk = tokens_[i].kind == TokenKind::Ident ? packs_.find(tokens_[i].text) : packs_.end();
+        if (pk != packs_.end() && pk->second.isValue && !pk->second.types.empty() && TypeTable::isPackMember(pk->second.types[0]))
+            throw SubstitutionFailure("a pattern over a value pack's members in a template argument list");
+    }
     for (std::size_t m = 0; m < members; m++) {
         std::vector<Shadow> undo;
         struct Unbind {
@@ -1830,7 +1893,8 @@ bool mentionsParam(const Type *t, std::size_t i) {
 
 Parser::Trial::Trial(Parser *parser)
     : p(parser), at(parser->at_), classes(parser->classStack_.size()),
-      pattern(parser->patternOnly_), split(parser->angleSplit_), syntaxMark(parser->syntaxTree_.size()) {
+      pattern(parser->patternOnly_), split(parser->angleSplit_), syntaxMark(parser->syntaxTree_.size()),
+      typedefDeclared(parser->typedefDeclared_) {
     p->src_.beginTrial();
 }
 
@@ -1840,6 +1904,7 @@ Parser::Trial::~Trial() {
     p->classStack_.resize(classes);
     p->patternOnly_ = pattern;
     p->angleSplit_ = split;
+    p->typedefDeclared_ = typedefDeclared;
     p->syntaxTree_.kill(syntaxMark);     // the tokens are read again, and what this read recorded is not the tree's
     p->reviveDefinedBodies(syntaxMark);  // but a body a template instantiated in here is emitted, and stays (M2.15)
 }
@@ -1991,6 +2056,7 @@ ExprPtr Parser::templateCall(Program *program, const std::string &scope) {
     at_++;
     std::vector<ExprPtr> callArgs;
     parseArguments(callArgs);
+    for (const Type *t : written) argsDependent_ = argsDependent_ || dependentType(t);     // `make<T>()`: its written list alone waits
     if (patternBody_ && argsDependent_) {
         if (!written.empty()) explicitAt_[listAt] = written;     // the read's record for the call, made at the instantiation
         return zeroOf(dependentResult());
@@ -2439,6 +2505,7 @@ bool Parser::dependentType(const Type *t) const {
             t = t->returns();
             continue;
         }
+        if (t->isArray() && t->boundExpr() >= 0) return true;     // a bound over the parameters as written ([temp.dep.type]/8)
         if (t->isPointer() || t->isReference() || t->isArray()) { t = t->pointee(); continue; }
         // A read's function parameter pack, `Args &&... args`: read in its pattern as its pattern's type.
         if (patternBody_ && t->kind() == Kind::PackExpansion) { t = t->pointee(); continue; }

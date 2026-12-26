@@ -1,0 +1,3 @@
+x86_64-linux  the closure type's own name in the four call operators, and nothing else: cxx1 spells its display tag `NK3$_0clEi` where clang writes the Itanium closure encoding `NKUliE_clEi`, the difference lambda-capture-by-value.nonames records.
+x86_64-windows  a closure named `$_N` by cxx1 where clang writes `<lambda_N>` - the numbering and spelling lambda.nonames records; the four call operators differ by that and by the return type, which clang writes as `@`.
+arm64-darwin  the same closure names as x86_64-linux with Mach-O's leading underscore.

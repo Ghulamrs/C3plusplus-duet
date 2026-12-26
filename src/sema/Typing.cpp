@@ -73,6 +73,7 @@ TypedId Typer::node(syntax::NodeId id) {
     const auto dv = n.kind == syntax::Kind::Var ? p_.declaredTypes_.find(id.v) : p_.declaredTypes_.end();
     TypeId declared = dv != p_.declaredTypes_.end() ? bound(TypeTable::id(dv->second)) : TypeId();
     if (declared.valid() && p_.dependentType(p_.types_.type(declared)) && autoType(p_, binding_, id) != nullptr) declared = TypeTable::id(autoType(p_, binding_, id));
+    if (declared.valid() && boundParam(id).valid()) declared = boundParam(id);
     // A variable is in scope from its declarator on, its own initialiser included - [basic.scope.pdecl]/1.
     if (n.kind == syntax::Kind::Var && !scopes_.empty()) {
         const std::string &text = st.text(id);
@@ -85,7 +86,7 @@ TypedId Typer::node(syntax::NodeId id) {
     // A declarator's written bounds come first among its parts (varBounds_), the initialiser's items after them.
     if (n.kind == syntax::Kind::Var && p_.declaredTypes_.count(id.v) != 0) {
         const auto b = p_.varBounds_.find(id.v);
-        expectBraces(id, TypeTable::id(p_.declaredTypes_.at(id.v)), b == p_.varBounds_.end() ? 0u : static_cast<std::uint32_t>(b->second));
+        expectBraces(id, bound(TypeTable::id(p_.declaredTypes_.at(id.v))), b == p_.varBounds_.end() ? 0u : static_cast<std::uint32_t>(b->second));
     }
     if (n.kind == syntax::Kind::Call) expectArguments(id);
     if (n.kind == syntax::Kind::Other && braced_.count(id.v) != 0) expectBraces(id, braced_.at(id.v));
@@ -152,9 +153,12 @@ bool Typer::pointerCall(const Parser &p, const std::string &binding, syntax::Nod
 
 // `o.fp(x)` returning a class: the record completeCall gives a call through a pointer, its function type bound.
 Resolution Typer::pointerCallRecord(const Parser &p, const std::string &binding, syntax::NodeId id) {
-    if (!pointerCall(p, binding, id) || !p.tmpl_.pointerCallee(id, p.tmpl_.bound_.at(binding).s)->returns()->isStructOrUnion()) return Resolution();
-    Parser::Resolved r = Parser::resolvedAs(Parser::Resolved::Call, p.tmpl_.pointerCallee(id, p.tmpl_.bound_.at(binding).s), std::string());
-    r.indirect = true;
+    if (!pointerCall(p, binding, id)) return Resolution();
+    const Type &f = *p.tmpl_.pointerCallee(id, p.tmpl_.bound_.at(binding).s);
+    const bool member = p.tmpl_.memberPointerHeld(p.syntaxTree_.child(id, 0)) != nullptr;
+    if (!member && !f.returns()->isStructOrUnion()) return Resolution();
+    Parser::Resolved r = Parser::resolvedAs(Parser::Resolved::Call, member ? p.tmpl_.memberPointerCalled(f) : &f, std::string());
+    r.indirect = true, r.hasThis = member;
     return copied(r);
 }
 
@@ -174,6 +178,13 @@ Resolution Typer::boundCall(syntax::NodeId id) const {
     const std::map<std::uint32_t, std::size_t>::const_iterator c = calls.find(id.v);
     const std::map<std::uint32_t, std::size_t>::const_iterator a = p_.tmpl_.bound_.at(binding_).addresses.find(id.v);
     if (a != p_.tmpl_.bound_.at(binding_).addresses.end()) return addressOf(p_, a->second);
+    const auto named = p_.tmpl_.bound_.at(binding_).names.find(id.v);     // `T::s`, `B<T>::m` (Templates::substShape)
+    if (named != p_.tmpl_.bound_.at(binding_).names.end()) {
+        const Templates::Named &m = named->second;
+        Parser::Resolved r = Parser::resolvedAs(m.offset < 0 ? Parser::Resolved::StaticMember : Parser::Resolved::Member, m.type, m.symbol, m.offset, 0, m.owner);
+        r.isVolatile = m.isVolatile;
+        return copied(r);
+    }
     const auto e = p_.tmpl_.bound_.at(binding_).enumerators.find(id.v);     // `T::e` (Templates::substShape)
     if (e != p_.tmpl_.bound_.at(binding_).enumerators.end()) {
         out.what = Resolution::Enumerator, out.type = TypeTable::id(e->second.second), out.value = e->second.first;
@@ -198,7 +209,17 @@ Resolution Typer::boundCall(syntax::NodeId id) const {
     if (p_.tmpl_.boundTemporary(c->second) != nullptr) out.type = TypeTable::id(p_.tmpl_.boundTemporary(c->second));     // R5-e's class
     out.hasThis = p_.tmpl_.bound_.at(binding_).members.count(id.v) != 0;     // a member call's (Templates::boundMemberCall)
     out.symbol = f.symbol;
+    const std::map<std::uint32_t, int> &slots = p_.tmpl_.bound_.at(binding_).slots;
+    if (f.isVirtual && slots.count(id.v) != 0) out.indirect = true, out.vslot = slots.at(id.v);
     return out;
+}
+
+// A parameter's `var` the binding does not carry, as the specialization declares it (Templates' function door); else null.
+TypeId Typer::boundParam(syntax::NodeId id) const {
+    if (binding_.empty()) return TypeId();
+    const auto &params = p_.tmpl_.bound_.at(binding_).params;
+    const auto made = params.find(id.v);
+    return made != params.end() ? TypeTable::id(made->second) : TypeId();
 }
 
 void Typer::record(syntax::NodeId id, TypedId t) {
@@ -207,10 +228,11 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         // the lowering can tell a static, and lay an alignas local's slot by its serial (FunctionFacts::localAligns).
         Resolution out;
         out.what = Resolution::Local;
-        out.symbol = p_.declaredLocals_.at(id.v).staticName;
+        out.symbol = p_.tmpl_.staticLocalUnder(binding_, p_.declaredLocals_.at(id.v).staticName);
         out.serial = p_.declaredLocals_.at(id.v).serial;
         out.type = bound(TypeTable::id(p_.declaredLocals_.at(id.v).type));
         if (p_.dependentType(p_.types_.type(out.type)) && autoType(p_, binding_, id) != nullptr) out.type = TypeTable::id(autoType(p_, binding_, id));
+        if (boundParam(id).valid()) out.type = boundParam(id);
         out.isVolatile = p_.declaredLocals_.at(id.v).isVolatile;
         tree_.setResolution(t, out);
     }
@@ -227,7 +249,8 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         f.dtor = d.dtor, f.dtorSig = TypeTable::id(d.dtorSig), f.dslot = d.dslot, f.cookie = 0;
         if (d.placed) f.placed = true, f.symbol = "$placed", f.userArgs = 0, f.allocSig = TypeId();     // newExpression's reserved form
         if (!d.ctor.empty()) f.ctor = d.ctor, f.ctorSig = TypeTable::id(d.ctorSig);
-        f.bytesCopied = f.bytesCopied || d.bytes;
+        if (d.array) f.vectorLoop = d.loop, f.cookie = d.cookie;
+        f.bytesCopied = d.ctor.empty() && (f.bytesCopied || d.bytes);
         f.ctorZero = f.ctorZero || d.zero;
         f.ctorDefaulted = f.ctorDefaulted || d.defaulted != static_cast<std::size_t>(-1);
         boundNew_[t.v] = f;
@@ -247,13 +270,16 @@ void Typer::record(syntax::NodeId id, TypedId t) {
         if (!binding_.empty() && out.type.valid()) out.type = r->second.what == Parser::Resolved::Value ? boundValue(out.type) : bound(out.type);
         if (out.type.valid() && r->second.what == Parser::Resolved::Local && p_.dependentType(p_.types_.type(out.type)) && autoType(p_, binding_, id) != nullptr)
             out.type = TypeTable::id(autoType(p_, binding_, id));     // m8r5k47
+        if (!binding_.empty() && r->second.what == Parser::Resolved::Local && p_.tmpl_.bound_.at(binding_).paramSerials.count(r->second.serial) != 0)
+            out.type = TypeTable::id(p_.tmpl_.bound_.at(binding_).paramSerials.at(r->second.serial));     // Templates' function door
         out.type = classNewType(p_, binding_, id.v, out.type);
         if (!binding_.empty() && out.owner.valid()) out.owner = bound(out.owner);     // a covered class's member: the class the program uses
-        if (!binding_.empty()) out.symbol = p_.tmpl_.symbolUnder(out.symbol);
+        if (!binding_.empty()) out.symbol = p_.tmpl_.staticLocalUnder(binding_, p_.tmpl_.symbolUnder(out.symbol));
         if (!binding_.empty() && p_.tmpl_.bound_.at(binding_).statics.count(id.v) != 0) {     // m8r5e14: the made class's own static
             const Type::StaticMember &sm = p_.tmpl_.bound_.at(binding_).statics.at(id.v);
             out.symbol = sm.symbol, out.serial = sm.folded ? 1 : -1, out.value = sm.value;
         }
+        if (heldUnder(id, TypeTable::id(r->second.type)).valid()) out.type = heldUnder(id, TypeTable::id(r->second.type));     // the lowering's
         if (!binding_.empty() && r->second.what == Parser::Resolved::Member)      // the offset the program's class lays it at
             out.serial = p_.tmpl_.offsetUnder(p_.tmpl_.bound_.at(binding_).s, r->second.owner, p_.syntaxTree_.text(id), out.serial);
         if (!binding_.empty() && p_.tmpl_.bound_.at(binding_).values.count(id.v) != 0)
@@ -278,18 +304,23 @@ void Typer::record(syntax::NodeId id, TypedId t) {
     if (zero.valid()) tree_.setFolded(t, 0, zero);
     // R5-l: a read's dependent `sizeof` at its type's size under the binding (Templates::sizedUnder, substShape's test)
     if (!binding_.empty() && p_.tmpl_.sizedUnder(p_.tmpl_.bound_.at(binding_).s, id) != nullptr)
-        tree_.setFolded(t, p_.tmpl_.sizedUnder(p_.tmpl_.bound_.at(binding_).s, id)->size(p_.target_), TypeTable::id(p_.types_.get(p_.target_.sizeType())));
+        tree_.setFolded(t, p_.tmpl_.measuredUnder(p_.tmpl_.bound_.at(binding_).s, id), TypeTable::id(p_.types_.get(p_.target_.sizeType())));
     if (!binding_.empty() && p_.tmpl_.bound_.at(binding_).folds && p_.tmpl_.bound_.at(binding_).values.count(id.v) != 0)     // R3 3R-d's
         tree_.setFolded(t, static_cast<long long>(p_.tmpl_.bound_.at(binding_).values.at(id.v)) - 2147483648LL, TypeTable::id(tree_.node(t).type));
     // A case label's value as the parser folded it ([stmt.switch]/2), on the `case` node.
     const auto cs = p_.caseFacts_.find(id.v);
-    if (cs != p_.caseFacts_.end() && !cs->second.isDefault) tree_.setFolded(t, cs->second.value, TypeId());
+    if (cs != p_.caseFacts_.end() && !cs->second.isDefault) {
+        const bool bound = !binding_.empty() && p_.tmpl_.bound_.at(binding_).values.count(id.v) != 0;     // `case sizeof(T) + 1:`
+        tree_.setFolded(t, bound ? static_cast<long long>(p_.tmpl_.bound_.at(binding_).values.at(id.v)) - 2147483648LL : cs->second.value, TypeId());
+    }
     std::unordered_map<std::uint32_t, Parser::LiteralRead>::const_iterator lit = p_.literalTokens_.find(id.v);
     if (lit != p_.literalTokens_.end()) {
         const Token &token = lit->second.token;
         const auto str = p_.stringLiterals_.find(id.v);
+        const std::string &body = binding_.empty() ? lowered_ : binding_;
         const bool made = str != p_.stringLiterals_.end() && p_.patternLiterals_.count(str->second.first) != 0;     // a pattern's, in a made body
-        tree_.setLiteral(t, token, str == p_.stringLiterals_.end() ? std::string() : made ? p_.madeString(str->second.first, binding_.empty() ? lowered_ : binding_) : str->second.first);
+        if (made) p_.tmpl_.stringsLaid(body);
+        tree_.setLiteral(t, token, str == p_.stringLiterals_.end() ? std::string() : made ? p_.madeString(str->second.first, body, asking_) : str->second.first);
         // An integer or character literal's value is a fact of the token; a floating one is its token's dvalue.
         if (token.kind == TokenKind::Num && !token.isFloat && tree_.node(t).type != nullptr)
             tree_.setFolded(t, token.value, TypeTable::id(tree_.node(t).type));
@@ -384,6 +415,7 @@ const Type *Typer::resolvedType(syntax::NodeId id, syntax::Kind kind) const {
             break;
         case Parser::Resolved::Member:
             if (kind != syntax::Kind::Name && kind != syntax::Kind::Member) return nullptr;
+            if (heldUnder(id, TypeTable::id(t)).valid()) t = p_.types_.type(heldUnder(id, TypeTable::id(t)));
             break;
         case Parser::Resolved::Temporary:
             if (kind != syntax::Kind::Call && kind != syntax::Kind::Name && kind != syntax::Kind::Cast) return nullptr;
@@ -424,6 +456,18 @@ const Type *Typer::recordedValue(syntax::NodeId id) {
     recorded_++;
     source_[id.v] = 'v';
     return r->second.type;
+}
+
+// `T slot[N + 1]` the read held at an unknown bound: the made class's member, its bound folded.
+TypeId Typer::heldUnder(syntax::NodeId id, TypeId read) const {
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
+    if (binding_.empty() || !read.valid() || !p_.types_.type(read)->unqualified()->isArray() ||
+        p_.types_.type(read)->unqualified()->length() >= 0 || r == p_.resolutions_.end() || r->second.what != Parser::Resolved::Member)
+        return TypeId();
+    const TypeId made = TypeTable::id(p_.tmpl_.memberUnder(p_.tmpl_.bound_.at(binding_).s, r->second.owner, p_.syntaxTree_.text(id)));
+    if (!made.valid() || !p_.types_.type(made)->isArray() || p_.types_.type(made)->length() < 0) return TypeId();
+    if (!p_.types_.type(read)->isConst() || p_.types_.type(made)->isConst()) return made;
+    return TypeTable::id(p_.types_.withConst(p_.types_.type(made)));     // in a const member, its elements const
 }
 
 // A name: a local of this function's scopes, which the typer saw declared, else the entity the parser recorded for it.
@@ -549,7 +593,9 @@ const Type *Typer::expression(syntax::NodeId id, const std::vector<const Type *>
             return types.get(Kind::Void);        // [expr.throw]/1, [expr.delete]/1
         case syntax::Kind::Member:
             // An explicit destructor call or a pseudo-destructor, `p->~T()`, is void; any other member has a record.
-            return op.find("~") != std::string::npos ? types.get(Kind::Void) : types.type(boundMember(id, TypeTable::id(a)));
+            if (op.find("~") != std::string::npos) return types.get(Kind::Void);
+            if (!binding_.empty() && p_.tmpl_.bound_.at(binding_).names.count(id.v) != 0) return resolvedType(id, syntax::Kind::Member);     // `o.s`
+            return types.type(boundMember(id, TypeTable::id(a)));
 
         case syntax::Kind::Cast: {
             std::unordered_map<std::uint32_t, const Type *>::const_iterator to = p_.castTypes_.find(id.v);
@@ -641,6 +687,17 @@ TypeId Typer::classNewType(const Parser &p, const std::string &binding, std::uin
 
 // **The copy held against its source** (M3b.0): the record, cast type, folded value and literal token the Typer put on
 // typed node `t` against the parser's maps for its syntax node - what is missing, or copied differently, by name.
+// Typer::heldUnder's record: a member array the read held at an unknown bound, typed as the made class's own.
+bool Typer::heldRecord(const Parser &p, const std::string &binding, syntax::NodeId id, TypeId was, TypeId owner, TypeId typed) {
+    if (binding.empty() || !was.valid() || !typed.valid() || !p.types_.type(was)->unqualified()->isArray() ||
+        p.types_.type(was)->unqualified()->length() >= 0 || !p.types_.type(typed)->isArray())
+        return false;
+    const TypeId made = TypeTable::id(p.tmpl_.memberUnder(p.tmpl_.bound_.at(binding).s, p.types_.type(owner), p.syntaxTree_.text(id)));
+    return made.valid() && p.types_.type(made)->isArray() && p.types_.type(typed)->length() == p.types_.type(made)->length() &&
+           p.types_.type(typed)->pointee()->unqualified() == p.types_.type(made)->pointee()->unqualified() &&
+           p.types_.type(typed)->isConst() == p.types_.type(was)->isConst();
+}
+
 std::string Typer::recordDiffers(const Parser &p, const TypedTree &tree, TypedId t, const std::string &binding) {
     const TypedNode &n = tree.node(t);
     const std::uint32_t id = n.syntax.v;
@@ -660,6 +717,19 @@ std::string Typer::recordDiffers(const Parser &p, const TypedTree &tree, TypedId
         return n.resolved != 0 && tree.resolution(t).what == Resolution::Enumerator && tree.resolution(t).value == e.first &&
                tree.resolution(t).type == TypeTable::id(e.second) ? std::string() : "the enumerator the instantiation named";
     }
+    if (!binding.empty() && pr != p.resolutions_.end() && pr->second.what == Parser::Resolved::Local &&
+        p.tmpl_.bound_.at(binding).paramSerials.count(pr->second.serial) != 0) {     // a parameter typed as its specialization declares it
+        const Resolution &r = tree.resolution(t);
+        return n.resolved != 0 && r.what == Resolution::Local && r.serial == pr->second.serial &&
+               r.type == TypeTable::id(p.tmpl_.bound_.at(binding).paramSerials.at(pr->second.serial)) ? std::string() : "the parameter the specialization declared";
+    }
+    if (!binding.empty() && p.tmpl_.bound_.at(binding).names.count(id) != 0) {     // `T::s`, `B<T>::m`: Templates::substShape's
+        const Templates::Named &m = p.tmpl_.bound_.at(binding).names.at(id);
+        const Resolution &r = tree.resolution(t);
+        return n.resolved != 0 && r.what == (m.offset < 0 ? Resolution::StaticMember : Resolution::Member) && r.symbol == m.symbol &&
+               r.serial == m.offset && r.type == TypeTable::id(m.type) && r.owner == TypeTable::id(m.owner)
+                   ? std::string() : "the member the instantiation named";
+    }
     if (!binding.empty() && p.tmpl_.bound_.at(binding).plains.count(id) != 0) {     // `__sort_less<T>()`: memberTypeTemporary's plain temporary
         const syntax::Kind k = p.syntaxTree_.node(n.syntax).kind;     // a Cast's: `C(c)` copied by its bytes, as boundCall records it
         return n.resolved != 0 && tree.resolution(t).what == (k == syntax::Kind::Call || k == syntax::Kind::Cast ? Resolution::Temporary : Resolution::TypeName) &&
@@ -671,7 +741,7 @@ std::string Typer::recordDiffers(const Parser &p, const TypedTree &tree, TypedId
     if (!chosen && n.resolved == 0 && pointerCall(p, binding, n.syntax)) pr = p.resolutions_.end();
     const Resolution through = chosen ? Resolution() : pointerCallRecord(p, binding, n.syntax);
     if (through.what != Resolution::None && (n.resolved == 0 || tree.resolution(t).what != through.what || tree.resolution(t).type != through.type ||
-                                             !tree.resolution(t).symbol.empty() || tree.resolution(t).hasThis || !tree.resolution(t).indirect))
+                                             !tree.resolution(t).symbol.empty() || tree.resolution(t).hasThis != through.hasThis || !tree.resolution(t).indirect))
         return "the record of the call through the pointer";
     if (through.what != Resolution::None) pr = p.resolutions_.end();
     if (chosen) {
@@ -699,9 +769,9 @@ std::string Typer::recordDiffers(const Parser &p, const TypedTree &tree, TypedId
         const bool folded = !binding.empty() && p.tmpl_.bound_.at(binding).values.count(id) != 0;
         const bool st = !binding.empty() && p.tmpl_.bound_.at(binding).statics.count(id) != 0;     // m8r5e14: the made class's static
         const Type::StaticMember sm = st ? p.tmpl_.bound_.at(binding).statics.at(id) : Type::StaticMember();
-        if (r.what != pr->second.what || p.types_.type(r.type) != p.types_.type(wanted) ||
+        if (r.what != pr->second.what || (p.types_.type(r.type) != p.types_.type(wanted) && !(pr->second.what == Parser::Resolved::Member && heldRecord(p, binding, n.syntax, TypeTable::id(pr->second.type), TypeTable::id(pr->second.owner), r.type))) ||
             p.types_.type(r.owner) != (binding.empty() ? pr->second.owner : p.tmpl_.substitute(p.tmpl_.bound_.at(binding).s, pr->second.owner).type) ||
-            r.symbol != (st ? sm.symbol : binding.empty() ? pr->second.symbol : p.tmpl_.symbolUnder(pr->second.symbol)) ||
+            r.symbol != (st ? sm.symbol : binding.empty() ? pr->second.symbol : p.tmpl_.staticLocalUnder(binding, p.tmpl_.symbolUnder(pr->second.symbol))) ||
             r.serial != (st ? (sm.folded ? 1 : -1) : binding.empty() || pr->second.what != Parser::Resolved::Member ? pr->second.serial
                          : p.tmpl_.offsetUnder(p.tmpl_.bound_.at(binding).s, pr->second.owner, p.syntaxTree_.text(n.syntax), pr->second.serial)) ||
             r.value != (st ? sm.value : folded ? static_cast<long long>(p.tmpl_.bound_.at(binding).values.at(id)) - 2147483648LL : pr->second.value) || r.isConst != pr->second.isConst || r.isThreadLocal != pr->second.isThreadLocal ||
@@ -756,12 +826,27 @@ bool Typer::memberZeroed(const std::string &ctor, const std::string &member) con
     return i != p_.memberBuilt_.end() && i->second.zeroed;
 }
 
+// A handler of a made body, its type the binding's.
+bool Typer::handlerMade(syntax::NodeId handler, HandlerMade &out) const {
+    const std::string &under = binding_.empty() ? lowered_ : binding_;
+    const std::map<std::string, Templates::Bound>::const_iterator b = under.empty() ? p_.tmpl_.bound_.end() : p_.tmpl_.bound_.find(under);
+    if (b == p_.tmpl_.bound_.end()) return false;
+    const std::map<std::uint32_t, HandlerMade>::const_iterator h = b->second.handlers.find(handler.v);
+    if (h == b->second.handlers.end()) return false;
+    out = h->second;
+    return true;
+}
+
 std::string Typer::unnamedCaught(syntax::NodeId handler) const {
+    HandlerMade h;
+    if (handlerMade(handler, h)) return h.info;
     const auto c = p_.unnamedCaught_.find(handler.v);
     return c == p_.unnamedCaught_.end() ? std::string() : c->second;
 }
 
 bool Typer::microsoftUnnamedCaught(syntax::NodeId handler, std::string &descriptor, bool &byRef, bool &isConst) const {
+    HandlerMade h;
+    if (handlerMade(handler, h)) return descriptor = h.info, byRef = h.byRef, isConst = h.isConst, true;
     const auto c = p_.msUnnamedCaught_.find(handler.v);
     if (c == p_.msUnnamedCaught_.end()) return false;
     descriptor = c->second.descriptor;
@@ -880,7 +965,9 @@ bool Typer::dynamicInits(std::vector<DynamicInit> &out, bool tls) {
         if (d.tls != tls) continue;
         if (!d.var.valid() || d.symbol.empty()) return false;
         DynamicInit e;
+        if (d.made) e.under = binding_ = d.symbol;
         e.var = typeFunction(d.var);
+        binding_.clear();
         e.symbol = d.symbol;
         const auto once = p_.dynInitOnce_.find(d.symbol);
         if (once != p_.dynInitOnce_.end()) e.once = once->second;
@@ -966,6 +1053,8 @@ bool Typer::newFacts(syntax::NodeId id, TypedId typed, NewFacts &out) const {
 }
 
 bool Typer::caughtCopy(syntax::NodeId handler, std::string &symbol, TypeId &signature) const {
+    HandlerMade h;
+    if (handlerMade(handler, h)) return symbol = h.copy, signature = TypeTable::id(h.copyType), !h.copy.empty();
     const std::map<std::uint32_t, Parser::MemberBuilt>::const_iterator i = p_.caughtCopy_.find(handler.v);
     if (i == p_.caughtCopy_.end() || i->second.symbol.empty() || i->second.signature == nullptr) return false;
     symbol = i->second.symbol;
@@ -1070,6 +1159,7 @@ bool Typer::returnBuilt(syntax::NodeId ret, int &form, std::string &symbol, Type
         const auto &r = p_.tmpl_.bound_.at(under).returns.at(ret.v);
         return form = 4, symbol = r.first, signature = TypeTable::id(r.second), true;
     }
+    if (!under.empty() && p_.tmpl_.bound_.at(under).named.count(ret.v) != 0) return form = 1, true;     // Templates::namedReturn's
     if (!under.empty() && p_.tmpl_.bound_.at(under).inPlace.count(ret.v) != 0) {     // m8r5k46: Templates::inPlaceReturns
         const syntax::Tree &st = p_.syntaxTree_;     // m8r5k48: `return T(...);` a constructor builds there, form 3, else a call's, form 2
         syntax::NodeId v = st.node(ret).count == 1 ? st.child(ret, 0) : syntax::NodeId();
@@ -1088,6 +1178,8 @@ bool Typer::returnBuilt(syntax::NodeId ret, int &form, std::string &symbol, Type
 
 // A by-value parameter is the only other local that reads through its slot's address.
 bool Typer::namedReturnLocal(syntax::NodeId var) const {
+    const std::map<std::string, Templates::Bound>::const_iterator b = p_.tmpl_.bound_.find(binding_.empty() ? lowered_ : binding_);
+    if (b != p_.tmpl_.bound_.end() && b->second.named.count(var.v) != 0) return true;
     const std::unordered_map<std::uint32_t, Local>::const_iterator i = p_.declaredLocals_.find(var.v);
     return i != p_.declaredLocals_.end() && i->second.byValueByAddress && !i->second.isParameter;
 }
@@ -1202,6 +1294,11 @@ bool Typer::memberBuilt(const std::string &ctor, const std::string &member, std:
                         bool &defaulted) const {
     const std::map<std::string, Parser::MemberBuilt>::const_iterator i = p_.memberBuilt_.find(ctor + "|" + member + "|" + std::to_string(pos));
     const std::string &under = binding_.empty() ? lowered_ : binding_;
+    const std::map<std::string, Templates::Bound>::const_iterator b = member == "$throw" ? p_.tmpl_.bound_.find(under) : p_.tmpl_.bound_.end();
+    if (b != p_.tmpl_.bound_.end() && b->second.thrown.count(pos) != 0) {     // over the parameters: the binding's
+        const std::pair<std::string, TypeId> &made = b->second.thrown.at(pos);
+        return symbol = made.first, signature = made.second, defaulted = false, true;
+    }
     if (i == p_.memberBuilt_.end() && member == "$throw" && !under.empty() && p_.tmpl_.bound_.count(under) != 0 && p_.throwCopy(pos) != nullptr &&
         !p_.throwCopy(pos)->symbol.empty()) {     // a made body's throw: the read's copy (Templates::substShape)
         const Parser::MemberBuilt made = *p_.throwCopy(pos);
@@ -1327,7 +1424,10 @@ TypedId Typer::typeBody(syntax::NodeId fn, const std::string &symbol) {
 }
 
 TypeId Typer::typeUnder(syntax::NodeId e, const std::string &binding) {
-    return TypeTable::id(tree_.node(typedUnder(e, binding)).type);
+    struct Asked { bool &on; ~Asked() { on = false; } } asked = { asking_ };
+    asking_ = true;     // the type alone: a body refused after it leaves no string (Parser::madeString)
+    const TypedId t = typedUnder(e, binding);
+    return TypeTable::id(tree_.node(t).type);
 }
 
 TypedId Typer::typedUnder(syntax::NodeId e, const std::string &binding) {
@@ -1422,8 +1522,13 @@ std::string Typer::typedApart(TypedId a, TypedId b, std::map<int, int> &serials,
 TypeId Typer::declaredReturnOf(syntax::NodeId fn, const std::string &symbol) const {
     const TypeId declared = declaredReturn(fn);
     const std::map<std::string, Templates::Bound>::const_iterator b = p_.tmpl_.bound_.find(symbol);
-    if (declared.valid() && b != p_.tmpl_.bound_.end() && fn.v == b->second.read.v)
-        return TypeTable::id(p_.tmpl_.substitute(b->second.s, p_.types_.type(declared), Templates::Keyed).type);
+    if (declared.valid() && b != p_.tmpl_.bound_.end() && fn.v == b->second.read.v) {
+        const TypeId under = TypeTable::id(p_.tmpl_.substitute(b->second.s, p_.types_.type(declared), Templates::Keyed).type);
+        if (under.valid() && !p_.dependentType(p_.types_.type(under))) return under;
+        for (const Signature &f : p_.lookup_.functions_)     // R6: the instance's declared one, where the read's names a member over a value
+            if (f.symbol == symbol && f.returns != nullptr && !p_.dependentType(f.returns)) return TypeTable::id(f.returns);
+        return TypeId();
+    }
     return declared;
 }
 
