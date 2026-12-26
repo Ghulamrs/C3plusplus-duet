@@ -964,6 +964,7 @@ public:
     const Type *memberTypeCalled(syntax::NodeId callee, const Substituted &s);     // R5-e: the member type a callee names, or null
     const Type *temporarySignature(std::size_t f) const;     // R5-e: constructor `f`'s function type, `this` first
     bool unbuilt(const Type *cls) const;
+    bool laidAlone(const Type *cls) const;
     bool plainAggregate(const Type *cls) const;
     bool fillsAggregate(syntax::NodeId var, const Type *cls, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                         const std::map<std::uint32_t, const Type *> &members);

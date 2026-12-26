@@ -2743,7 +2743,8 @@ std::string Templates::classCastTemporary(syntax::NodeId id, const Substituted &
 // R5-e: what keeps a local or parameter of class `cls`, which the read named over the parameters, from the made body; empty if none.
 std::string Templates::ownedShape(syntax::NodeId var, const Type *cls, bool array, bool param) const {
     if (array) return p_.varForms_.count(var.v) == 0 && unbuilt(cls) ? std::string() : "an array of them, whose vector helper the replay emits";
-    if (cls->kind() == Kind::Union || p_.dependentType(cls) || !cls->isComplete()) return "a union, or a class the binding leaves incomplete";
+    if (p_.dependentType(cls) || !cls->isComplete()) return "a class the binding leaves incomplete";
+    if (cls->kind() == Kind::Union) return !param && p_.varForms_.count(var.v) == 0 && laidAlone(cls) ? std::string() : "a union";
     const Signature *d = p_.destructorOf(cls);
     if (d != nullptr && (d->access != Access::Public || d->deleted)) return "a class whose destructor is not public";
     if (param) return std::string();     // R5 (m8r5e80): Itanium's caller destroys it, Microsoft's callee as a local
@@ -2761,6 +2762,19 @@ bool Templates::unbuilt(const Type *cls) const {
         const Type *t = m.type;
         while (t->isArray()) t = t->pointee();
         if (!t->isScalar() && !(t->unqualified()->isStructOrUnion() && unbuilt(t->unqualified()))) return false;
+    }
+    return true;
+}
+
+// One no constructor runs for either, a union or one with bases among them: `C c;` lays its slot alone.
+bool Templates::laidAlone(const Type *cls) const {
+    if (p_.lookup_.overloadsOf(Parser::constructorKey(cls->tag())) != nullptr || cls->polymorphic() || cls->hasVirtualBase() || cls->hasDestructor() ||
+        p_.hasMemberInitialiser(cls->tag())) return false;
+    for (const Type::BaseSpec &b : cls->bases())
+        if (!laidAlone(b.type->unqualified())) return false;
+    for (const Member &m : cls->members()) {
+        const Type *const e = m.type->innermostElement()->unqualified();
+        if (!e->isScalar() && !(e->isStructOrUnion() && laidAlone(e))) return false;
     }
     return true;
 }
@@ -2837,7 +2851,7 @@ std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, cons
         for (std::size_t q = 0; copies && q < argTypes.size(); q++)
             if (argTypes[q]->isReference() && argTypes[q]->referent()->unqualified()->isStructOrUnion())
                 copies = argumentSlotRead(p_.syntaxTree_.child(var, static_cast<std::uint32_t>(q)));
-        const bool empty = argTypes.empty() && p_.varForms_.count(var.v) == 0 && p_.varParens_.count(var.v) == 0 && unbuilt(cls);     // `C c;` or `Two<T, T> r;`
+        const bool empty = argTypes.empty() && p_.varForms_.count(var.v) == 0 && p_.varParens_.count(var.v) == 0 && laidAlone(cls);     // `C c;` or `Two<T, T> r;`
         if (!empty && (f = constCopy(cls, argTypes)) == nullptr &&     // `T keep(v)` of a const lvalue: its copy constructor, no template's trial
             !(why = constructorFor(cls, argTypes, "a class local over the parameters", &f, Ranking::over(&zeros).withLosersBuilt().withTemplatesMade(asked).withCopies(copies))).empty())
             return why;
