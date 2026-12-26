@@ -2933,7 +2933,11 @@ VtableGroup Classes::buildVtableGroup(const Type *cls, int clsAt,
 }
 
 void Classes::emitVtableGroup(const std::string &symbol, VtableGroup g) {
-    if (groups_.count(symbol) != 0) return;
+    const std::map<std::string, VtableGroup>::iterator had = groups_.find(symbol);
+    if (had != groups_.end()) {     // a class template read again, another type under one name: its tables' places are by its own
+        had->second.points = std::move(g.points);
+        return;
+    }
     const Type *entry = p_.types_.pointerTo(p_.types_.get(Kind::Void));
     const Type *table = p_.types_.arrayOf(entry,
                                        static_cast<long long>(g.pieces.size()));

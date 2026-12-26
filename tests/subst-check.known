@@ -118,6 +118,7 @@ template-subst-virtual-base-entries x86_64-linux 7
 template-subst-virtual-base-entries x86_64-windows 7
 template-subst-virtual-base-parts x86_64-linux 8
 template-subst-virtual-base-parts x86_64-windows 8
+template-subst-virtual-base-static x86_64-windows 3
 template-subst-virtual-both x86_64-linux 1
 template-subst-virtual-both x86_64-windows 1
 template-subst-virtual-call x86_64-linux 3
