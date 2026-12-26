@@ -1822,3 +1822,6 @@ template-subst-nestpath tms6747 1 substituted with no replay
 template-subst-scoped-member-type-temporary tms6747 7 substituted with no replay
 template-subst-scoped-member-type-temporary tms6747 7 member: substituted with no replay
 template-subst-scoped-member-type-temporary tms6747 1 member template: substituted with no replay
+template-subst-list-remainder x86_64-linux 3 substituted with no replay
+template-subst-list-remainder x86_64-windows 3 substituted with no replay
+template-subst-list-remainder tms6747 3 substituted with no replay

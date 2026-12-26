@@ -371,6 +371,7 @@ void Parser::initZero(const std::string &name, std::vector<InitStep> &path,
 // [dcl.init.aggr]/8 for n objects of `type` from the path's on, in a local's list: past 64 bytes with nothing to
 // construct, one memset of their bytes, as a member's `= {}` (ParserClass.cpp) and `new T[n]()` are; else false.
 bool Parser::zeroRun(const std::string &name, std::vector<InitStep> &path, const Type *type, long long n, std::vector<Effect> &out) {
+    if (patternBody_ && dependentType(type)) return true;     // a read's: the binding's to size and fill
     const long long bytes = n * type->size(target_);
     if (!blockZero_ || bytes <= 64 || needsConstruction(type) || holdsMemberDefault(type) || type->isReference()) return false;
     const Type *voidPtr = types_.pointerTo(types_.get(Kind::Void));
