@@ -14892,9 +14892,7 @@ std::string Templates::namedReturn(syntax::NodeId body, std::size_t open, const 
 std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s, Bound *made) {
     const syntax::Tree &st = p_.syntaxTree_;
     const Type *rt = bodyReturns_;
-    if (rt == nullptr || rt->isReference() || !rt->unqualified()->isStructOrUnion() || !rt->unqualified()->isComplete() ||
-        !rt->unqualified()->nonTrivialCopy())
-        return std::string();
+    if (rt == nullptr || rt->isReference() || !rt->unqualified()->isStructOrUnion() || !rt->unqualified()->isComplete()) return std::string();
     for (std::vector<syntax::NodeId> work(1, body); !work.empty(); ) {
         const syntax::NodeId id = work.back();
         work.pop_back();
@@ -14906,6 +14904,20 @@ std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s,
         while (o.valid() && st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
         bool temporary = false;
         const Type *t = o.valid() && isCall(st, o, made->calls) ? resultClass(o, o, s, made->calls, made->members, &temporary) : nullptr;
+        if (!rt->unqualified()->nonTrivialCopy()) {     // its bytes copied, once a constructor converts the result of another class
+            if (t == nullptr || p_.convertedBuilt_.count(o.v) != 0 || made->converts.count(o.v) != 0 || t->unqualified() == rt->unqualified() ||
+                basedOn(t, rt)) continue;
+            const Signature *f = nullptr;
+            std::map<std::uint32_t, std::pair<std::size_t, const Type *> > *const outer = returnsConverted_;
+            returnsConverted_ = &made->converts;
+            const std::string why = !temporary || rt->unqualified()->hasDestructor() ? "a return of a call's class converted to a class with a destructor, or of a reference"
+                                                            : prvalueConverted(rt->unqualified(), t->unqualified(), o, "a return of a call's class converted", &f);
+            returnsConverted_ = outer;
+            if (!why.empty()) return why;
+            const std::size_t best = static_cast<std::size_t>(f - &p_.lookup_.functions_[0]);
+            made->converts[o.v] = std::make_pair(best, temporarySignature(best));
+            continue;
+        }
         if (o.valid() && st.node(o).kind == syntax::Kind::Cast && made->calls.count(o.v) != 0)     // `return T();`, `return T(c);`
             t = boundTemporary(made->calls.at(o.v)), temporary = true;
         if (o.valid() && (t == nullptr || !temporary)) {     // `return e[n];`, `return x.get();`: an lvalue of the class, its copy constructor's
