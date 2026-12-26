@@ -966,6 +966,9 @@ public:
     std::vector<FrameEvent> splitFrame(const std::vector<FrameEvent> &read, const PendingBody &body) const;
     void completeMade(const PendingBody &body, const std::string &symbol, std::size_t at);
     std::string partSymbol(const PendingBody &body, const std::string &symbol) const;
+    std::map<std::string, std::map<std::string, std::vector<const Type *> > > vbaseEntries_;     // by constructor and virtual base's tag
+    std::map<std::string, std::vector<ExprPtr> > vbaseArgs_;     // argueVirtualBases' last, by virtual base's tag
+    void argueVirtualBases(const std::string &symbol);
     bool guardOwed(const Type *built, const Type *asRead) const;     // a pad the replay lays for it and the read did not
     std::size_t guardsOwed(const PendingBody &body, const Substituted &s) const;     // every such pad of a constructor, none stopping
     std::string memberConstructor(syntax::NodeId init, const Type *mc, const Substituted &s, const Bound &b, const Signature **chosen);

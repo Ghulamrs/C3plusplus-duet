@@ -1954,3 +1954,6 @@ template-subst-alignas-over tms6747 30 substituted with no replay
 template-subst-virtual-base-parts x86_64-linux 22 member: substituted with no replay
 template-subst-virtual-base-parts x86_64-windows 22 member: substituted with no replay
 template-subst-virtual-base-parts tms6747 22 member: substituted with no replay
+template-subst-virtual-base-entries x86_64-linux 25 member: substituted with no replay
+template-subst-virtual-base-entries x86_64-windows 25 member: substituted with no replay
+template-subst-virtual-base-entries tms6747 25 member: substituted with no replay

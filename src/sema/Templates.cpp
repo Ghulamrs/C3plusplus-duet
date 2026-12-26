@@ -7053,7 +7053,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                                    p_.syntaxTree_.node(a).kind == Kind::Name && r->second.what == Parser::Resolved::Local &&
                                    lt->unqualified() == m->type->referent()->unqualified() && (!lt->isConst() || m->type->referent()->isConst());
                 // R5 (m8r5k31): a base's `: B<T>(args)`, its constructor chosen as the replay's (basesBuilt)
-                const bool baseEntry = m == nullptr && initClass != nullptr && !initClass->hasVirtualBase() && n.count >= 1 &&
+                const bool baseEntry = m == nullptr && initClass != nullptr && n.count >= 1 &&
                                        std::string(memInitShape(id, initClass)) == "a base by its constructor";
                 // or a class no constructor builds, `: m()` its bytes zeroed as the lowering's memberInits zeroes them
                 const bool zeroedClass = u != nullptr && n.count == 0 && u->isStructOrUnion() && p_.constructedClass(*m) == nullptr;
@@ -10198,8 +10198,22 @@ void Templates::completeMade(const PendingBody &body, const std::string &symbol,
         p_.classes_.synthesizeCompleteDtor(cls, ms ? vbaseDestructorSymbol(body.tag) : symbol, part, isInline, pos);
     } else if (!ms) {
         const std::vector<const Type *> params = p_.lookup_.functions_[body.which].params;
-        p_.classes_.synthesizeCompleteCtor(cls, params, symbol, part, isInline, pos);
+        argueVirtualBases(symbol);
+        p_.classes_.synthesizeCompleteCtor(cls, params, symbol, part, isInline, pos, -1, false, &vbaseArgs_);
     }
+}
+
+// Constructor `symbol`'s entry of each virtual base, as arguments: one of each parameter's type of what basesBuilt chose it by.
+void Templates::argueVirtualBases(const std::string &symbol) {
+    vbaseArgs_.clear();
+    const std::map<std::string, std::map<std::string, std::vector<const Type *> > >::const_iterator entries = vbaseEntries_.find(symbol);
+    if (entries == vbaseEntries_.end()) return;
+    for (const std::pair<const std::string, std::vector<const Type *> > &e : entries->second)
+        for (const Type *p : e.second) {
+            vbaseArgs_[e.first].emplace_back(Var::local("a", 0));
+            vbaseArgs_[e.first].back()->setType(p->isReference() ? p->referent() : p);
+            if (p->isRValueReference()) vbaseArgs_[e.first].back()->setXvalue();
+        }
 }
 
 // m8r5e11: wrapUp's [except.spec]/9 wrap (Itanium) over a noexcept function where a call the binding chose may throw and
@@ -10564,7 +10578,10 @@ std::string Templates::basesBuilt(const std::string &tag, const Type *cls, const
             if (dc == nullptr || dc->access == Access::Private || dc->deleted || !dc->params.empty())
                 return "a class with a base or a vptr: a base whose default constructor takes defaults, is private or deleted";
         }
-        if (cls->bases()[q].isVirtual) continue;     // C1's, or cl's guard's (virtualBaseCalls)
+        if (cls->bases()[q].isVirtual) {     // C1's, or cl's guard's (virtualBaseCalls)
+            if (entry.valid()) vbaseEntries_[symbol][base->tag()] = dc->params;
+            continue;
+        }
         p_.noteChosen(dc->symbol);     // the replay's markUsed
         std::vector<const Type *> ps(1, p_.types_.pointerTo(base));
         if (p_.takesVtt(base)) ps.push_back(p_.vttType()), p_.baseVtt_[symbol + "|" + base->tag()] = p_.vtts_.at(tag).subVtt.at(base);
@@ -10582,7 +10599,8 @@ std::string Templates::basesBuilt(const std::string &tag, const Type *cls, const
         const Parser::FrameSave frame = p_.openFrame();
         const std::string was = p_.currentFunction_;
         p_.currentFunction_ = symbol;
-        p_.guardedVirtualBaseInit(cls, tag, 0, 0, 0, -1, false, nullptr, nullptr, true);
+        argueVirtualBases(symbol);
+        p_.guardedVirtualBaseInit(cls, tag, 0, 0, 0, -1, false, &vbaseArgs_, nullptr, true);
         p_.currentFunction_ = was;
         p_.closeFrame(frame);
     }

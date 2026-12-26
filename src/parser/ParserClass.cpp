@@ -361,13 +361,8 @@ std::vector<Kept> Parser::virtualBaseCalls(const Type *type, int thisSlot,
             // **A copy builds its virtual base from the source's**, not from
             // nothing: `Dia b(a)` copy-constructs the one `V`, which is what
             // clang emits.
-            std::map<std::string, std::vector<ExprPtr> >::iterator said =
-                vbaseArgs == nullptr ? std::map<std::string,
-                    std::vector<ExprPtr> >::iterator()
-                                     : vbaseArgs->find(base->tag());
-            if (vbaseArgs != nullptr && said != vbaseArgs->end() &&
-                !said->second.empty()) {
-                ctorArgs.swap(said->second);
+            if (vbaseArgs != nullptr && vbaseArgs->count(base->tag()) != 0) ctorArgs.swap((*vbaseArgs)[base->tag()]);
+            if (!ctorArgs.empty()) {
                 namedCtor = overload_.resolveOverload(constructorKey(base->tag()),
                                             ctorArgs, pos);
                 namedWritten = ctorArgs.size();

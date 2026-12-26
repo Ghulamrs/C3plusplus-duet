@@ -1,0 +1,1 @@
+V10 U1 A B +l D [10 16 13] ~D -l ~A ~U1 ~V10 V3 U4 A B +l D E [3 9] ~E ~D -l ~A ~U4 ~V3 V20 A +m [21 4] -m ~A ~V21 ~V20 V8 U1 +r A B +l D E [14] ~E ~D -l ~A -r ~U1 ~V8 V10 U1 A B +l D -l ~A ~U1 ~V10 caught1 V13 ~V13 caught2 V40 U4 A B +l D ~D -l ~A ~U4 ~V40 
