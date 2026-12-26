@@ -848,17 +848,21 @@ ExprPtr Parser::memberFunctionByName(const std::string &name, std::size_t pos) {
 // The placeholder is a `void` constant like a braced list's, told apart by its serial.
 ExprPtr Parser::overloadPlaceholder(const std::vector<std::size_t> &set, const std::string &key,
                                     const Type *cls, std::size_t pos) {
-    ExprPtr mark(new Num(++overloadSerial_));
+    ExprPtr mark(new Num(++placeholderSerial_));
     mark->setType(types_.get(Kind::Void));
-    overloadArgs_.push_back(OverloadArg{ mark.get(), overloadSerial_, set, key, cls, pos });
+    overloadArgs_.push_back(OverloadArg{ mark.get(), placeholderSerial_, set, key, cls, pos });
     return mark;
 }
 
-const Parser::OverloadArg *Parser::overloadArgOf(const Expr &e) const {
+long long Parser::placeholderSerial(const Expr &e) {
     const Num *n = dynamic_cast<const Num *>(&e);
-    if (n == nullptr || e.type() == nullptr || !e.type()->isVoid()) return nullptr;
-    for (std::size_t i = 0; i < overloadArgs_.size(); i++)
-        if (overloadArgs_[i].placeholder == &e && overloadArgs_[i].serial == n->value())
+    return n != nullptr && e.type() != nullptr && e.type()->isVoid() ? n->value() : 0;
+}
+
+const Parser::OverloadArg *Parser::overloadArgOf(const Expr &e) const {
+    const long long serial = placeholderSerial(e);
+    for (std::size_t i = 0; serial != 0 && i < overloadArgs_.size(); i++)
+        if (overloadArgs_[i].placeholder == &e && overloadArgs_[i].serial == serial)
             return &overloadArgs_[i];
     return nullptr;
 }

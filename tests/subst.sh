@@ -465,6 +465,12 @@ self)
     [ "$got" -eq "$n" ] || bad=$((bad + 1))
     ceiling self selfbodies ;;
 same)
+    # A braced argument the read drops is not met again by what stands at its address: one probe over many heaps, each output
+    # name's length and the small tcache moving the rest. Before, some of these were refused at `s[k]`.
+    for h in glibc.malloc.tcache_max=32 ""; do n=; for i in $(seq 1 40); do n=q$n
+        GLIBC_TUNABLES=$h $CXX1 -nologo -arch x86_64-linux -S tests/probes/g1-c73053f0-2.cpp -o "$OUT/$n.s" > /dev/null 2>&1 || echo "$h $i"; rm -f "$OUT/$n.s"
+    done; done > "$OUT/heaps"
+    [ ! -s "$OUT/heaps" ] || { echo "FAIL same: g1-c73053f0-2 refused on $(wc -l < "$OUT/heaps" | tr -d ' ') heaps of 80"; bad=$((bad + 1)); }
     # Every case and probe in the default mode and under the switch (tools/same-code): the same refusals and the same code up
     # to the order of functions, but for the names tests/subst-same.known records, each with its reason - exactly those.
     { ls tests/cases/*.cpp | grep -v '\.part\.cpp$'; ls tests/probes/*.cpp; } > "$OUT/same.list"

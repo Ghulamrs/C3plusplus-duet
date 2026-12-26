@@ -2794,10 +2794,11 @@ private:
         std::vector<std::size_t> set; std::string key; const Type *cls; std::size_t pos;
     };
     std::vector<OverloadArg> overloadArgs_;
-    long long overloadSerial_ = 0;
+    long long placeholderSerial_ = 0;     // an overload set's placeholder or a braced list's
     ExprPtr overloadPlaceholder(const std::vector<std::size_t> &set, const std::string &key,
                                 const Type *cls, std::size_t pos);
     const OverloadArg *overloadArgOf(const Expr &e) const;
+    static long long placeholderSerial(const Expr &e);     // 0 for what is no placeholder
     // The function of the set `param` takes, as a value - null where none or several are of its type.
     ExprPtr overloadArgumentFor(const Type *param, const OverloadArg &oa);
     // Before `key`'s set is ranked: each candidate's parameter picks, and they must pick one function.
@@ -2856,10 +2857,8 @@ private:
     ExprPtr initializerListExpr(const Type *ilType, Init &in, std::size_t pos);
     // A braced call argument is parsed as an Init behind a placeholder and built once
     // the parameter is known - here, before the overload set is ranked.
-    struct BracedArg { const Expr *placeholder; Init init; };
-    std::vector<BracedArg> bracedArgs_;
+    std::map<long long, Init> bracedArgs_;     // by the placeholder's serial
     ExprPtr bracedPlaceholder(Init in);
-    bool isBracedPlaceholder(const Expr &e) const;
     void buildBracedArguments(const std::string &key, std::vector<ExprPtr> &args,
                               std::size_t pos, const Type *object = nullptr);
     void buildBracedArguments(const std::vector<const Type *> &params,

@@ -86,16 +86,10 @@ void Parser::parseArguments(std::vector<ExprPtr> &args) {
 // The placeholder is a `void` constant nothing can rank, so a list that is never
 // built fails resolution rather than reaching a backend.
 ExprPtr Parser::bracedPlaceholder(Init in) {
-    ExprPtr mark(new Num(0LL));
+    ExprPtr mark(new Num(++placeholderSerial_));     // its own, whatever stands at its address once it is gone
     mark->setType(types_.get(Kind::Void));
-    bracedArgs_.push_back(BracedArg{ mark.get(), std::move(in) });
+    bracedArgs_[placeholderSerial_] = std::move(in);
     return mark;
-}
-
-bool Parser::isBracedPlaceholder(const Expr &e) const {
-    for (std::size_t i = 0; i < bracedArgs_.size(); i++)
-        if (bracedArgs_[i].placeholder == &e) return true;
-    return false;
 }
 
 // [over.ics.list] in the one shape built here: the parameter's own type decides what the
@@ -106,9 +100,8 @@ ExprPtr Parser::bracedArgumentFor(const Type *param, Init &in, std::size_t pos) 
 }
 
 const Parser::Init *Parser::bracedInitOf(const Expr &e) const {
-    for (std::size_t i = 0; i < bracedArgs_.size(); i++)
-        if (bracedArgs_[i].placeholder == &e) return &bracedArgs_[i].init;
-    return nullptr;
+    const std::map<long long, Init>::const_iterator i = bracedArgs_.find(placeholderSerial(e));
+    return i != bracedArgs_.end() ? &i->second : nullptr;
 }
 
 // **[over.ics.list], as far as choosing among overloads needs it** (1.25, 2026-10-21): could the list initialise
@@ -152,18 +145,15 @@ void Parser::buildBracedArguments(const std::vector<const Type *> &params,
         args[i] = std::move(picked);
     }
     for (std::size_t i = 0; i < args.size(); i++) {
-        if (!isBracedPlaceholder(*args[i])) continue;
+        if (bracedInitOf(*args[i]) == nullptr) continue;
         if (i >= params.size())
             src_.fail(pos, "a braced list is given where this call has no parameter to take it");
-        for (std::size_t k = 0; k < bracedArgs_.size(); k++)
-            if (bracedArgs_[k].placeholder == args[i].get()) {
-                Init in = std::move(bracedArgs_[k].init);
-                bracedArgs_.erase(bracedArgs_.begin() + static_cast<long>(k));
-                const syntax::NodeId braces = args[i]->syntax();     // the placeholder's `{}`, which the copy's record goes by
-                args[i] = bracedArgumentFor(params[i], in, pos);
-                args[i]->setSyntax(braces);
-                break;
-            }
+        const std::map<long long, Init>::iterator held = bracedArgs_.find(placeholderSerial(*args[i]));
+        Init in = std::move(held->second);
+        bracedArgs_.erase(held);
+        const syntax::NodeId braces = args[i]->syntax();     // the placeholder's `{}`, which the copy's record goes by
+        args[i] = bracedArgumentFor(params[i], in, pos);
+        args[i]->setSyntax(braces);
     }
 }
 
@@ -173,7 +163,7 @@ void Parser::buildBracedArguments(const std::string &key, std::vector<ExprPtr> &
                                   std::size_t pos, const Type *object) {
     pickOverloadArguments(key, args, object);
     bool any = false;
-    for (std::size_t i = 0; i < args.size() && !any; i++) any = isBracedPlaceholder(*args[i]);
+    for (std::size_t i = 0; i < args.size() && !any; i++) any = bracedInitOf(*args[i]) != nullptr;
     if (!any) return;
     const std::string name = object != nullptr ? key : lookup_.qualifyForLookup(key, &sema::Lookup::hasFunctionNamed);
     const std::vector<std::size_t> *set = lookup_.overloadsOf(name);
@@ -200,7 +190,7 @@ void Parser::buildBracedArguments(const std::string &key, std::vector<ExprPtr> &
     for (std::size_t i = 0; i < args.size(); i++) {
         const Type *agreed = nullptr;
         bool disagree = false;
-        if (isBracedPlaceholder(*args[i]))
+        if (bracedInitOf(*args[i]) != nullptr)
             for (std::size_t k = 0; k < asked.size(); k++) {
                 const Signature &f = lookup_.functions_[asked[k]];
                 if (i >= f.params.size()) continue;
@@ -217,7 +207,7 @@ void Parser::buildBracedArguments(const std::string &key, std::vector<ExprPtr> &
         params.push_back(agreed);
     }
     for (std::size_t i = 0; i < args.size(); i++)
-        if (isBracedPlaceholder(*args[i]) && params[i] == nullptr)
+        if (bracedInitOf(*args[i]) != nullptr && params[i] == nullptr)
             src_.fail(pos, "a braced list is given as argument " + std::to_string(i + 1) + " of '" +
                            key + "', and no overload has a parameter there");
     buildBracedArguments(params, args, pos);
@@ -247,7 +237,7 @@ void Parser::pickOverloadArguments(const std::string &key, std::vector<ExprPtr> 
             // A candidate another written argument rules out picks nothing, so it cannot disagree.
             bool viable = true;
             for (std::size_t j = 0; j < args.size() && j < f.params.size() && viable; j++)
-                if (j != i && overloadArgOf(*args[j]) == nullptr && !isBracedPlaceholder(*args[j]))
+                if (j != i && overloadArgOf(*args[j]) == nullptr && bracedInitOf(*args[j]) == nullptr)
                     viable = overload_.rankArgument(overload_.ranked(*args[j]), f.params[j]) != Rank::None;
             if (!viable) continue;
             const Signature *one = pickByTarget(oa->set, oa->cls, f.params[i]);
@@ -706,7 +696,7 @@ ExprPtr Parser::completeCall(const std::string &name, const std::string &symbol,
     // A list nobody built reaches here from a road that never asked its parameter's type.
     refuseOverloadArguments(args, name);
     for (std::size_t i = 0; i < args.size(); i++)
-        if (isBracedPlaceholder(*args[i]))
+        if (bracedInitOf(*args[i]) != nullptr)
             src_.fail(pos, "a braced list as argument " + std::to_string(i + 1) + " of '" + name +
                            "' is not supported yet on this road - name the type, 'T{...}'");
 
