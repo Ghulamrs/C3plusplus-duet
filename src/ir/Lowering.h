@@ -430,6 +430,7 @@ private:
     }
     bool zeroedCast(sema::TypedId id) const;
     bool copiedCast(sema::TypedId id) const;
+    bool plainCast(sema::TypedId id) const;
     bool recordedTemporaryNode(sema::TypedId id) const;
     void constructHere(sema::TypedId id, ValueId at, const Type &t);
     bool listTemporaryNode(sema::TypedId id) const;

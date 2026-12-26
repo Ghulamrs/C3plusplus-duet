@@ -1556,7 +1556,7 @@ void Lowering::staticConstruction(sema::TypedId var, const std::string &symbol, 
             outside("a static local's default constructor of parameters");
         }
         directCall(g.ctor, g.ctorSig, ops);
-    } else if (plainClass(c) && !(v.count == 1 && (objectNode(child(var, 0)) || zeroedCast(child(var, 0))))) {
+    } else if (plainClass(c) && !(v.count == 1 && objectNode(child(var, 0)))) {
         std::vector<sema::TypedId> parts;     // [stmt.dcl]/4: `static P p = { g(x), 1 };`, placed leaf by leaf
         for (std::uint32_t i = 0; i < v.count; i++) parts.push_back(child(var, i));
         aggregateInit(obj, c, parts);
@@ -1821,6 +1821,11 @@ bool Lowering::copiedCast(sema::TypedId id) const {
     const Type &object = T(from).isReference() ? *T(from).referent() : T(from);
     return T(t).isStructOrUnion() && T(t).isComplete() && !T(t).unqualified()->nonTrivialCopy() &&
            object.unqualified() == T(t).unqualified() && classObjectNode(child(id, 0));
+}
+
+// Either of a plain class: an object its bytes are copied from.
+bool Lowering::plainCast(sema::TypedId id) const {
+    return zeroedCast(id) || (copiedCast(id) && plainClass(*tree_.node(id).type));
 }
 
 // A class with constructors the lowering can build on storage it has: buildableLayout's, with no destructor to run
@@ -2312,7 +2317,7 @@ bool Lowering::objectNode(sema::TypedId id) const {
     if (isLvalueNode(id) || plainTemporary(id) || memberAddressNode(id)) return true;
     const syntax::Kind k = syn(id).kind;
     sema::Resolution conv;
-    if (k == syntax::Kind::Cast) return convertedCast(id, conv);
+    if (k == syntax::Kind::Cast) return plainCast(id) || convertedCast(id, conv);
     if (k == syntax::Kind::Paren) return count(id) == 1 && objectNode(child(id, 0));
     if (k == syntax::Kind::Lambda) return closureNode(id);
     // [expr.ass]/1: an assignment's value is its left object, which a plain class's copy assignment hands back.
@@ -2327,7 +2332,7 @@ bool Lowering::objectNode(sema::TypedId id) const {
 Lowering::Val Lowering::object(sema::TypedId id) {
     if (isLvalueNode(id)) return lvalue(id);
     if (memberAddressNode(id)) return memberFunctionPair(id);
-    if (plainTemporary(id)) return temporary(id);
+    if (plainTemporary(id) || plainCast(id)) return temporary(id);
     if (syn(id).kind == syntax::Kind::Paren && count(id) == 1) return object(child(id, 0));
     if (syn(id).kind == syntax::Kind::Assign && objectNode(id)) return assign(id);
     if (syn(id).kind == syntax::Kind::Lambda && closureNode(id)) return closure(id);

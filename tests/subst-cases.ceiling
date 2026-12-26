@@ -12,8 +12,8 @@
 1 | '' is not a class, so '' names no member of anything
 2 | an array whose bound depends on a template parameter
 door aliases bodies=11 read=11 unread=0 shape=0
-door class-members bodies=47569 read=47558 unread=11 shape=1
-door functions bodies=12986 read=12981 unread=5 shape=36
+door class-members bodies=47570 read=47559 unread=11 shape=1
+door functions bodies=12992 read=12987 unread=5 shape=36
 door member-templates bodies=2020 read=2019 unread=1 shape=0
 door out-of-line bodies=186 read=184 unread=2 shape=1
 door partial-members bodies=2644 read=2644 unread=0 shape=0
