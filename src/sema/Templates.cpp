@@ -1644,6 +1644,8 @@ int Templates::objectCategory(syntax::NodeId a) {
         while (st.node(o).kind == syntax::Kind::Paren && st.node(o).count == 1) o = st.child(o, 0);
         const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator m = p_.resolutions_.find(a.v), e = p_.resolutions_.find(o.v);
         const Type *f = st.node(o).kind == syntax::Kind::Subscript && e != p_.resolutions_.end() && e->second.what == Parser::Resolved::Call ? e->second.type : nullptr;
+        if (f == nullptr && st.node(o).kind == syntax::Kind::Subscript && st.text(a).compare(0, 1, ".") == 0 && bound_.count(" argument") != 0)
+            return objectCategory(o);     // `a[i].m`, built in
         return m != p_.resolutions_.end() && m->second.what == Parser::Resolved::Member && m->second.type != nullptr && !p_.dependentType(m->second.type) &&
                f != nullptr && f->isFunction() && !p_.dependentType(f) && f->returns()->isReference() && !f->returns()->isRValueReference() ? 1 : -1;
     }
@@ -1652,8 +1654,11 @@ int Templates::objectCategory(syntax::NodeId a) {
     const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(of.v);
     // R5 (m8r5k5): `o.m[i]`, `p->m[i]` - a member access's element, built in where the binding types the access a pointer or an array.
     const bool access = element && st.node(of).kind == syntax::Kind::Member && st.node(of).count == 1;
-    if (!access && (st.node(of).kind != syntax::Kind::Name || r == p_.resolutions_.end())) return -1;
-    const Parser::Resolved::What w = access ? Parser::Resolved::Member : r->second.what;
+    const std::map<std::string, Bound>::const_iterator under = bound_.find(" argument");
+    const bool inner = element && st.node(of).kind == syntax::Kind::Subscript && under != bound_.end() && under->second.calls.count(of.v) == 0 &&
+                       under->second.calls.count(a.v) == 0 && (r == p_.resolutions_.end() || r->second.what != Parser::Resolved::Call);     // `g[i][j]`
+    if (!access && !inner && (st.node(of).kind != syntax::Kind::Name || r == p_.resolutions_.end())) return -1;
+    const Parser::Resolved::What w = access || inner ? Parser::Resolved::Member : r->second.what;
     if (!element && w == Parser::Resolved::Enumerator) return 0;     // [expr.prim.id.unqual]/2: an enumerator is a prvalue
     if (!element) return w == Parser::Resolved::Member || w == Parser::Resolved::StaticMember || w == Parser::Resolved::Global ? 1 : -1;
     if (w != Parser::Resolved::Member && w != Parser::Resolved::StaticMember && w != Parser::Resolved::Global && w != Parser::Resolved::Local) return -1;
@@ -1744,7 +1749,7 @@ std::string Templates::callArgTypes(syntax::NodeId call, const Substituted &s, c
             if (held != nullptr) t = held;
             if (paramSerialsHeld_ != nullptr && paramSerialsHeld_->count(r->second.serial) != 0) t = paramSerialsHeld_->at(r->second.serial);     // as its specialization declares it
             t = t->isReference() && !t->isRValueReference() ? t : p_.types_.referenceTo(t->isReference() ? t->referent() : t);     // a named `T &&` an lvalue
-        } else if (st.node(a).kind == syntax::Kind::Call || ((st.node(a).kind == syntax::Kind::Unary || st.node(a).kind == syntax::Kind::Postfix) &&
+        } else if (st.node(a).kind == syntax::Kind::Call || ((st.node(a).kind == syntax::Kind::Unary || st.node(a).kind == syntax::Kind::Postfix || st.node(a).kind == syntax::Kind::Subscript) &&
                                                              calls != nullptr && calls->count(a.v) != 0)) {
             // A call passed, or a `*a` boundUnary chose, is what its record returns (chosenReturn): `T &` an lvalue of T, a scalar's
             // `T &&` an xvalue travelling as T, its cv kept (deductionArgType's), any other a prvalue, a scalar's cv dropped ([expr]/6).
@@ -1802,6 +1807,10 @@ std::string Templates::callArgTypes(syntax::NodeId call, const Substituted &s, c
             const auto restore = [&]() { if (nested) bound_[" argument"] = held; else bound_.erase(" argument"); };
             bound_[" argument"] = under;
             if (lvalue < 0) lvalue = element || ofElement ? 1 : objectCategory(a);
+            if (lvalue < 0 && st.node(a).count == 1 && (st.text(a) == "++" || st.text(a) == "--")) {     // built in over a scalar: `++n` an lvalue, `n++` a prvalue
+                const Type *n = operandUnder(s, st.child(a, 0));
+                if (n != nullptr && n->isScalar()) lvalue = st.node(a).kind == syntax::Kind::Unary;
+            }
             if (lvalue < 0 && st.node(a).kind == syntax::Kind::Cast && st.node(a).count == 1) {     // `(const T *)p`: a prvalue ([expr.cast]/1)
                 const std::unordered_map<std::uint32_t, const Type *>::const_iterator c = p_.castTypes_.find(a.v);
                 const Substitution to = c != p_.castTypes_.end() && c->second != nullptr && !c->second->isReference() ? need(s, c->second) : Substitution{ nullptr, "", nullptr };
