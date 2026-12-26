@@ -450,10 +450,14 @@ std::vector<Kept> Parser::virtualBaseCalls(const Type *type, int thisSlot,
         for (std::size_t k = 0; k < ctorArgs.size(); k++) {
             const Type *want = k < ctor->params.size() ? ctor->params[k]
                                                        : ctorArgs[k]->type();
+            ps.push_back(want);
+            if (want->isReference()) {     // bound as every other call binds one
+                args.push_back(std::move(ctorArgs[k]));
+                continue;
+            }
             ExprPtr one = decay(std::move(ctorArgs[k]));
             checkAssignable(*one, want, pos, "'" + base->tag() + "'");
             args.push_back(convert(std::move(one), want));
-            ps.push_back(want);
         }
         // What builds or destroys this virtual base, for the SSA lowering (M3b.2, M3b.3): "^V" or "~V" in the order emitted, the
         // VTT entry it is handed, and in a constructor the D2 that unwinds it ([except.ctor]/3), as a written constructor records them.
