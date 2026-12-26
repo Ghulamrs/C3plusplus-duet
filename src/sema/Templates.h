@@ -504,6 +504,7 @@ public:
     std::map<std::uint32_t, Named> *namesHeld_ = nullptr;     // and its Bound::names
     std::map<std::uint32_t, const Type *> *paramsHeld_ = nullptr;     // and its Bound::params
     std::map<int, const Type *> *paramSerialsHeld_ = nullptr;
+    const Type *heldName(syntax::NodeId id) const;
     bool baseMemberNamed(const Type *made, const Type *in, const std::string &name, syntax::NodeId id);
     std::vector<std::uint32_t> *casesHeld_ = nullptr;     // R6: a function body's `case` over a parameter, folded once valueShape ran
     std::map<std::uint32_t, const Type *> *plainsHeld_ = nullptr;     // and its Bound::plains

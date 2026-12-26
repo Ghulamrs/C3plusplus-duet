@@ -1635,6 +1635,7 @@ static int argumentCategory(const syntax::Tree &st, syntax::NodeId a) {
 // or a local, built in over a pointer or an array as the binding types it ([expr.prim.id]/2, [expr.sub]/1); else -1.
 int Templates::objectCategory(syntax::NodeId a) {
     const syntax::Tree &st = p_.syntaxTree_;
+    if (heldName(a) != nullptr) return 1;
     if (st.node(a).kind == syntax::Kind::Subscript && st.node(a).count == 2) {     // `v[i]`, the read's operator[] returning `T &`
         const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator e = p_.resolutions_.find(a.v);
         const Type *f = e != p_.resolutions_.end() && e->second.what == Parser::Resolved::Call ? e->second.type : nullptr;
@@ -1803,6 +1804,7 @@ std::string Templates::callArgTypes(syntax::NodeId call, const Substituted &s, c
             Bound under;
             under.s = s;
             if (overChosen) under.calls = *calls;
+            if (namesHeld_ != nullptr) under.names = *namesHeld_;     // `T t = Base<T>::m;`
             if (arrowsHeld_ != nullptr) under.arrows = *arrowsHeld_;     // `pad->second * k`: the body's operator-> its walk chose
             const std::map<std::string, Bound>::const_iterator outer = bound_.find(" argument");     // an `auto` local's type asked inside (returnedByFixed)
             const Bound held = outer != bound_.end() ? outer->second : Bound();
@@ -3193,12 +3195,19 @@ bool Templates::boundObject(syntax::NodeId id, const Substituted &s, bool classB
     return boundObjectType(id, s, classBound, &unnamed) != nullptr || unnamed;
 }
 
+// The object a qualified name was held as, `Base<T>::m` or `T::s`: its type, or null.
+const Type *Templates::heldName(syntax::NodeId id) const {
+    const std::map<std::uint32_t, Named>::const_iterator n = namesHeld_ != nullptr ? namesHeld_->find(id.v) : std::map<std::uint32_t, Named>::const_iterator();
+    return namesHeld_ != nullptr && n != namesHeld_->end() ? n->second.type : nullptr;
+}
+
 // boundObject's class, its cv kept; null with `unnamed` where it is `*e` or `e[i]` of no resolved name. A read type over the
 // parameters by `need`: the class it names (`const Str<C> &`, `const vector<T> &`) made, as callArgTypes types a local.
 const Type *Templates::boundObjectType(syntax::NodeId id, const Substituted &s, bool classBound, bool *unnamed) {
     const syntax::Tree &st = p_.syntaxTree_;
     const syntax::Node n = st.node(id);
     if (n.kind == syntax::Kind::Paren && n.count == 1) return boundObjectType(st.child(id, 0), s, classBound, unnamed);
+    if (heldName(id) != nullptr) return heldName(id);
     const bool deref = (n.kind == syntax::Kind::Unary && st.text(id) == "*" && n.count == 1) || (n.kind == syntax::Kind::Subscript && n.count == 2);
     syntax::NodeId named = deref ? st.child(id, 0) : id;
     if (deref && n.kind == syntax::Kind::Unary) {     // `*++p`, `*p++`: p's own element, p a pointer under the binding
@@ -5876,6 +5885,7 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
     const Type *read = r != p_.resolutions_.end() ? r->second.type : nullptr;
     *lvalue = false;
     bool la = false, lb = false;
+    if (heldName(arm) != nullptr) return *lvalue = true, heldName(arm);
     if (n.kind != SK::Call && (n.marks & (syntax::TypeDependent | syntax::DependentName)) == 0 && read != nullptr && r->second.what == Parser::Resolved::Call &&
         read->isFunction() && !p_.dependentType(read)) {     // ... or by the read ([temp.nondep]): `hits[k] += 1`
         const Type *t = read->returns();
@@ -6151,6 +6161,7 @@ const Type *Templates::operandUnder(const Substituted &s, syntax::NodeId e) cons
     case SK::IntLit: case SK::CharLit: case SK::FloatLit: return p_.literalType(e);
     case SK::Name: {
         const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(e.v);
+        if (heldName(e) != nullptr) return heldName(e);
         if (r == p_.resolutions_.end() || r->second.type == nullptr) return nullptr;
         const bool object = r->second.what == Parser::Resolved::Local || r->second.what == Parser::Resolved::Global;
         if (!object && r->second.what != Parser::Resolved::Member) return nullptr;
@@ -14899,7 +14910,10 @@ std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s,
             t = boundTemporary(made->calls.at(o.v)), temporary = true;
         if (o.valid() && (t == nullptr || !temporary)) {     // `return e[n];`, `return x.get();`: an lvalue of the class, its copy constructor's
             bool lvalue = false;
+            std::map<std::uint32_t, Named> *const names = namesHeld_;
+            namesHeld_ = &made->names;
             const Type *const at = armUnder(o, s, made->calls, made->members, &lvalue);
+            namesHeld_ = names;
             std::map<std::uint32_t, std::pair<std::string, const Type *> > *const outer = returnsHeld_;
             returnsHeld_ = &made->returns;
             const bool copied = at != nullptr && lvalue && !p_.dependentType(at) && returnCopy(at, Parser::Resolved::Member, -1, at, true, id).empty();
@@ -14954,7 +14968,7 @@ bool Templates::baseMemberNamed(const Type *made, const Type *in, const std::str
     const Member *theirs = m != nullptr ? b->findMember(name) : nullptr;
     const Type *e = m != nullptr ? m->type : nullptr;
     while (e != nullptr && e->isArray()) e = e->pointee();
-    if (e == nullptr || !e->isScalar() || m->ambiguous || m->inVirtualBase != nullptr || m->isBitField() || m->isVolatile ||
+    if (e == nullptr || !(e->isScalar() || (e->unqualified()->isStructOrUnion() && e->unqualified()->isComplete())) || m->ambiguous || m->inVirtualBase != nullptr || m->isBitField() || m->isVolatile ||
         m->access == Access::Private || m->declaredIn == nullptr || theirs == nullptr)
         return false;
     int paths = 0;     // the named class at the object's own address, by one path
