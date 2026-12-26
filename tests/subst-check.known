@@ -68,6 +68,8 @@ template-subst-own-vptr-over-base x86_64-linux 1
 template-subst-own-vptr-over-base x86_64-windows 1
 template-subst-ownlocal x86_64-linux 1
 template-subst-ownlocal x86_64-windows 1
+template-subst-plain-call-class x86_64-linux 1
+template-subst-plain-call-class x86_64-windows 1
 template-subst-reached-object x86_64-linux 1
 template-subst-reached-object x86_64-windows 1
 template-subst-result-scalar x86_64-linux 2

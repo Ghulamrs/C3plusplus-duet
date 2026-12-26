@@ -1837,3 +1837,6 @@ template-subst-local-array-built x86_64-windows 18 member: substituted with no r
 template-subst-local-array-built x86_64-windows 15 substituted with no replay
 template-subst-local-array-built tms6747 18 member: substituted with no replay
 template-subst-local-array-built tms6747 15 substituted with no replay
+template-subst-plain-call-class x86_64-linux 4 substituted with no replay
+template-subst-plain-call-class x86_64-windows 4 substituted with no replay
+template-subst-plain-call-class tms6747 4 substituted with no replay

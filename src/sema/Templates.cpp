@@ -1486,7 +1486,10 @@ std::string Templates::dependentCall(syntax::NodeId call, const Substituted &s, 
             continue;
         }
         if (q == p_.lookup_.functions_.size() || !f.owner.empty()) return "a dependent-name call the definition's lookup found a member (or no recorded function) for";
-        const char *why = f.deleted || p_.overload_.leastArguments(f) != f.params.size() ? "a dependent-name call of a function with a default or deleted" : !(f.returns->isVoid() || f.returns->isScalar()) ? "a dependent-name call of a function returning a class or a reference" : nullptr;
+        const Type *const gives = f.returns->isReference() ? f.returns->referent()->unqualified() : f.returns->unqualified();
+        const char *why = f.deleted || p_.overload_.leastArguments(f) != f.params.size() ? "a dependent-name call of a function with a default or deleted"
+                        : !(gives->isVoid() || gives->isScalar() || (gives->isStructOrUnion() && gives->kind() != Kind::Union && gives->isComplete()))
+                              ? "a dependent-name call of a function returning a union, an array or a function" : nullptr;
         for (std::size_t k = 0; why == nullptr && k < f.params.size(); k++)     // R6: a reference, bound below as it is
             why = f.params[k]->isScalar() || f.params[k]->isReference() ? nullptr : "a dependent-name call of a function over a class or a reference";
         if (why != nullptr) return why;
@@ -3415,6 +3418,10 @@ std::string Templates::assignedValue(syntax::NodeId id, const Type *to, const Su
     if (p_.syntaxTree_.node(v).kind == syntax::Kind::Cast) r = cast != p_.castTypes_.end() ? need(s, cast->second).type : nullptr;
     else if (c != calls.end()) r = boundTemporary(c->second) != nullptr ? boundTemporary(c->second) : p_.lookup_.functions_[c->second].returns;
     else if (plainsHeld_ != nullptr && plainsHeld_->count(v.v) != 0) r = plainsHeld_->at(v.v);
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator read = p_.resolutions_.find(v.v);
+    if (r == nullptr && read != p_.resolutions_.end() && read->second.what == Parser::Resolved::Call && read->second.type != nullptr &&
+        read->second.type->isFunction() && !p_.dependentType(read->second.type))
+        r = read->second.type->returns();     // `q = f(3);`, chosen by the read ([temp.nondep])
     const bool lvalue = r != nullptr && r->isReference() && !r->isRValueReference();
     if (r != nullptr && !lvalue && p_.syntaxTree_.node(v).kind == syntax::Kind::Unary) r = nullptr;     // `a = ++b` of a prvalue: a temporary the replay lays a slot for
     if (r != nullptr && r->isReference()) r = r->referent();
@@ -7182,8 +7189,9 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         while (p_.syntaxTree_.node(at).kind == Kind::Paren && p_.syntaxTree_.node(at).count == 1) at = p_.syntaxTree_.child(at, 0);
         bool temporary = false, unnamed = false;
         const Type *cls = resultClass(at, resultOf(at), s, *calls, *members, &temporary);
-        const Member *m = cls != nullptr && !temporary ? cls->unqualified()->findMember(p_.syntaxTree_.text(at).substr(1)) : nullptr;
+        const Member *m = cls != nullptr ? cls->unqualified()->findMember(p_.syntaxTree_.text(at).substr(1)) : nullptr;
         if (m != nullptr && m->type->isScalar()) continue;
+        if (temporary) m = nullptr;
         const Type *to = boundObjectType(p_.syntaxTree_.child(id, 0), s, classBound, &unnamed);
         if (to == nullptr) to = fixedLvalueClass(p_.syntaxTree_.child(id, 0));
         if (m == nullptr || m->type->isReference() || to == nullptr || to->unqualified() != m->type->unqualified() || to->isConst() || !to->unqualified()->isComplete())
@@ -7322,6 +7330,13 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const Type *cls = need(s, p_.declaredTypes_.at(var.v)).type->unqualified();
         const Type *r = calls->count(v.v) != 0 ? p_.lookup_.functions_[calls->at(v.v)].returns : nullptr;
         const Signature *d = cls->isStructOrUnion() ? p_.destructorOf(cls) : nullptr;
+        if (r != nullptr && r->isReference() && cls->isStructOrUnion() && cls->isComplete()) {     // `T x = f(k);`, f's an lvalue: a copy after all
+            std::size_t chosen = 0;
+            const std::string why = ownedLocal(var, s, *calls, &chosen);
+            if (!why.empty()) return "a local of a class from a call that returns a reference: " + why;
+            if (chosen != static_cast<std::size_t>(-1)) (*calls)[var.v] = chosen;
+            continue;
+        }
         if (r == nullptr || r->isReference() || r->unqualified() != cls || plainsHeld_ == nullptr || (d != nullptr && (d->access != Access::Public || d->deleted)))
             return "a local of a class from a call the walk chose no function returning that class for";
         (*plainsHeld_)[var.v] = cls;
