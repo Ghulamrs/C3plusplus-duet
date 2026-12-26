@@ -1831,3 +1831,9 @@ template-subst-anonymous-union-over x86_64-windows 9 member: substituted with no
 template-subst-anonymous-union-over x86_64-windows 3 substituted with no replay
 template-subst-anonymous-union-over tms6747 9 member: substituted with no replay
 template-subst-anonymous-union-over tms6747 3 substituted with no replay
+template-subst-local-array-built x86_64-linux 18 member: substituted with no replay
+template-subst-local-array-built x86_64-linux 15 substituted with no replay
+template-subst-local-array-built x86_64-windows 18 member: substituted with no replay
+template-subst-local-array-built x86_64-windows 15 substituted with no replay
+template-subst-local-array-built tms6747 18 member: substituted with no replay
+template-subst-local-array-built tms6747 15 substituted with no replay

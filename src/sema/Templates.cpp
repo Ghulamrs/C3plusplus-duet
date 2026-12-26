@@ -2749,8 +2749,9 @@ std::string Templates::classCastTemporary(syntax::NodeId id, const Substituted &
 
 // R5-e: what keeps a local or parameter of class `cls`, which the read named over the parameters, from the made body; empty if none.
 std::string Templates::ownedShape(syntax::NodeId var, const Type *cls, bool array, bool param) const {
-    if (array) return p_.varForms_.count(var.v) == 0 && unbuilt(cls) ? std::string() : "an array of them, whose vector helper the replay emits";
     if (p_.dependentType(cls) || !cls->isComplete()) return "a class the binding leaves incomplete";
+    if (array && p_.varForms_.count(var.v) == 0 && unbuilt(cls)) return std::string();
+    if (array) return p_.varForms_.count(var.v) != 0 ? "an array of them from a list" : elementsBuilt(cls) ? std::string() : "an array of them by a constructor with defaults, or not public";
     if (cls->kind() == Kind::Union) return !param && p_.varForms_.count(var.v) == 0 && laidAlone(cls) ? std::string() : "a union";
     const Signature *d = p_.destructorOf(cls);
     if (d != nullptr && (d->access != Access::Public || d->deleted)) return "a class whose destructor is not public";
@@ -2759,6 +2760,14 @@ std::string Templates::ownedShape(syntax::NodeId var, const Type *cls, bool arra
     if (form != p_.varForms_.end() && form->second >= 2) return plainAggregate(cls) ? std::string() : "a braced initialiser";
     const std::unordered_map<std::uint32_t, Parser::LocalBuilt>::const_iterator l = p_.localBuilt_.find(var.v);
     return l != p_.localBuilt_.end() && l->second.defaulted ? "the read's constructor with default arguments" : std::string();
+}
+
+// Whether each element of `C a[n];` is built by a public `C()` and destroyed by a public destructor, where C has them.
+bool Templates::elementsBuilt(const Type *cls) const {
+    const Signature *const c = p_.classes_.defaultConstructorOf(cls), *const d = p_.destructorOf(cls);
+    if (d != nullptr && (d->access != Access::Public || d->deleted)) return false;
+    if (c == nullptr) return !p_.hasConstructors(cls->tag());
+    return c->access == Access::Public && !c->deleted && c->params.empty();
 }
 
 // A class default-initialisation leaves as it is ([dcl.init]/7.3): nothing builds it, nor any member of it.
@@ -2827,6 +2836,11 @@ const Type *Templates::valueInitOf(syntax::NodeId a, const Substituted &s) {
 
 std::string Templates::ownedLocal(syntax::NodeId var, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls, std::size_t *chosen) {
     const Type *cls = need(s, p_.declaredTypes_.at(var.v)).type->unqualified();
+    if (cls->isArray()) {     // `C a[n];`: each element by C(), Parser::constructLocalArray's
+        const Signature *const c = p_.classes_.defaultConstructorOf(cls->innermostElement()->unqualified());
+        *chosen = c != nullptr ? static_cast<std::size_t>(c - &p_.lookup_.functions_[0]) : static_cast<std::size_t>(-1);
+        return std::string();
+    }
     if (p_.dependentType(cls) && autoVarType(var, s, false) != nullptr) cls = autoVarType(var, s, false)->unqualified();     // m8r5k47: `auto held = std::move(*a)`
     std::vector<const Type *> argTypes;
     const syntax::NodeId a = p_.syntaxTree_.node(var).count == 1 ? p_.syntaxTree_.child(var, 0) : syntax::NodeId();
@@ -4391,7 +4405,7 @@ void Templates::arrayLoops(std::map<std::uint32_t, Deleted> *deletes) {
         if (!d.second.array) continue;
         const syntax::NodeId id(d.first);
         const std::size_t pos = p_.syntaxTree_.node(id).loc;
-        d.second.loop = p_.syntaxTree_.node(id).kind == syntax::Kind::Delete ? p_.vectorDestructor(d.second.made, pos) : p_.vectorConstructor(d.second.made, pos);
+        d.second.loop = p_.syntaxTree_.node(id).kind == syntax::Kind::New ? p_.vectorConstructor(d.second.made, pos) : p_.vectorDestructor(d.second.made, pos);
         d.second.cookie = p_.arrayCookie(d.second.made);
     }
 }
@@ -6396,6 +6410,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             const bool readElided = by != nullptr && !array && by->unqualified()->isStructOrUnion() && !p_.dependentType(by) && slots != p_.callSlots_.end() &&
                                     p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).kind == Kind::Call && p_.declaredLocals_.count(id.v) != 0 &&
                                     slots->second.result != 0 && slots->second.result == p_.declaredLocals_.at(id.v).offset;
+            if (array && pass == 1 && p_.declaredLocals_.count(id.v) != 0 && !p_.declaredLocals_.at(id.v).isParameter &&
+                p_.declaredLocals_.at(id.v).staticName.empty() && by->unqualified()->isStructOrUnion() &&
+                p_.destructorOf(by->unqualified()) != nullptr)     // its class's loop, which the block's end calls
+                (*deletes)[id.v].made = by->unqualified(), (*deletes)[id.v].array = true;
             // R5 step 32: a class the read named itself (`std::string s;` under T = a class): its constructor and destructor are the read's.
             // R5-e: one over the parameters (`T x(a)`, `Vec<T> out;`) is built by the constructor the binding chooses (ownedLocal, below).
             if (n.kind == Kind::Var && (id.v == body.v || (up.count(id.v) != 0 && p_.syntaxTree_.node(up.at(id.v)).kind == Kind::Catch))) {     // a static data member's own `var` (builtStored) or a handler's object (caughtUnder)
@@ -6407,7 +6425,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 const std::string why = dl == p_.declaredLocals_.end() ? std::string("a declarator the read recorded no local for")
                                                                         : ownedShape(id, by->unqualified(), array, param);
                 if (!why.empty()) return "a local or a parameter of a class by value, which its constructor builds: " + why;
-                if (!param && !array) owned.push_back(id.v);
+                if (!param && (!array || p_.varForms_.count(id.v) == 0)) owned.push_back(id.v);
             } else if (by != nullptr && !array && by->unqualified()->isStructOrUnion() && !p_.dependentType(by) && n.count == 1 &&
                        p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).kind == Kind::Call && p_.localBuilt_.count(id.v) != 0 &&
                        p_.localBuilt_.at(id.v).symbol.compare(0, 9, "$pattern$") == 0) {
@@ -9479,8 +9497,9 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
         // A parameter the Microsoft ABI's callee destroys is alive_ as such a local is.
         const bool calleeOwned = r.param && byValue != nullptr && Abi::calleeDestroys(*byValue, p_.target_);
         const Type *ownedType = calleeOwned ? byValue : t;     // an `auto` local's is the class it deduced
-        if (r.kind == 'd' && (!r.param || calleeOwned) && t != nullptr && (t->isStructOrUnion() || calleeOwned) && overRead(r.type) &&
-            p_.destructorOf(ownedType->unqualified()) != nullptr) owned.back().insert(r.serial), ownedPads_ = ownedPads_ || saved.empty();
+        const Type *const element = t != nullptr ? ownedType->innermostElement()->unqualified() : nullptr;
+        if (r.kind == 'd' && (!r.param || calleeOwned) && element != nullptr && (element->isStructOrUnion() || calleeOwned) && overRead(r.type) &&
+            p_.destructorOf(element) != nullptr) owned.back().insert(r.serial), ownedPads_ = ownedPads_ || saved.empty();
         if (r.kind == 'd' && !r.param && t != nullptr && t->isReference() && tempPending.back() == 2 && holdsResult(r, lastResult))     // [class.temporary]/5
             owned.back().insert(r.serial), tempPending.back() = 0, ownedPads_ = ownedPads_ || saved.empty();
         if (r.kind == 'f') owned.back().erase(r.serial);
@@ -9488,7 +9507,8 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
         if (held && at != y.offset) return step + ": its offset";
         const std::map<int, std::uint32_t>::const_iterator local = r.kind == 'd' && !r.param ? chosenLocals.find(r.serial) : chosenLocals.end();
         if (local != chosenLocals.end() && p_.declaredLocals_.at(local->second).name == r.name)     // its constructor's scalar prvalues bound by reference
-            bound = prvaluesBound(syntax::NodeId(local->second), b->calls.at(local->second), *b, 0);
+            bound = t->isArray() ? std::vector<const Type *>(1, p_.types_.intType())     // the count of the elements built
+                                 : prvaluesBound(syntax::NodeId(local->second), b->calls.at(local->second), *b, 0);
         if (flagged) bound.insert(bound.begin(), p_.types_.intType());     // the guard flag first, then bindReference's temporaries
         for (std::size_t e = 0; e < bound.size(); e++) {
             now.size = alignTo(now.size + bound[e]->size(p_.target_), objectAlign(bound[e], p_.target_));
@@ -9752,7 +9772,7 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
     if (r != nullptr && r->dependentExpr() != nullptr && madeReturns_ == nullptr) return "a decltype return, which the replay works out";
     if (returns == nullptr || p_.dependentType(returns)) return "a return type the binding does not carry";
     // Step 33: the read's exception marks, carried - the lowering lays the pads and regions from the typed tree, as for the replay's;
-    // not past a parameter the read left dependent, nor an array (the replay's vector helper, `__cxx1_vec_del_`)
+    // not past a parameter the read left dependent
     if (!f->exceptionSpec().empty() || specRead_.count(sp.start) != 0) return "a dynamic exception specification, whose wrap the replay lays";
     const bool pads = f->hasLandingPads() || ownedPads_;     // R5-e: the read's T laid none; the bound class's destructor does
     if (f->isNoexcept() || pads) {
@@ -9762,8 +9782,6 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
         }
         if (dependentCallee(s, sp.symbol, body != readBody_.end() ? body->second : syntax::NodeId()))
             return "landing pads beside a call whose read parameter stays a decltype, which the replay resolves";
-        for (const ::Local &l : locals)
-            if (l.type->isArray()) return "landing pads beside an array, whose vector helper the replay emits";
     }
     g.setNoexcept(f->isNoexcept()); g.setExceptionSpec(f->exceptionSpec()); g.setHasLandingPads(pads);
     if (!sp.display.empty() && f->name() == sp.name) g.setDisplayName(Type::displaySpelling(sp.display));
