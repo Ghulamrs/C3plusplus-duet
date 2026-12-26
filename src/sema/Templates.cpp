@@ -4197,7 +4197,7 @@ const Type *Templates::memberOperand(syntax::NodeId id, const Substituted &s) {
     const Type *c = boundObjectClass(id, s);
     if (c == nullptr) c = namedObjectClass(id, s);
     const Member *m = c != nullptr && !name.empty() && name.find_first_of(":~< ") == std::string::npos ? c->unqualified()->findMember(name) : nullptr;
-    if (m == nullptr || m->access != Access::Public || m->inVirtualBase != nullptr || m->anonUnion != nullptr || m->ambiguous || m->isVolatile ||
+    if (m == nullptr || m->access != Access::Public || m->inVirtualBase != nullptr || m->ambiguous || m->isVolatile ||
         m->isBitField() || m->type->isReference() || !m->type->unqualified()->isStructOrUnion() || !m->type->unqualified()->isComplete())
         return nullptr;
     return c->isConst() && !m->isMutable ? p_.types_.withConst(m->type) : m->type;
@@ -4681,7 +4681,7 @@ bool Templates::resultMemberHeld(syntax::NodeId id, const Substituted &s, const 
     const Member *const m = c != nullptr ? c->unqualified()->findMember(t.substr(t.compare(0, 2, "->") == 0 ? 2 : 1)) : nullptr;
     const Signature *const d = temporary ? p_.destructorOf(c->unqualified()) : nullptr;
     if (resultsWritten_.count(id.v) != 0 && rvalueResult(id, calls, members)) return false;
-    return m != nullptr && m->type->isScalar() && !m->isBitField() && !m->isVolatile && m->anonUnion == nullptr && !m->ambiguous && m->inVirtualBase == nullptr &&
+    return m != nullptr && m->type->isScalar() && !m->isBitField() && !m->isVolatile && !m->ambiguous && m->inVirtualBase == nullptr &&
            m->access == Access::Public && (d == nullptr || (d->used && d->access == Access::Public && !d->deleted));
 }
 
@@ -5920,7 +5920,7 @@ bool Templates::scalarMember(syntax::NodeId id, const Substituted &s, const std:
     const Member *m = c->unqualified()->findMember(op.substr(arrow ? 2 : 1));
     const Type *e = m != nullptr ? m->type : nullptr;
     while (e != nullptr && e->isArray()) e = e->pointee();
-    return e != nullptr && (e->isScalar() || (reached && e->unqualified()->isStructOrUnion())) && !m->isBitField() && !m->isVolatile && m->inVirtualBase == nullptr && m->anonUnion == nullptr && !m->ambiguous &&
+    return e != nullptr && (e->isScalar() || (reached && e->unqualified()->isStructOrUnion())) && !m->isBitField() && !m->isVolatile && m->inVirtualBase == nullptr && !m->ambiguous &&
            (m->access == Access::Public || p_.accessibleIn(from, std::string(), c, *m));
 }
 
@@ -6492,8 +6492,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     passed.push_back(std::make_pair(call.v, index));
                     passedTypes.push_back(std::make_pair(m.type, c->isConst()));
                 }
-                if (m.anonUnion != nullptr || m.ambiguous)
-                    return "a bound class's member in an anonymous union or two bases, which the replay reaches apart";
+                if (m.ambiguous)
+                    return "a bound class's member in two bases, which the replay reaches apart";
                 continue;
             }
             case Kind::Assign: {
@@ -6933,7 +6933,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                 for (std::size_t q = 0; scalar && q < initClass->members().size(); q++)
                     own = own || p_.memberInit_.count(initClass->tag() + "::" + initClass->members()[q].name) != 0;
                 if (baseEntry && !own) continue;
-                if (scalar && !own && m->declaredIn == nullptr && m->anonUnion == nullptr && m->inVirtualBase == nullptr) continue;
+                if (scalar && !own && m->declaredIn == nullptr && (m->anonUnion == nullptr || u->isScalar()) && m->inVirtualBase == nullptr) continue;
                 return std::string("a 'meminit' in the body; ") + memInitShape(id, initClass) + (own ? ", beside a member's own initialiser" : "");
             }
             case Kind::StringLit: continue;     // the read's array of char, which no binding changes
@@ -7253,8 +7253,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             std::find(memberOperators.begin(), memberOperators.end(), u->second.v) == memberOperators.end() &&
             std::find(resultAssigns.begin(), resultAssigns.end(), u->second.v) == resultAssigns.end())
             return "an operator over a class data member of a call's result, which the walk chooses no operator for";
-        if (m->anonUnion != nullptr || m->ambiguous)
-            return "a data member of a call's result in an anonymous union or two bases, which the replay reaches apart";
+        if (m->ambiguous)
+            return "a data member of a call's result in two bases, which the replay reaches apart";
         if (m->access != Access::Public && !p_.accessibleIn(madeClass, std::string(), c, *m))
             return std::string("a data member of a call's result other than public, whose access the replay checks; ") + accessShape(*m, c, madeClass);
         const Signature *d = temporary ? p_.destructorOf(c->unqualified()) : nullptr;     // memberTypeTemporary's rule
@@ -7824,7 +7824,7 @@ const char *Templates::memberValue(const Substituted &s, const Type *fn, const D
         return "a 'decltype' over an object no complete class";
     if (obj != cls && obj != p_.types_.withConst(cls)) return "a 'decltype' over a volatile object";
     const Member *m = cls->findMember(e->name);
-    if (m == nullptr || m->access != Access::Public || m->isBitField() || m->ambiguous || m->anonUnion != nullptr || m->isVolatile ||
+    if (m == nullptr || m->access != Access::Public || m->isBitField() || m->ambiguous || m->isVolatile ||
         m->type == nullptr || p_.dependentType(m->type))
         return "a 'decltype' of a member no public data member";
     if (declared != nullptr) *declared = m->type;
@@ -13049,7 +13049,6 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
             if (c != 0) within.bounds = nestedBounds[c];
             return dataUnder(within, m);
         };
-        if (m.anonUnion != nullptr && (!m.anonUnion->isComplete() || substitute(*s, m.type).type != m.type)) return "replayed: an anonymous union over the parameters";
         const Type *t = typed(), *e = t;
         if (pointsAtOwn(m.type)) continue;     // `__hash_node *next`: a pointer, the made class once readStands maps it
         if (ownMember(m.type->unqualified())) continue;     // slice 3r: `Kind kind`, `Node *head`, likewise
@@ -13205,10 +13204,12 @@ void Templates::laidFromRead(const Type *read, const Substituted &s, Type *type,
         if (!f.named) { p_.layField(head, read->kind(), substitute(s, f.type).type, f.width, was.pack); continue; }
         const Member &m = *own[next++];
         if (m.anonUnion != nullptr) {     // [class.union]/5: its members are this class's, at one offset
-            const long long at = p_.layMember(head, read->kind(), f.type, 0, was.pack);
-            for (std::size_t i = 0; i < f.type->members().size(); i++) {
+            const Type *const u = unionUnder(f.type, s);
+            const long long at = p_.layMember(head, read->kind(), u, 0, was.pack);
+            for (std::size_t i = 0; i < u->members().size(); i++) {
                 head.members.push_back(i == 0 ? m : *own[next++]);
-                head.members.back().offset = static_cast<int>(at) + f.type->members()[i].offset;
+                head.members.back().type = u->members()[i].type, head.members.back().anonUnion = u;
+                head.members.back().offset = static_cast<int>(at) + u->members()[i].offset;
             }
             continue;
         }
@@ -13221,6 +13222,18 @@ void Templates::laidFromRead(const Type *read, const Substituted &s, Type *type,
         head.members.back().offset = static_cast<int>(at.first), head.members.back().bitOffset = static_cast<int>(at.second);
     }
     p_.layTail(type, head, anyVirtual, was.pack, was.align, type->tag(), "struct", p_.at_, laid);
+}
+
+// An anonymous union of a read class under `s`: itself where no member of it changes, else one laid by the same steps.
+const Type *Templates::unionUnder(const Type *read, const Substituted &s) const {
+    bool same = true;
+    for (const Member &m : read->members()) same = same && dataUnder(s, m) == m.type;
+    if (same) return read;
+    Type *const made = p_.types_.anonymousStruct(Kind::Union);
+    ClassLaidOut laid;
+    Parser::ClassHead head;
+    laidFromRead(read, s, made, head, false, &laid);
+    return p_.completeClass(made, std::string(), false, laid, p_.at_);
 }
 
 static bool nestedAt(const std::vector<std::pair<std::size_t, std::size_t> > &nested, std::size_t t, bool within = false);
@@ -14773,7 +14786,7 @@ bool Templates::baseMemberNamed(const Type *made, const Type *in, const std::str
     const Member *theirs = m != nullptr ? b->findMember(name) : nullptr;
     const Type *e = m != nullptr ? m->type : nullptr;
     while (e != nullptr && e->isArray()) e = e->pointee();
-    if (e == nullptr || !e->isScalar() || m->ambiguous || m->inVirtualBase != nullptr || m->anonUnion != nullptr || m->isBitField() || m->isVolatile ||
+    if (e == nullptr || !e->isScalar() || m->ambiguous || m->inVirtualBase != nullptr || m->isBitField() || m->isVolatile ||
         m->access == Access::Private || m->declaredIn == nullptr || theirs == nullptr)
         return false;
     int paths = 0;     // the named class at the object's own address, by one path

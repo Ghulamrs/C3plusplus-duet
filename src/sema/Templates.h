@@ -792,6 +792,7 @@ public:
     std::string classBefore(std::size_t start, const std::vector<TemplateParam> &params, const std::vector<const Type *> &binding, Substituted *s,
                             std::vector<const Type *> *wanted = nullptr);
     void laidFromRead(const Type *read, const Substituted &s, Type *type, ClassHead &head, bool anyVirtual, ClassLaidOut *laid) const;
+    const Type *unionUnder(const Type *read, const Substituted &s) const;
     bool overridesOther(const std::string &tag, const Signature &f);
     const Member *bitField(syntax::NodeId id, const Substituted &s) const;
     bool bitFieldRead(syntax::NodeId user, syntax::NodeId of, const Substituted &s);

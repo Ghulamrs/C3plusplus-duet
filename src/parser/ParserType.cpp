@@ -955,6 +955,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                 if (base->members().empty())
                     src_.fail(tokens_[itemStart].pos, "declaration does not declare anything");
                 const Type *u = base;
+                const Type::DependentLayout laid(reads);
                 const long long at = layMember(head, kind, u, 0, pack);
                 if (reads) laidClasses_[type].fields.push_back(LaidField{ u, -1, 0, true });
                 const std::vector<Member> &inner = u->members();

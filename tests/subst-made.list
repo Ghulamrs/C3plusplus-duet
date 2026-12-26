@@ -1825,3 +1825,9 @@ template-subst-scoped-member-type-temporary tms6747 1 member template: substitut
 template-subst-list-remainder x86_64-linux 3 substituted with no replay
 template-subst-list-remainder x86_64-windows 3 substituted with no replay
 template-subst-list-remainder tms6747 3 substituted with no replay
+template-subst-anonymous-union-over x86_64-linux 9 member: substituted with no replay
+template-subst-anonymous-union-over x86_64-linux 3 substituted with no replay
+template-subst-anonymous-union-over x86_64-windows 9 member: substituted with no replay
+template-subst-anonymous-union-over x86_64-windows 3 substituted with no replay
+template-subst-anonymous-union-over tms6747 9 member: substituted with no replay
+template-subst-anonymous-union-over tms6747 3 substituted with no replay
