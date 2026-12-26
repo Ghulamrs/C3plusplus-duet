@@ -2124,6 +2124,7 @@ ExprPtr Parser::templateCall(Program *program, const std::string &scope) {
     // Its syntax is a call of the name as written, its explicit arguments kept on it (M8rev M7), the arguments after it.
     std::vector<syntax::NodeId> kids(1, syntaxTree_.add(syntax::Kind::Name, (scope.empty() ? name : scope + "::" + name) + explicitArgs,
                                                         pos, std::vector<syntax::NodeId>()));
+    if (!written.empty()) explicitArgs_[kids[0].v] = written;     // `g<int>(3)` in a template: the read's own choice, asked for as a dependent one is
     kids.insert(kids.end(), callArgs_.begin(), callArgs_.end());
     ExprPtr called = completeCall(sig.name, sig.symbol, nullptr, sig.returns, sig.params, sig.variadic, pos, std::move(callArgs));
     noteCallee(kids[0], called.get());

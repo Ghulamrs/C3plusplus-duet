@@ -1402,10 +1402,11 @@ std::string Templates::nondependentCall(syntax::NodeId call) const {
         const Type *p = f.params()[q]->isReference() ? f.params()[q]->referent() : f.params()[q];
         if (p->unqualified()->isStructOrUnion() && holdsString(st, st.child(call, q + 1))) return "a call of a function over a class made of a string, whose label the replay gives it";
     }
+    // `value(&head_)`, `N::size<short>(1)`: a function template's, which the replay asks for whether or not it is made.
+    if (templateCallee()) return TemplateCallee;
     for (std::size_t q = 0; !viaMember && q < specializations_.size(); q++)
         if (specializations_[q].symbol == r->second.symbol) return "a call of a specialization, which the replay asks for";
-    // `value(&head_)`: a function template the read deduced is no specialization the read made - the replay asks for it.
-    return templateCallee() ? TemplateCallee : std::string();
+    return std::string();
 }
 
 // R5-c's census, counts only: a DependentArgument call's callee the read did not mark a dependent name - its written form,
