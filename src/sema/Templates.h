@@ -804,6 +804,7 @@ public:
     const Member *bitField(syntax::NodeId id, const Substituted &s) const;
     bool bitFieldRead(syntax::NodeId user, syntax::NodeId of, const Substituted &s);
     LaidClass laidAs(const Type *read) const;
+    int alignUnder(const Type *over, int fixed, const Substituted &s) const;
     std::vector<WrittenBase> writtenUnder(const Type *read, const Substituted &s) const;
     std::string vtableHeld(const std::string &readTag, const std::string &tag, const std::map<std::string, std::string> &symbols) const;
     std::map<std::size_t, ReadHead> readHeads_;     // R3 3R-j: by start, its pack and alignas as the read took them

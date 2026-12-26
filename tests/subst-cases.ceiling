@@ -14,7 +14,7 @@
 2 | an array whose bound depends on a template parameter
 door aliases bodies=11 read=11 unread=0 shape=0
 door class-members bodies=47551 read=47539 unread=12 shape=1
-door functions bodies=13027 read=13022 unread=5 shape=36
+door functions bodies=13029 read=13024 unread=5 shape=36
 door member-templates bodies=2014 read=2013 unread=1 shape=0
 door out-of-line bodies=186 read=184 unread=2 shape=1
 door partial-members bodies=2639 read=2639 unread=0 shape=0

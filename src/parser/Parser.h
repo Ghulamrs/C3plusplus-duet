@@ -529,6 +529,8 @@ private:
     enum StorageClass { StorageNone, StorageStatic, StorageExtern, StorageTypedef,
                         StorageRegister, StorageAuto };
 
+    // A read's `alignas` over the parameters: the type of the first, and the largest of the others.
+    struct AlignOver { const Type *type = nullptr; int beside = 0; unsigned open = 0; };     // `open`: until a field holds it
     struct Qualifiers {
         bool isConst = false;
         bool isVolatile = false;
@@ -539,6 +541,7 @@ private:
         // linker folds - the same treatment a template specialization gets.
         bool isInline = false;
         int alignAs = 0;   // `alignas(N)` among the specifiers: the largest, else 0
+        AlignOver over;
         bool isThreadLocal = false;   // `thread_local`, [dcl.stc]/4: one object per thread
     };
 
@@ -2058,7 +2061,7 @@ private:
     std::size_t memberLogFrom_ = 0;
     typedef sema::ReadHead ReadHead;
     ReadHead *readHead_ = nullptr;     // R3 3R-j: filled at the `}` of the body that takes `memberLog_`
-    unsigned alignasOver_ = 0;     // each `alignas` of a type over the parameters, counted
+    unsigned alignasOver_ = 0;     // each `alignas` of a type over the parameters, counted until its field holds it
     MemberRecord *logging_ = nullptr;     // the record of the declaration being read, while its body logs
     std::map<std::size_t, std::vector<MemberRecord> > *nestedLogs_ = nullptr;     // R3 3R-g: a nested body's own, by its class key
     bool nestedLogging_ = false;     // while a nested body logs into `nestedLogs_`
@@ -2090,7 +2093,7 @@ private:
     void logTypedef();
     void logNested(std::vector<MemberRecord> &log, std::size_t start) const;     // 3R-c, at the read's `}`
     void logOutline(std::vector<MemberRecord> &log, std::size_t end, std::size_t from, ReadHead *head) const;     // 3R-l step 7, at the `}`
-    int alignasSpecifier();
+    int alignasSpecifier(AlignOver *over);
     void refuseWeakAlignas(int asked, const Type *t, std::size_t pos);
     void declareStaticLocal(const std::string &name, const Type *type,
                             std::size_t pos, const std::string &symbol);

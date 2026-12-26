@@ -577,8 +577,9 @@ struct ClassHead : BasesLaid {
 };
 
 // A class's data members as its body wrote them, the unnamed bit-fields among them: `width` a bit-field's, else -1.
-struct LaidField { const Type *type; int width, alignAs; bool named; };
-struct LaidClass { int pack = 0, align = 0; bool over = false; std::vector<LaidField> fields; };     // `over`: an alignas over the parameters
+// `over`: the type over the parameters an `alignas` names, `alignAs` the largest written beside it.
+struct LaidField { const Type *type; int width, alignAs; bool named; const Type *over; };
+struct LaidClass { int pack = 0, align = 0; bool unheld = false; std::vector<LaidField> fields; };     // `unheld`: such an alignas no field has
 
 // A member function body written inside the class, held until the class closes.
 // `start` is the token the whole declaration begins at, so the replay re-reads the

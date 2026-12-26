@@ -280,8 +280,9 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     // `struct alignas(16) S` - the class's own alignment, folded into the
     // layout below as if a member had asked for it.
     int classAlign = 0;
+    AlignOver unheld;
     while (peek().is("alignas")) {
-        int a = alignasSpecifier();
+        int a = alignasSpecifier(&unheld);
         if (a > classAlign) classAlign = a;
     }
 
@@ -957,7 +958,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                 const Type *u = base;
                 const Type::DependentLayout laid(reads);
                 const long long at = layMember(head, kind, u, 0, pack);
-                if (reads) laidClasses_[type].fields.push_back(LaidField{ u, -1, 0, true });
+                if (reads) laidClasses_[type].fields.push_back(LaidField{ u, -1, 0, true, nullptr });
                 const std::vector<Member> &inner = u->members();
                 const std::vector<std::size_t> &where = anonUnionMemberPos_[u];
                 for (std::size_t i = 0; i < inner.size(); i++) {
@@ -1004,7 +1005,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
                                     " bits does not fit in '" + base->describe() + "'");
                 if (!later) layField(head, kind, base, static_cast<int>(w), pack);
                 dependentLaid = dependentLaid || later;
-                if (reads) laidClasses_[type].fields.push_back(LaidField{ base, static_cast<int>(w), 0, false });
+                if (reads) laidClasses_[type].fields.push_back(LaidField{ base, static_cast<int>(w), 0, false, nullptr });
                 if (!consume(",")) break;
                 continue;
             }
@@ -1103,7 +1104,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
 
                 refuseDuplicateMember(members, ownFrom, d.name, tag, d.pos);
                 dependentLaid = dependentLaid || later;
-                if (reads) laidClasses_[type].fields.push_back(LaidField{ d.type, static_cast<int>(w), 0, true });
+                if (reads) laidClasses_[type].fields.push_back(LaidField{ d.type, static_cast<int>(w), 0, true, nullptr });
                 const std::pair<long long, long long> at = later ? std::make_pair(0LL, 0LL) : layField(head, kind, d.type, static_cast<int>(w), pack);
                 members.push_back(Member{ d.name, d.type, static_cast<int>(at.first), static_cast<int>(w), static_cast<int>(at.second), access,
                                           isMutable });
@@ -1260,7 +1261,9 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
             refuseWeakAlignas(mquals.alignAs, slot, d.pos);
             refuseDuplicateMember(members, ownFrom, d.name, tag, d.pos);
             const long long at = layMember(head, kind, slot, mquals.alignAs, pack);
-            if (reads) laidClasses_[type].fields.push_back(LaidField{ d.type, -1, mquals.alignAs, true });
+            const AlignOver &over = mquals.over;
+            if (reads) laidClasses_[type].fields.push_back(LaidField{ d.type, -1, over.type != nullptr ? over.beside : mquals.alignAs, true, over.type });
+            alignasOver_ -= over.open, mquals.over.open = 0;
             members.push_back(Member{ d.name, d.type, static_cast<int>(at), 0, 0,
                                       access, isMutable });
             members.back().isVolatile = mquals.isVolatile;
@@ -1300,7 +1303,7 @@ const Type *Parser::structOrUnionSpecifier(Kind kind, bool isClass) {
     }
     logged();
     if (log != nullptr) logOutline(*log, at_, logFrom, ownHead), logNested(*log, logFrom);
-    if (reads) laidClasses_[type].pack = pack, laidClasses_[type].align = classAlign, laidClasses_[type].over = alignasOver_ != alignasFrom;
+    if (reads) laidClasses_[type].pack = pack, laidClasses_[type].align = classAlign, laidClasses_[type].unheld = alignasOver_ != alignasFrom;
     expect("}");
     classStack_.pop_back();
 
@@ -1891,8 +1894,9 @@ void Parser::refuseWeakAlignas(int asked, const Type *t, std::size_t pos) {
 
 // `alignas(N)` or `alignas(T)`: the alignment asked for, a power of two.
 // [dcl.align]/2 - one weaker than the type's own is ignored, not an error.
-int Parser::alignasSpecifier() {
+int Parser::alignasSpecifier(AlignOver *over) {
     std::size_t pos = peek().pos;
+    bool held = false;
     expect("alignas");
     expect("(");
     long long asked;
@@ -1900,6 +1904,8 @@ int Parser::alignasSpecifier() {
         StorageClass sc;
         const Type *t = declarator(specifiers(&sc), true).type;
         const Type::DependentLayout laid(readLayout_);     // a read's `alignas(T)`: T's alignment its pattern's, as a member's
+        held = dependentType(t) && over->type == nullptr;
+        if (held) over->type = t, over->open = 1;
         alignasOver_ += dependentType(t);
         asked = t->align(target_);
     } else {
@@ -1909,6 +1915,7 @@ int Parser::alignasSpecifier() {
     if (asked < 0 || asked > 4096 || (asked & (asked - 1)) != 0)
         src_.fail(pos, "an alignment must be a power of two up to 4096, and " +
                        std::to_string(asked) + " is not");
+    if (!held && asked > over->beside) over->beside = static_cast<int>(asked);
     return static_cast<int>(asked);
 }
 
@@ -2299,7 +2306,7 @@ const Type *Parser::unqualifiedSpecifiers(StorageClass *storage, Qualifiers *qua
     lastAttributeEnd_ = static_cast<std::size_t>(-1);
     for (;;) {
         if (peek().is("alignas")) {
-            int a = alignasSpecifier();
+            int a = alignasSpecifier(&quals->over);
             if (a > quals->alignAs) quals->alignAs = a;
             continue;
         }

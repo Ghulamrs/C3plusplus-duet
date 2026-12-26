@@ -13205,9 +13205,11 @@ std::string Templates::classShape(std::size_t start, const std::vector<TemplateP
     for (std::size_t c = 0; c < classes.size(); c++) {
         const Parser::LaidClass laid = laidAs(readClass_.at(classes[c]));
         for (const Parser::LaidField &f : laid.fields) {     // what the parser refuses by name is the replay's to refuse
-            const Type *t = f.width >= 0 || f.alignAs != 0 ? substitute(*s, f.type).type : nullptr;
+            const int asked = alignUnder(f.over, f.alignAs, *s);
+            if (asked < 0) return "replayed: an alignas of a type with no alignment under the binding";
+            const Type *t = f.width >= 0 || asked != 0 ? substitute(*s, f.type).type : nullptr;
             if (t != nullptr && f.width >= 0 && (!t->isInteger() || f.width > t->size(p_.target_) * 8)) return "replayed: a bit-field its type under the binding does not hold";
-            if (t != nullptr && f.alignAs != 0 && (p_.dependentType(t) || f.alignAs < t->align(p_.target_))) return "replayed: an alignas weaker than its member's type under the binding";
+            if (t != nullptr && asked != 0 && (p_.dependentType(t) || asked < t->align(p_.target_))) return "replayed: an alignas weaker than its member's type under the binding";
         }
     }
     std::vector<std::size_t> dataAt;     // the data members that want ids, where the body declares them
@@ -13358,8 +13360,16 @@ Parser::LaidClass Templates::laidAs(const Type *read) const {
     if (was != p_.laidClasses_.end()) return was->second;
     Parser::LaidClass out;
     for (const Member &m : read->members())
-        if (m.declaredIn == nullptr) out.fields.push_back(Parser::LaidField{ m.type, -1, 0, true });
+        if (m.declaredIn == nullptr) out.fields.push_back(Parser::LaidField{ m.type, -1, 0, true, nullptr });
     return out;
+}
+
+// `alignas(T)` under `s` beside one of `fixed`; -1 where T has no alignment there.
+int Templates::alignUnder(const Type *over, int fixed, const Substituted &s) const {
+    if (over == nullptr) return fixed;
+    const Type *const t = substitute(s, over).type;
+    if (p_.dependentType(t) || t->isReference() || t->isFunction() || t->isVoid() || (t->isStructOrUnion() && !t->isComplete())) return -1;
+    return std::max(fixed, static_cast<int>(t->align(p_.target_)));
 }
 
 // The read class's own data members under `s` after `head`'s bases, laid by the parser's own steps in the order they were
@@ -13385,7 +13395,7 @@ void Templates::laidFromRead(const Type *read, const Substituted &s, Type *type,
         const Type *t = dataUnder(s, m), *slot = t->isReference() ? p_.types_.pointerTo(t->referent()) : t;
         std::pair<long long, long long> at(0, 0);
         if (f.width >= 0) at = p_.layField(head, read->kind(), t, f.width, was.pack);
-        else at.first = p_.layMember(head, read->kind(), slot, f.alignAs, was.pack);
+        else at.first = p_.layMember(head, read->kind(), slot, alignUnder(f.over, f.alignAs, s), was.pack);
         head.members.push_back(m);
         head.members.back().type = t;
         head.members.back().offset = static_cast<int>(at.first), head.members.back().bitOffset = static_cast<int>(at.second);
@@ -13425,7 +13435,7 @@ std::string Templates::fromReadWhyNot(std::size_t start) const {
     }
     for (const std::pair<Parser::PendingBody, std::string> &h : readBodies_.at(start))     // a nested class's: its own path's (3v)
         if (!written[h.second] && !nestedAt(nestedByPath(start), h.first.start, true)) return "replayed: a held body of no written member";
-    if (laidAs(read).over) return "replayed: an alignas over the parameters";
+    if (laidAs(read).unheld) return "replayed: an alignas over the parameters no data member has";
     return std::string();
 }
 
