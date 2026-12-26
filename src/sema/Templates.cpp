@@ -2151,9 +2151,8 @@ std::string Templates::requestCall(const Specialization sp, syntax::NodeId call,
     // `C &`, `C &&` or `C &` returned: an xvalue or an lvalue of the class); a reference parameter binds the lvalue - a class's by
     // `&` alone - directly ([dcl.init.ref]/5: the same type, so no temporary), its address passed as the replay's call does.
     const Type *ret = f.returns->isReference() ? f.returns->referent() : f.returns;
-    const bool moved = f.returns->isReference() && ret->unqualified()->isStructOrUnion() && f.params.size() == 1 &&
-                       f.params[0]->isReference() && !f.params[0]->isRValueReference() && f.params[0]->referent() == ret;
-    const bool temporary = !f.returns->isReference() && ret->isStructOrUnion() && ret->isComplete() && ret->kind() != Kind::Union && !ret->hasDestructor();
+    const bool moved = f.returns->isReference() && ret->unqualified()->isStructOrUnion() && ret->unqualified()->isComplete();
+    const bool temporary = !f.returns->isReference() && ret->isStructOrUnion() && ret->isComplete() && ret->kind() != Kind::Union;
     bool scalars = f.owner.empty() && !f.deleted && p_.overload_.leastArguments(f) == f.params.size() &&
                    (f.returns->isVoid() || ret->isScalar() || moved || temporary || (scalarArray(ret->unqualified()) && f.returns->isReference() && !f.returns->isRValueReference()));
     bool fixed = true;     // no dependent part: the read laid the temporary a scalar prvalue binds (`&r`), as the replay does
@@ -8971,7 +8970,8 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
     ownedPads_ = false;
     std::vector<std::set<int> > owned(1);     // by frame: the live locals of a dependent class the binding gives a destructor
     std::vector<char> tempOwed(1, 0);     // by frame: a 'T' temporary with a destructor laid, its block's pad slot not yet
-    std::vector<char> tempPending(1, 0);     // m8r5e85: such a 'T' whose full expression has not ended: 'Y' owes its pad, 'X' none
+    std::vector<char> tempPending(1, 0);     // m8r5e85: such a 'T' whose full expression has not ended: 'Y' owes its pad, 'X' none; 2 a call's result, no flag and no pad
+    std::uint32_t lastResult = 0;     // the callee of the last of those
     bool flushOwed = false;     // the last full expression ended held such a 'T': a return's value is kept past its destructors
     std::set<int> returned;     // namedReturn's locals, by serial
     int sretAt = 0;     // the sret slot's offset, where the instance returns indirectly
@@ -9112,7 +9112,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
                     }
                 }
                 flagged = p_.destructorOf(r.type) != nullptr;     // constructTemporary's guard flag follows its slot
-                if (flagged && !inPlaceCallee(b, callee.v)) tempPending.back() = true;     // its full expression's 'Y' owes its block's pad
+                if (flagged && !inPlaceCallee(b, callee.v) && tempPending.back() != 1) tempPending.back() = resultOnly ? 2 : 1, lastResult = callee.v;     // its full expression's 'Y' owes its block's pad
                 if (resultOnly) flagged = false;
                 castOf = r.type, castAt = k;
                 if (b != nullptr)     // R5 (m8r5e42): the slots bindReference lays for its constructor's arguments, as completeCall lays them
@@ -9263,7 +9263,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             const std::map<std::uint32_t, Deleted>::const_iterator kept = r.kind == 'Y' && r.node != 0 && b != nullptr ? b->deletes.find(r.node) : std::map<std::uint32_t, Deleted>::const_iterator();
             const bool keeps = r.kind == 'Y' && r.node != 0 && b != nullptr && kept != b->deletes.end() && tempPending.back() &&
                                kept->second.defaulted != static_cast<std::size_t>(-1);     // endFullExpression's slot for the placement new's pointer
-            if (r.kind == 'Y' && tempPending.back()) tempOwed.back() = true, ownedPads_ = ownedPads_ || saved.empty();
+            if (r.kind == 'Y' && tempPending.back() == 1) tempOwed.back() = true, ownedPads_ = ownedPads_ || saved.empty();
             flushOwed = r.kind == 'Y' && (tempPending.back() || resultPending), tempPending.back() = false, resultPending = false;
             if (!keeps) continue;
             r.kind = 'a', r.type = p_.types_.pointerTo(kept->second.made), r.serial = 0, r.node = 0, castOf = nullptr;
@@ -9277,8 +9277,8 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
         if (r.kind == 'W') {     // R5-e: a block's end where it declared such a local: wrapCleanups' exception pointer (Itanium's)
             bool mine = false;
             for (const int o : owned.back()) mine = mine || o > r.serial;
-            if (tempPending.back()) ownedPads_ = ownedPads_ || saved.empty();     // a 'T' no mark ended: owed, as before
-            mine = mine || tempOwed.back() || tempPending.back(), tempOwed.back() = tempPending.back() = false;     // or a class temporary with a destructor in it
+            if (tempPending.back() == 1) ownedPads_ = ownedPads_ || saved.empty();     // a 'T' no mark ended: owed, as before
+            mine = mine || tempOwed.back() || tempPending.back() == 1, tempOwed.back() = tempPending.back() = false;     // or a class temporary with a destructor in it
             if (!mine || p_.target_.microsoftNames() || guardSlotAt + 1 == k) continue;     // one slot: the 'H' just laid it
             r.kind = 'a', r.serial = 0;
         }
@@ -9384,6 +9384,8 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
         const Type *ownedType = calleeOwned ? byValue : t;     // an `auto` local's is the class it deduced
         if (r.kind == 'd' && (!r.param || calleeOwned) && t != nullptr && (t->isStructOrUnion() || calleeOwned) && overRead(r.type) &&
             p_.destructorOf(ownedType->unqualified()) != nullptr) owned.back().insert(r.serial), ownedPads_ = ownedPads_ || saved.empty();
+        if (r.kind == 'd' && !r.param && t != nullptr && t->isReference() && tempPending.back() == 2 && holdsResult(r, lastResult))     // [class.temporary]/5
+            owned.back().insert(r.serial), tempPending.back() = 0, ownedPads_ = ownedPads_ || saved.empty();
         if (r.kind == 'f') owned.back().erase(r.serial);
         laid[k] = at;
         if (held && at != y.offset) return step + ": its offset";
@@ -14630,6 +14632,17 @@ std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s,
         made->inPlace.insert(id.v);
     }
     return std::string();
+}
+
+// `const T &r = f(x);`: whether the reference declared at `d` is bound to the result of the call of `callee` itself.
+bool Templates::holdsResult(const FrameEvent &d, std::uint32_t callee) const {
+    const syntax::Tree &st = p_.syntaxTree_;
+    for (const auto &l : p_.declaredLocals_) {
+        if (l.second.serial != d.serial || l.second.name != d.name || st.node(syntax::NodeId(l.first)).count == 0) continue;
+        const syntax::NodeId e = unparenthesised(st, st.child(syntax::NodeId(l.first), 0));
+        if (st.node(e).kind == syntax::Kind::Call && st.node(e).count != 0 && st.child(e, 0).v == callee) return true;
+    }
+    return false;
 }
 
 // m8r5k48: an in-place return's `T(...)` is the caller's object (form 3): layFrame lays it no pad, as the replay's.

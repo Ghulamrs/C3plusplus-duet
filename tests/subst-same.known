@@ -9,9 +9,6 @@ g1-f54f6091-3 | older than R5: the default mode emits no main for this program
 g1-f54f6091-min-3 | older than R5: the default mode emits no main for this program
 g2-8d3b333d-2 | older than R5: refused in the default mode only
 g2-8d3b333d-min-2 | older than R5: refused in the default mode only
-g2-9cedeb25-4 | the same results; one mode emits an unwind table for a function with no landing pad, the other none
-g2-9cedeb25-5 | the same results; one mode emits an unwind table for a function with no landing pad, the other none
-g2-9cedeb25-min-4 | the same results; one mode emits an unwind table for a function with no landing pad, the other none
 g3-78e23814-2 | at -O2 only: the same functions, optimized apart
 g3-81224310-min-2 | older than R5: refused in the default mode only
 g3-b0286b84-2 | the same results; the default mode builds make's returned temporary and copies it out, where the substitution builds it in place: an elision [class.copy]/31 allows either way

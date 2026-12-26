@@ -1756,3 +1756,6 @@ template-subst-cast-own-type tms6747 7 substituted with no replay
 template-subst-cond-class x86_64-linux 12 substituted with no replay
 template-subst-cond-class x86_64-windows 12 substituted with no replay
 template-subst-cond-class tms6747 12 substituted with no replay
+template-subst-call-class x86_64-linux 14 substituted with no replay
+template-subst-call-class x86_64-windows 14 substituted with no replay
+template-subst-call-class tms6747 14 substituted with no replay
