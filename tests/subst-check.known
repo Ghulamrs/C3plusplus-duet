@@ -80,6 +80,8 @@ template-subst-return-value-init-defaults x86_64-linux 1
 template-subst-return-value-init-defaults x86_64-windows 1
 template-subst-returned-call x86_64-linux 1
 template-subst-returned-call x86_64-windows 1
+template-subst-returned-temporary x86_64-linux 1
+template-subst-returned-temporary x86_64-windows 1
 template-subst-scalar-from-class-result x86_64-linux 1
 template-subst-scalar-from-class-result x86_64-windows 1
 template-subst-second-base x86_64-linux 2

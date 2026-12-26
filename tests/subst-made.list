@@ -1867,3 +1867,9 @@ template-subst-switch-declares tms6747 8 substituted with no replay
 template-subst-member-own-initialiser x86_64-linux 16 member: substituted with no replay
 template-subst-member-own-initialiser x86_64-windows 16 member: substituted with no replay
 template-subst-member-own-initialiser tms6747 16 member: substituted with no replay
+template-subst-returned-temporary x86_64-linux 4 member: substituted with no replay
+template-subst-returned-temporary x86_64-linux 4 substituted with no replay
+template-subst-returned-temporary x86_64-windows 4 member: substituted with no replay
+template-subst-returned-temporary x86_64-windows 4 substituted with no replay
+template-subst-returned-temporary tms6747 4 member: substituted with no replay
+template-subst-returned-temporary tms6747 4 substituted with no replay

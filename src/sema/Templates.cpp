@@ -14838,7 +14838,16 @@ std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s,
         }
         if (t == nullptr || !temporary || t->unqualified() != rt->unqualified())
             return "a return of a class with a copy of its own the read recorded no form for, not by a call giving it";
-        made->inPlace.insert(id.v);
+        // `return T(x);` of a class with no destructor: Parser::buildReturned makes the T aside and moves it, any other in the caller's object.
+        const std::map<std::uint32_t, std::size_t>::const_iterator ctor = made->calls.find(o.v);
+        if (rt->unqualified()->hasDestructor() || ctor == made->calls.end() || boundTemporary(ctor->second) == nullptr) { made->inPlace.insert(id.v); continue; }
+        const Signature *const mv = p_.classes_.moveConstructorOf(rt->unqualified()), *const use = mv != nullptr ? mv : p_.classes_.copyConstructorOf(rt->unqualified());
+        if (use == nullptr || use->deleted || use->isExplicit || use->fromTemplate || use->access != Access::Public)
+            return "a return of a class's temporary by a copy or move constructor that is not public";
+        std::vector<const Type *> ps(1, p_.types_.pointerTo(rt->unqualified()));
+        ps.push_back(use->params[0]);
+        if (!use->used) p_.noteUsed(static_cast<std::size_t>(use - &p_.lookup_.functions_[0]));
+        made->returns[id.v] = std::make_pair(use->symbol, p_.types_.functionType(p_.types_.get(Kind::Void), ps, false));
     }
     return std::string();
 }
