@@ -398,7 +398,8 @@ public:
                            std::map<std::uint32_t, const Type *> *members, const Type *object = nullptr, bool lvalue = true);     // why `*a` replays (R5-d step 13)
     std::string derefDeduced(syntax::NodeId id, const Substituted &s, bool classBound);     // DeducedCall: `*i == *j` asked once made (m8r5e67)
     std::string operatorOperands(syntax::NodeId id, const Substituted &s, bool classBound, std::vector<const Type *> *argTypes,
-                                 bool *prvalue = nullptr, bool *leftPrvalue = nullptr);
+                                 bool *prvalue = nullptr, bool *leftPrvalue = nullptr,
+                                 std::map<std::uint32_t, std::size_t> *calls = nullptr, std::map<std::uint32_t, const Type *> *members = nullptr);
     const Type *classPrvalue(syntax::NodeId id, const Substituted &s);     // `c.end()`'s class by value (R5-d step 16)
     const Type *prvaluePair(syntax::NodeId id, const Substituted &s);      // `c.find(k) == c.end()`'s one class (m8r5e25)
     std::string operatorChosen(const std::string &name, const Type *l, const Type *r, bool requested, std::size_t *chosen, bool *member,
@@ -630,6 +631,7 @@ public:
     std::string ownMemberTemplateCall(const std::vector<TemplateDecl> &set, syntax::NodeId call, const Substituted &s,
                                       const std::map<std::uint32_t, std::size_t> &calls, std::size_t *chosen, const Type **full);
     // `calls` the body's records so far, null before any is asked: an argument that is a call then waits for its request.
+    bool overClass(syntax::NodeId e, const Substituted &s);
     std::string callArgTypes(syntax::NodeId call, const Substituted &s, const std::map<std::uint32_t, std::size_t> *calls,
                              std::vector<const Type *> *argTypes, std::uint32_t first = 1, bool temporaries = false,
                              std::vector<std::size_t> *xvalues = nullptr);     // `xvalues`: a class's `std::move(v)`, by its index
