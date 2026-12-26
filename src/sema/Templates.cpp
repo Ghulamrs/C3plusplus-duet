@@ -14674,7 +14674,7 @@ std::string Templates::namedReturn(syntax::NodeId body, std::size_t open, const 
 
 // m8r5k46: `return substr(pos, npos);` - a return of a class with a copy of its own the read left unrecorded (Lowering::returnCopied):
 // a call made to give the class by value builds it in the caller's object (buildReturned's form 2, Typer::returnBuilt), else it replays.
-std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s, Bound *made) const {
+std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s, Bound *made) {
     const syntax::Tree &st = p_.syntaxTree_;
     const Type *rt = bodyReturns_;
     if (rt == nullptr || rt->isReference() || !rt->unqualified()->isStructOrUnion() || !rt->unqualified()->isComplete() ||
@@ -14693,6 +14693,15 @@ std::string Templates::inPlaceReturns(syntax::NodeId body, const Substituted &s,
         const Type *t = o.valid() && st.node(o).kind == syntax::Kind::Call ? resultClass(o, o, s, made->calls, made->members, &temporary) : nullptr;
         if (o.valid() && st.node(o).kind == syntax::Kind::Cast && st.node(o).count == 0 && made->calls.count(o.v) != 0)     // `return T();`
             t = boundTemporary(made->calls.at(o.v)), temporary = true;
+        if (o.valid() && (t == nullptr || !temporary)) {     // `return e[n];`, `return x.get();`: an lvalue of the class, its copy constructor's
+            bool lvalue = false;
+            const Type *const at = armUnder(o, s, made->calls, made->members, &lvalue);
+            std::map<std::uint32_t, std::pair<std::string, const Type *> > *const outer = returnsHeld_;
+            returnsHeld_ = &made->returns;
+            const bool copied = at != nullptr && lvalue && !p_.dependentType(at) && returnCopy(at, Parser::Resolved::Member, -1, at, true, id).empty();
+            returnsHeld_ = outer;
+            if (copied) continue;
+        }
         if (t == nullptr || !temporary || t->unqualified() != rt->unqualified())
             return "a return of a class with a copy of its own the read recorded no form for, not by a call giving it";
         made->inPlace.insert(id.v);

@@ -1768,3 +1768,6 @@ template-subst-va-arg x86_64-windows 2 member: substituted with no replay
 template-subst-va-arg x86_64-windows 8 substituted with no replay
 template-subst-va-arg tms6747 2 member: substituted with no replay
 template-subst-va-arg tms6747 8 substituted with no replay
+template-subst-return-lvalue-copy x86_64-linux 11 member: substituted with no replay
+template-subst-return-lvalue-copy x86_64-windows 11 member: substituted with no replay
+template-subst-return-lvalue-copy tms6747 11 member: substituted with no replay

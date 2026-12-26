@@ -758,7 +758,7 @@ public:
                    std::vector<PendingBody> closures; };     // each lambda's call operator, made before the body (madeMember)
     std::size_t bodyBrace(std::size_t at, bool *trailing = nullptr) const;
     std::string namedReturn(syntax::NodeId body, std::size_t open, const Substituted &s, Bound *made);
-    std::string inPlaceReturns(syntax::NodeId body, const Substituted &s, Bound *made) const;
+    std::string inPlaceReturns(syntax::NodeId body, const Substituted &s, Bound *made);
     std::string rangesMade(syntax::NodeId body, const Substituted &s, Bound *made);
     bool inPlaceCallee(const Bound *b, std::uint32_t callee) const;
     bool holdsResult(const FrameEvent &d, std::uint32_t callee) const;
