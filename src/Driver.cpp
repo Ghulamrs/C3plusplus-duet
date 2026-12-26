@@ -1629,6 +1629,7 @@ static std::string lowerSsa(const Source &src, Parser &parser, Program &program,
             continue;
         }
         builtDone.insert(fn.symbol());
+        if (part != splitAt.end()) typer.loweringPart(fn.symbol());
         synthesised++;
         ir::FunctionFacts facts;
         factsOf(fn, facts);
@@ -1829,7 +1830,7 @@ bool Driver::compileOnce(const Job &job, const std::set<std::string> &replayed, 
         }
         if (trial != nullptr && (selects || c6x) && !outside.empty()) {
             for (const std::string &symbol : refused)
-                if (parser.madeFromRead(symbol)) trial->outsideMade.insert(symbol);
+                if (parser.madeFromRead(symbol)) trial->outsideMade.insert(parser.recordKey(symbol));
                 else trial->other = true;
             return false;
         }

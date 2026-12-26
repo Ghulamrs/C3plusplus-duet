@@ -1696,13 +1696,13 @@ template-subst-thisref tms6747 19 member: substituted with no replay
 template-subst-this-call-class-by-value x86_64-linux 18 member: substituted with no replay
 template-subst-this-call-class-by-value x86_64-windows 18 member: substituted with no replay
 template-subst-this-call-class-by-value tms6747 18 member: substituted with no replay
-template-subst-second-base x86_64-linux 12 member: substituted with no replay
+template-subst-second-base x86_64-linux 16 member: substituted with no replay
 template-subst-second-base x86_64-linux 4 substituted with no replay
-template-subst-second-base tms6747 12 member: substituted with no replay
+template-subst-second-base tms6747 16 member: substituted with no replay
 template-subst-second-base tms6747 4 substituted with no replay
-template-subst-virtual-base x86_64-linux 8 member: substituted with no replay
-template-subst-virtual-base x86_64-windows 8 member: substituted with no replay
-template-subst-virtual-base tms6747 8 member: substituted with no replay
+template-subst-virtual-base x86_64-linux 17 member: substituted with no replay
+template-subst-virtual-base x86_64-windows 17 member: substituted with no replay
+template-subst-virtual-base tms6747 17 member: substituted with no replay
 template-subst-class-fields x86_64-linux 5 member: substituted with no replay
 template-subst-class-fields x86_64-windows 5 member: substituted with no replay
 template-subst-class-fields tms6747 5 member: substituted with no replay
@@ -1948,3 +1948,9 @@ template-subst-string-to-class x86_64-windows 30 member: substituted with no rep
 template-subst-string-to-class x86_64-windows 4 substituted with no replay
 template-subst-string-to-class tms6747 30 member: substituted with no replay
 template-subst-string-to-class tms6747 4 substituted with no replay
+template-subst-alignas-over x86_64-linux 30 substituted with no replay
+template-subst-alignas-over x86_64-windows 30 substituted with no replay
+template-subst-alignas-over tms6747 30 substituted with no replay
+template-subst-virtual-base-parts x86_64-linux 22 member: substituted with no replay
+template-subst-virtual-base-parts x86_64-windows 22 member: substituted with no replay
+template-subst-virtual-base-parts tms6747 22 member: substituted with no replay

@@ -8486,7 +8486,7 @@ void Templates::readDeclaration(const TemplateDecl &decl, ReadDoor door, std::si
                         p_.bodyFrames_ = wasFrames;
                         const std::vector<std::size_t> *set = p_.lookup_.overloadsOf(key);
                         for (std::size_t q = 0; keep && set != nullptr && pattern.functions.size() > fnsHad && q < set->size(); q++)
-                            if (p_.lookup_.functions_[(*set)[q]].symbol == pattern.functions.back().symbol()) outOfLineOverload_[start] = q;
+                            if (p_.lookup_.functions_[(*set)[q]].symbol == p_.recordKey(definedBy(pattern.functions).symbol())) outOfLineOverload_[start] = q;
                     } else {
                         p_.topLevel(pattern);
                         const std::string tag = readTag + (o.nested.empty() ? "" : "::" + o.nested);     // its overload among the read class's
@@ -9684,10 +9684,10 @@ const Signature *Templates::virtualDestructor(const std::string &symbol) const {
     return nullptr;
 }
 
-// The function a read's definition pushed: the destructor, not the deleting form a virtual one's definition pushes beside it.
+// The function a read's definition pushed: a destructor or constructor, not the deleting or complete form pushed beside it.
 const Function &Templates::definedBy(const std::vector<Function> &fns) {
     std::size_t k = fns.size() - 1;
-    while (k > 0 && fns[k].synthesised() == "deleting destructor") k--;
+    while (k > 0 && (fns[k].synthesised() == "deleting destructor" || fns[k].synthesised().compare(0, 9, "complete ") == 0)) k--;
     return fns[k];
 }
 
@@ -9780,13 +9780,13 @@ void Templates::keepRead(std::size_t at, const Function &f) {
 }
 
 // Slice 3b: a covered member body's frame laid from its read's steps, and the shell made from them, held against the replay's.
-void Templates::memberFrame(const PendingBody &body, const Substituted &given, const std::vector<FrameEvent> &replayed) {
+void Templates::memberFrame(const PendingBody &body, const Substituted &given, std::vector<FrameEvent> replayed) {
     struct ShiftBack { std::size_t *at, was; ~ShiftBack() { *at = was; } } shiftBack = { &memberShift_, memberShift_ };
     memberShift_ = given.readShift;
     const Parser::MadeBuilding building(p_);     // what membersBuilt notes, a base's constructor, madeMember notes as well
     Built reads;     // the read's members' constructors against the replay's: apart fails the unit by name
     std::vector<std::string> guards, pads;     // and its guarded members' slots and pads against the replay's
-    const std::string symbol = p_.lookup_.functions_[body.which].symbol;
+    const std::string symbol = p_.lookup_.functions_[body.which].symbol, emitted = splitBy(body) != nullptr ? partSymbol(body, symbol) : symbol;
     const std::map<std::string, Bound>::const_iterator b = bound_.find(symbol);
     const Substituted &s = b != bound_.end() ? b->second.s : given;     // with the local classes and closures its shape made (madeMember's)
     const std::string stops = membersBuilt(body, symbol, &reads, &guards, s, &pads);
@@ -9794,11 +9794,16 @@ void Templates::memberFrame(const PendingBody &body, const Substituted &given, c
     const std::string where = p_.src_.where(p_.tokens_[body.start].pos);
     if (!built.empty()) builtFailed_.push_back(where + ": " + built);
     std::size_t root = p_.definedBodies_.size();
-    while (root-- > 0 && !(p_.syntaxFunctions_.count(p_.definedBodies_[root].v) && p_.syntaxFunctions_.at(p_.definedBodies_[root].v) == symbol)) {}
+    while (root-- > 0 && !(p_.syntaxFunctions_.count(p_.definedBodies_[root].v) && p_.syntaxFunctions_.at(p_.definedBodies_[root].v) == emitted)) {}
     constantsHeld(symbol, root < p_.definedBodies_.size() ? p_.definedBodies_[root] : syntax::NodeId(), readOf(body));
     // Where membersBuilt stopped, the body replays and its read is only held: with every guard's slot the replay lays.
     const std::size_t owed = guardsOwed(body, s);
-    std::vector<FrameEvent> read = guardedFrame(readFrames_[readOf(body)], stops.empty() ? guards.size() : owed);
+    std::vector<FrameEvent> read = splitFrame(guardedFrame(readFrames_[readOf(body)], stops.empty() ? guards.size() : owed), body);
+    for (std::vector<FrameEvent> *f : { &read, &replayed }) {     // a split one's own frame: its C1's or D1's is laid beside it, not carried
+        std::size_t end = 0;
+        while (end < f->size() && (*f)[end].kind != 'e') end++;
+        if (splitBy(body) != nullptr && end < f->size()) f->resize(end + 1);
+    }
     if (read.empty() || replayed.empty()) { frameCensus_["member: no steps logged"]++; return; }
     if (stops.empty() && owed != guards.size()) frameCensus_["member: a guard membersBuilt did not ask (its list empty, a base's)"]++;
     if (wrapInherited(body)) { frameCensus_["member: replayed: a noexcept body wrapped by the calls of the bodies before it"]++; return; }
@@ -9822,7 +9827,7 @@ void Templates::memberFrame(const PendingBody &body, const Substituted &given, c
     sp.symbol = p_.lookup_.functions_[body.which].symbol;
     const std::vector<Function> &made = p_.current_->functions;
     std::size_t at = made.size();
-    while (at-- > 0 && made[at].symbol() != sp.symbol) {}
+    while (at-- > 0 && made[at].symbol() != emitted) {}
     if (at >= made.size()) { shellCensus_["member: no function made"]++; return; }
     std::vector<Function> own;
     const std::string fromRead = madeFromRead(sp, s, read, laid, &own);
@@ -9882,7 +9887,7 @@ std::string Templates::madeFromRead(const Specialization &sp, const Substituted 
         t = paramHeld(r, t);
         const Type *stored = t->isReference() ? p_.types_.pointerTo(t->referent()) : t;
         // A member's `this` is declared after its parameters and is its first (definition's paramSlots).
-        if (r.param) params.insert(r.name == "this" ? params.begin() : params.end(), Param{ stored, laid[k] });
+        if (r.param) params.insert(r.name == "this" ? params.begin() : r.name == ".vtt" ? params.begin() + 1 : params.end(), Param{ stored, laid[k] });
         locals.push_back(::Local(r.name, stored, laid[k], r.param, std::string(), r.block));
         locals.back().align = std::max(r.align, objectAlign(stored, p_.target_));
         locals.back().serial = r.serial;
@@ -10063,11 +10068,12 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
     const Signature *const deleted = virtualDestructor(sp.symbol);     // its deleting form is made beside it, as its definition makes it
     const bool destructor = member != nullptr && member->key == Parser::destructorKey(member->tag);
     const Type *const owner = destructor ? p_.lookup_.findTypedef(member->tag) : nullptr;
-    if (deleted != nullptr && (owner == nullptr || owner->hasVirtualBase())) return *why = "a virtual destructor, whose deleting form the replay emits", false;
+    if (deleted != nullptr && owner == nullptr) return *why = "a virtual destructor, whose deleting form the replay emits", false;
     int raised = 0;
     std::vector<int> laid;
     const bool guarded = guards != nullptr && !guards->empty();
     std::vector<FrameEvent> frame = guarded ? guardedFrame(readFrames_[readAt(sp)], guards->size()) : readFrames_[readAt(sp)];
+    if (member != nullptr) frame = splitFrame(frame, *member);
     const std::map<std::string, Bound>::const_iterator b = bound_.find(sp.symbol);
     const MadeReturns returns(this, sp.symbol);
     *why = layFrame(frame, std::vector<FrameEvent>(), s, startAlign, &raised, &laid, b != bound_.end() ? &b->second : nullptr);
@@ -10126,9 +10132,11 @@ bool Templates::madeWithoutReplay(const Specialization &sp, const Substituted &s
     if (guarded || guardLaid_ || wraps) own.back().setHasLandingPads(true);     // step 31b: also a guarded placement new's newStorage pad
     if (member != nullptr && own.back().hasLandingPads()) p_.mayThrow_++;     // step 33: its pads' call, which the replay counted
     if (wraps) p_.typeIndexFor(std::string()), p_.noexceptWraps_.insert(sp.symbol), p_.wrappedBodies_.insert(sp.symbol);
+    const std::size_t at = p_.current_->functions.size();
     p_.current_->functions.push_back(std::move(own.back()));
     for (const Global &g : objects) p_.current_->module.data.globals.push_back(g);
     if (deleted != nullptr) p_.classes_.synthesizeDeleting(member->tag, owner, deleted->access, p_.current_->functions.back().pos());
+    if (member != nullptr) completeMade(*member, sp.symbol, at);
     for (std::size_t q = 0; q < p_.lookup_.functions_.size(); q++)
         if (p_.lookup_.functions_[q].symbol == sp.symbol) p_.lookup_.functions_[q].defined = true;
     if (member == nullptr) p_.discardableInline_.insert(sp.symbol);     // a specialization's member is not discardable
@@ -10150,6 +10158,48 @@ std::vector<FrameEvent> Templates::guardedFrame(const std::vector<FrameEvent> &r
     const FrameEvent slot = { 'a', p_.types_.pointerTo(p_.types_.get(Kind::Void)), 0, 0, 0, std::string(), false, 0, nullptr, 0, false, 0 };
     for (std::size_t q = 0; q < guards; q++) out.insert(out.begin() + static_cast<std::ptrdiff_t>(end), slot);
     return out;
+}
+
+// The class of constructor or destructor `body` where a virtual base splits it, else null.
+const Type *Templates::splitBy(const PendingBody &body) const {
+    const Type *const cls = body.freeFunction ? nullptr : p_.lookup_.findTypedef(body.tag);
+    const bool special = body.key == Parser::constructorKey(body.tag) || body.key == Parser::destructorKey(body.tag);
+    return special && cls != nullptr && cls->hasVirtualBase() ? cls : nullptr;
+}
+
+// The frame of a split function where the read's class had no virtual base yet: with the hidden parameter after `this`, and in cl's
+// constructor the slot it counts its virtual bases in (guardedVirtualBaseInit's), before the frame's size.
+std::vector<FrameEvent> Templates::splitFrame(const std::vector<FrameEvent> &read, const PendingBody &body) const {
+    std::vector<FrameEvent> out = read;
+    const bool ms = p_.target_.microsoftNames();
+    if (splitBy(body) == nullptr || (ms && body.key != Parser::constructorKey(body.tag))) return out;
+    const std::string hidden = ms ? ".initVBases" : ".vtt";
+    std::size_t self = 0, end = out.size();
+    while (self < out.size() && !(out[self].kind == 'd' && out[self].name == "this")) self++;
+    if (self + 1 >= out.size() || out[self + 1].name == hidden) return out;
+    while (end-- > 0 && out[end].kind != 'e') {}
+    const FrameEvent count = { 'a', p_.types_.intType(), 0, 0, 0, std::string(), false, 0, nullptr, 0, false, 0 };
+    if (ms && end < out.size()) out.insert(out.begin() + static_cast<std::ptrdiff_t>(end), count);
+    FrameEvent p = out[self];
+    p.name = hidden, p.type = ms ? p_.types_.intType() : p_.vttType();
+    out.insert(out.begin() + static_cast<std::ptrdiff_t>(self + 1), p);
+    return out;
+}
+
+// Beside the C2 or D2 made at `at` for a class with virtual bases, its complete object's C1 or D1, `symbol`, as the definition's
+// path makes it (ParserTopLevel) - on Microsoft the destructor's ??_D alone.
+void Templates::completeMade(const PendingBody &body, const std::string &symbol, std::size_t at) {
+    const Type *const cls = splitBy(body);
+    if (cls == nullptr) return;
+    const bool ms = p_.target_.microsoftNames(), isInline = p_.current_->functions[at].isInline();
+    const std::string part = p_.current_->functions[at].symbol();
+    const std::size_t pos = p_.current_->functions[at].pos();
+    if (body.key == Parser::destructorKey(body.tag)) {
+        p_.classes_.synthesizeCompleteDtor(cls, ms ? vbaseDestructorSymbol(body.tag) : symbol, part, isInline, pos);
+    } else if (!ms) {
+        const std::vector<const Type *> params = p_.lookup_.functions_[body.which].params;
+        p_.classes_.synthesizeCompleteCtor(cls, params, symbol, part, isInline, pos);
+    }
 }
 
 // m8r5e11: wrapUp's [except.spec]/9 wrap (Itanium) over a noexcept function where a call the binding chose may throw and
@@ -10474,12 +10524,18 @@ std::string Templates::membersBuilt(const PendingBody &body, const std::string &
     return std::string();
 }
 
+// `base` where the read class has it, or null: one over the parameters is none of the read's, so their places differ.
+static const Type *baseRead(const Type *read, const Type *base) {
+    for (std::size_t q = 0; read != nullptr && q < read->bases().size(); q++)
+        if (read->bases()[q].type->unqualified() == base->unqualified()) return base;
+    return nullptr;
+}
+
 // R5-m step 8, [class.base.init]/13: each base by its default constructor (C2), guarded by its D2, then the vptrs - recorded as
 // the replay's assemble records them (`^B`, `~B`, vptrStores_), so the lowering's memberInits builds them in that order.
 std::string Templates::basesBuilt(const std::string &tag, const Type *cls, const Type *read, const std::string &symbol, Built *out,
                                   std::vector<std::string> *guards, const std::map<std::string, syntax::NodeId> &named, const Substituted &s,
                                   const Bound *bound, std::vector<std::string> *pads) {
-    if (cls->hasVirtualBase()) return "a class with a base or a vptr: a virtual base, which the replay's constructor splits";
     // R5 (m8r5k31): a base's entry by its tag, its own name or its template's (`__atomic_base<T>` for `__atomic_base<int>`).
     const auto namesBase = [&](const std::string &e, const Type *bt) {
         return cls->findMember(e) == nullptr && (bt->tag() == e || bt->localName() == e ||
@@ -10500,7 +10556,7 @@ std::string Templates::basesBuilt(const std::string &tag, const Type *cls, const
         }
         const Signature *dc = nullptr;
         if (entry.valid()) {     // `: B(args)`, chosen from the typed arguments as a class member's is (memberConstructor)
-            const std::string why = bound == nullptr || p_.takesVtt(base) ? std::string("one unbound or handed a VTT") : memberConstructor(entry, base, s, *bound, &dc);
+            const std::string why = bound == nullptr ? std::string("one unbound") : memberConstructor(entry, base, s, *bound, &dc);
             if (!why.empty()) return "a class with a base or a vptr: a base's entry: " + why;
             if (dc == nullptr) return "a class with a base or a vptr: a base's entry copying it as its bytes";
         } else {
@@ -10508,18 +10564,28 @@ std::string Templates::basesBuilt(const std::string &tag, const Type *cls, const
             if (dc == nullptr || dc->access == Access::Private || dc->deleted || !dc->params.empty())
                 return "a class with a base or a vptr: a base whose default constructor takes defaults, is private or deleted";
         }
+        if (cls->bases()[q].isVirtual) continue;     // C1's, or cl's guard's (virtualBaseCalls)
         p_.noteChosen(dc->symbol);     // the replay's markUsed
         std::vector<const Type *> ps(1, p_.types_.pointerTo(base));
+        if (p_.takesVtt(base)) ps.push_back(p_.vttType()), p_.baseVtt_[symbol + "|" + base->tag()] = p_.vtts_.at(tag).subVtt.at(base);
         ps.insert(ps.end(), dc->params.begin(), dc->params.end());
         out->push_back(std::make_pair(symbol + "|^" + base->tag() + "|0",
                                       BuiltBy{ p_.linkage_.baseConstructorSymbol(*dc, base), p_.types_.functionType(p_.types_.get(Kind::Void), ps, false), false, false }));
         const Signature *d = p_.destructorOf(base);
         if (d == nullptr) continue;
         out->push_back(baseDestroyed(symbol, base, *d));
-        if (guardOwed(base, read != nullptr && q < read->bases().size() ? read->bases()[q].type : nullptr)) guards->push_back(d->symbol);
+        if (guardOwed(base, baseRead(read, base))) guards->push_back(d->symbol);
         if (pads != nullptr) pads->push_back(d->symbol);
     }
     vptrsStored(tag, cls, symbol);
+    if (p_.target_.microsoftNames() && cls->hasVirtualBase()) {     // cl's guard: its vbtable pointers and virtual bases, in its order
+        const Parser::FrameSave frame = p_.openFrame();
+        const std::string was = p_.currentFunction_;
+        p_.currentFunction_ = symbol;
+        p_.guardedVirtualBaseInit(cls, tag, 0, 0, 0, -1, false, nullptr, nullptr, true);
+        p_.currentFunction_ = was;
+        p_.closeFrame(frame);
+    }
     return std::string();
 }
 
@@ -10527,7 +10593,10 @@ std::string Templates::basesBuilt(const std::string &tag, const Type *cls, const
 void Templates::vptrsStored(const std::string &tag, const Type *cls, const std::string &symbol) {
     if (!cls->hasVptr() || p_.vptrStores_.count(symbol) != 0) return;
     std::vector<sema::VptrStore> stores;
+    const int vtt = p_.vttSlot_;
+    p_.vttSlot_ = p_.takesVtt(cls) ? 0 : -1;
     p_.classes_.storeVptrs(tag, cls, 0, &stores);     // its Ast steps unused: the lowering reads the stores
+    p_.vttSlot_ = vtt;
     p_.vptrStores_[symbol] = stores;
 }
 
@@ -10535,18 +10604,19 @@ void Templates::vptrsStored(const std::string &tag, const Type *cls, const std::
 std::pair<std::string, Templates::BuiltBy> Templates::baseDestroyed(const std::string &symbol, const Type *base, const Signature &d) const {
     std::string dtor = d.symbol;
     if (!p_.target_.microsoftNames()) itaniumDestructorName(base->tag(), base, false, &dtor);
-    const Type *sig = p_.types_.functionType(p_.types_.get(Kind::Void), std::vector<const Type *>(1, p_.types_.pointerTo(base)), false);
-    return std::make_pair(symbol + "|~" + base->tag() + "|0", BuiltBy{ dtor, sig, false, false });
+    std::vector<const Type *> self(1, p_.types_.pointerTo(base));
+    if (p_.takesVtt(base)) self.push_back(p_.vttType());
+    return std::make_pair(symbol + "|~" + base->tag() + "|0", BuiltBy{ dtor, p_.types_.functionType(p_.types_.get(Kind::Void), self, false), false, false });
 }
 
 // [class.dtor]/8: a destructor made from the read stores its class's vptrs and destroys each base, as the replay records them.
 std::string Templates::basesDestroyed(const std::string &tag, const Type *cls, const std::string &symbol, Built *out) {
-    if (cls->hasVirtualBase()) return "a destructor of a class with a virtual base, which the replay splits";
     for (const Type::BaseSpec &b : cls->bases()) {
-        const Signature *d = b.direct ? p_.destructorOf(b.type) : nullptr;
+        const Signature *d = b.direct && !b.isVirtual ? p_.destructorOf(b.type) : nullptr;
         if (d == nullptr) continue;
         if (d->access == Access::Private || d->deleted) return "a destructor of a class whose base's is private or deleted";
         p_.noteChosen(d->symbol);
+        if (p_.takesVtt(b.type)) p_.baseVtt_[symbol + "|" + b.type->tag()] = p_.vtts_.at(tag).subVtt.at(b.type);
         out->push_back(baseDestroyed(symbol, b.type, *d));
     }
     vptrsStored(tag, cls, symbol);
@@ -10572,7 +10642,7 @@ std::size_t Templates::guardsOwed(const PendingBody &body, const Substituted &s)
     if (cls == nullptr || body.key != Parser::constructorKey(body.tag)) return 0;
     std::size_t owed = 0;
     for (std::size_t q = 0; q < cls->bases().size(); q++)
-        owed += !cls->bases()[q].isVirtual && guardOwed(cls->bases()[q].type, read != nullptr && q < read->bases().size() ? read->bases()[q].type : nullptr);
+        owed += !cls->bases()[q].isVirtual && guardOwed(cls->bases()[q].type, baseRead(read, cls->bases()[q].type));
     for (const Member &m : cls->members()) {
         const Type *mc = m.declaredIn == nullptr && !m.type->isArray() ? p_.constructedClass(m) : nullptr;
         const Member *had = read != nullptr ? read->findMember(m.name) : nullptr;
@@ -10751,8 +10821,21 @@ std::string Templates::builtApart(const std::string &symbol, const Built &own) c
     return seen == members ? std::string() : "a member built by a constructor the replay records none of";
 }
 
-// A covered member's display name under its class's whole name; a constructor's or destructor's C2 or D2 alias on Itanium, as the
-// replay's definition path names it (a covered class has no base, so no virtual base splits it).
+// Itanium's C2 or D2 of constructor or destructor `body`, whose C1 or D1 is `symbol`; that itself for any other.
+std::string Templates::partSymbol(const PendingBody &body, const std::string &symbol) const {
+    const Type *const cls = p_.lookup_.findTypedef(body.tag);
+    std::string part = symbol, why;
+    if (cls == nullptr || p_.target_.microsoftNames() || body.which >= p_.lookup_.functions_.size()) return part;
+    const std::map<std::string, std::string>::const_iterator c2 = p_.constructorC2_.find(symbol);
+    if (body.key == Parser::destructorKey(body.tag)) itaniumDestructorName(body.tag, cls, false, &part);
+    else if (body.key == Parser::constructorKey(body.tag) && c2 != p_.constructorC2_.end()) part = c2->second;
+    else if (body.key == Parser::constructorKey(body.tag))
+        itaniumConstructorName(body.tag, cls, p_.types_.functionType(p_.types_.get(Kind::Void), p_.lookup_.functions_[body.which].params, false), false, &part, &why);
+    return part;
+}
+
+// A covered member's display name under its class's whole name; a constructor's or destructor's C2 or D2 on Itanium, as the
+// replay's definition path names it: an alias, or its own where a virtual base splits it.
 void Templates::memberNamed(const PendingBody &body, Function *g) const {
     if (body.freeFunction) return;     // a friend defined in its class: no member's name
     const Type *const cls = p_.lookup_.findTypedef(body.tag);
@@ -10761,15 +10844,11 @@ void Templates::memberNamed(const PendingBody &body, Function *g) const {
     if (d != madeDisplay_.end()) g->setDisplayName(Type::displaySpelling(d->second));
     else if (cls != nullptr)     // `operator T`'s under the binding, as the made class declares it
         g->setDisplayName(Type::displaySpelling(cls->displayTag() + "::" + (own.compare(0, 9, "operator ") == 0 ? own : g->name())));
-    if (cls == nullptr || p_.target_.microsoftNames() || body.which >= p_.lookup_.functions_.size()) return;
-    std::string alias, why;
-    if (body.key == Parser::destructorKey(body.tag)) itaniumDestructorName(body.tag, cls, false, &alias);
-    else if (body.key == Parser::constructorKey(body.tag)) {
-        const std::map<std::string, std::string>::const_iterator c2 = p_.constructorC2_.find(g->symbol());
-        if (c2 != p_.constructorC2_.end()) alias = c2->second;
-        else itaniumConstructorName(body.tag, cls, p_.types_.functionType(p_.types_.get(Kind::Void), p_.lookup_.functions_[body.which].params, false), false, &alias, &why);
-    }
-    if (!alias.empty()) g->setAlias(alias);
+    const std::string part = partSymbol(body, g->symbol());
+    if (part == g->symbol()) return;
+    if (splitBy(body) == nullptr) return g->setAlias(part);
+    p_.vttSplit_[part] = g->symbol();
+    g->setSymbol(part);
 }
 
 std::string Templates::builtReport() const {

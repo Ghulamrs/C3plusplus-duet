@@ -250,6 +250,7 @@ public:
     TypedId memberDefault(const std::string &ctor, const std::string &member) const;
     bool staticGuard(const std::string &symbol, StaticGuard &out) const;   // false where guardOnce built none
     void loweringUnder(const std::string &binding) { lowered_ = binding; }
+    void loweringPart(const std::string &complete);     // the C2 or D2 whose entries its C1 or D1 reads
     bool dynamicInits(std::vector<DynamicInit> &out, bool tls);    // the init function's or __tls_init's, in order; false where one was not recorded whole
     bool guardedStatic(const std::string &symbol) const;  // a static local built at run time, under its guard   // a pack was expanded in the body: one node stands for its members   // Parser::scopedFunctions_'s bits, 0 for a body at file scope
     // The constructor the parser chose, in constructor `ctor`, for a member an entry at `pos` names (0: one the list leaves alone), and

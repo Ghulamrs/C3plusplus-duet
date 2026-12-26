@@ -1392,7 +1392,8 @@ bool Typer::fromTemplate(const std::string &symbol) const {
     return false;
 }
 
-TypedId Typer::typeBody(syntax::NodeId fn, const std::string &symbol) {
+TypedId Typer::typeBody(syntax::NodeId fn, const std::string &emitted) {
+    const std::string &symbol = p_.recordKey(emitted);
     const std::map<std::string, Templates::Bound>::const_iterator b = p_.tmpl_.bound_.find(symbol);
     lowered_.clear();
     if (b != p_.tmpl_.bound_.end() && fn.v == b->second.read.v) {
@@ -1418,6 +1419,10 @@ TypedId Typer::typeBody(syntax::NodeId fn, const std::string &symbol) {
         return apart.empty() ? read : own;
     }
     return typeFunction(fn);
+}
+
+void Typer::loweringPart(const std::string &complete) {
+    lowered_ = p_.tmpl_.unreplayed_.count(complete) != 0 ? complete : std::string();
 }
 
 TypeId Typer::typeUnder(syntax::NodeId e, const std::string &binding) {
@@ -1516,7 +1521,8 @@ std::string Typer::typedApart(TypedId a, TypedId b, std::map<int, int> &serials,
     return std::string();
 }
 
-TypeId Typer::declaredReturnOf(syntax::NodeId fn, const std::string &symbol) const {
+TypeId Typer::declaredReturnOf(syntax::NodeId fn, const std::string &emitted) const {
+    const std::string &symbol = p_.recordKey(emitted);
     const TypeId declared = declaredReturn(fn);
     const std::map<std::string, Templates::Bound>::const_iterator b = p_.tmpl_.bound_.find(symbol);
     if (declared.valid() && b != p_.tmpl_.bound_.end() && fn.v == b->second.read.v) {
@@ -1531,10 +1537,12 @@ TypeId Typer::declaredReturnOf(syntax::NodeId fn, const std::string &symbol) con
 
 Census Typer::census(const Parser &p, const Program &program) {
     Census c;
-    std::map<std::string, std::size_t> bySymbol;
+    std::map<std::string, std::size_t> bySymbol, parts;      // parts: a C2 or D2 handed a VTT, by its C1's or D1's
     std::map<std::string, int> kinds;
     for (std::size_t i = 0; i < program.functions.size(); i++) {
         bySymbol[program.functions[i].symbol()] = i;
+        const std::string &key = p.recordKey(program.functions[i].symbol());
+        if (key != program.functions[i].symbol()) parts[key] = i;
         if (!program.functions[i].synthesised().empty()) kinds[program.functions[i].synthesised()]++;
     }
     c.emitted = static_cast<int>(program.functions.size());
@@ -1552,8 +1560,9 @@ Census Typer::census(const Parser &p, const Program &program) {
     }
     // M8.2: a specialization made with no replay has its read for its root, placed where its own function stands.
     for (std::set<std::string>::const_iterator k = p.tmpl_.unreplayed_.begin(); k != p.tmpl_.unreplayed_.end(); ++k) {
-        const std::map<std::string, std::size_t>::const_iterator at = bySymbol.find(*k);
-        if (at == bySymbol.end()) continue;
+        const std::map<std::string, std::size_t> &from = parts.count(*k) != 0 ? parts : bySymbol;
+        const std::map<std::string, std::size_t>::const_iterator at = from.find(*k);
+        if (at == from.end()) continue;
         std::size_t to = 0;
         while (to < c.bodies.size() && c.bodies[to].second < at->second) to++;
         c.bodies.insert(c.bodies.begin() + static_cast<long>(to), std::make_pair(p.tmpl_.bound_.at(*k).read, at->second));
@@ -1588,7 +1597,7 @@ std::string Typer::check(Parser &p, const Program &program, const Source &src, i
     for (std::size_t i = 0; i < c.bodies.size(); i++) {
         const std::size_t before = typer.tree().size();
         // M8.2: a body made with no replay is its read, typed under its binding as the lowering types it (typeBody).
-        const std::string &symbol = program.functions[c.bodies[i].second].symbol();
+        const std::string &symbol = p.recordKey(program.functions[c.bodies[i].second].symbol());
         const std::map<std::string, Templates::Bound>::const_iterator b = p.tmpl_.bound_.find(symbol);
         if (p.tmpl_.unreplayed_.count(symbol) && b != p.tmpl_.bound_.end() && c.bodies[i].first.v == b->second.read.v) typer.binding_ = symbol;
         typer.typeFunction(c.bodies[i].first);

@@ -55,7 +55,12 @@ public:
     void substituteTemplates(bool on) { tmpl_.substitute_ = on; }
     // Bodies a trial made from their reads and the lowering refused: replayed in the compile made again (Driver::compile).
     void replayBodies(const std::set<std::string> &symbols) { tmpl_.replayed_ = symbols; }
-    bool madeFromRead(const std::string &symbol) const { return tmpl_.bound_.count(symbol) != 0; }
+    // The symbol a function's records are keyed by: a C2's or D2's handed a VTT, its C1's or D1's (vttSplit_).
+    const std::string &recordKey(const std::string &symbol) const {
+        const std::map<std::string, std::string>::const_iterator i = vttSplit_.find(symbol);
+        return i == vttSplit_.end() ? symbol : i->second;
+    }
+    bool madeFromRead(const std::string &symbol) const { return tmpl_.bound_.count(recordKey(symbol)) != 0; }
     void cxx14Aggregates(bool on) { cxx14Aggregates_ = on; }     // -aggregates=: [dcl.init.aggr]/1 as C++14 has it, or C++11
     // -check=templates (M8.1): hold each replayed template body against the first read of it, and say what differed.
     void checkTemplates() { tmpl_.checkBodies_ = true; unitUses_ = &tmpl_.unitUses_; unitCascades_ = &tmpl_.unitCascades_; }

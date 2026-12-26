@@ -921,7 +921,7 @@ public:
     }
     void closureDeclared(const Type *read, Type *made, std::size_t at, std::size_t pos, bool constThis, const Type *call, const Substituted &s);
     std::set<std::size_t> specRead_;     // by `at`: the read wrote `throw(T...)`, which on the hosts no Function carries
-    void memberFrame(const PendingBody &body, const Substituted &s, const std::vector<FrameEvent> &replayed);     // slice 3b: frame, shell
+    void memberFrame(const PendingBody &body, const Substituted &s, std::vector<FrameEvent> replayed);     // slice 3b: frame, shell
     // A replayed body's start where the bodies replayed before it in one call had counted a call that may throw (mayThrow_).
     std::set<std::size_t> throwsBefore_;
     bool wrapInherited(const PendingBody &body) const;
@@ -962,6 +962,10 @@ public:
     std::string basesDestroyed(const std::string &tag, const Type *cls, const std::string &symbol, Built *out);     // a destructor's
     std::pair<std::string, BuiltBy> baseDestroyed(const std::string &symbol, const Type *base, const Signature &d) const;
     void vptrsStored(const std::string &tag, const Type *cls, const std::string &symbol);
+    const Type *splitBy(const PendingBody &body) const;
+    std::vector<FrameEvent> splitFrame(const std::vector<FrameEvent> &read, const PendingBody &body) const;
+    void completeMade(const PendingBody &body, const std::string &symbol, std::size_t at);
+    std::string partSymbol(const PendingBody &body, const std::string &symbol) const;
     bool guardOwed(const Type *built, const Type *asRead) const;     // a pad the replay lays for it and the read did not
     std::size_t guardsOwed(const PendingBody &body, const Substituted &s) const;     // every such pad of a constructor, none stopping
     std::string memberConstructor(syntax::NodeId init, const Type *mc, const Substituted &s, const Bound &b, const Signature **chosen);
