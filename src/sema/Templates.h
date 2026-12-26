@@ -328,6 +328,8 @@ public:
     const Type *lambdaReturnUnder(std::size_t start, const Substituted &s);
     const Type *signatureUnder(const Substituted &s, const Signature &f);
     void localFunctionsMade(const std::vector<std::pair<PendingBody, Signature> > &read, const std::string &tag, const Substituted &s, std::vector<PendingBody> *bodies);
+    bool unnamedOver(const Type *read, const Substituted &s) const;
+    std::string unnamedMade(const Type *read, const std::string &owner, Substituted *s);
     std::string localClassesMade(syntax::NodeId body, const std::string &owner, const std::vector<FrameEvent> &steps, Substituted *s,
                                  std::vector<PendingBody> *closures);
     bool patternArgs(const Substituted &s, std::vector<TemplateArg> *args, std::size_t pos) const;     // a member template's own, renumbered
@@ -658,6 +660,7 @@ public:
     std::string storedValue(syntax::NodeId value, const Type::StaticMember &m, std::string *address);
     bool staticValue(syntax::NodeId id, const Specialization &cls, const Type *owner, const Substituted &s, std::size_t at, Init *out);
     std::map<std::size_t, std::size_t> outOfLineOverload_;     // R6: an out-of-line constructor's place among its class's, by its start
+    std::map<std::pair<std::string, const Type *>, const Type *> unnamedMade_;     // an unnamed one, by the read's
     std::map<std::string, const Type *> localsMade_;     // a read's local class, by instance symbol and its read tag
     const Type *shapedClosure_ = nullptr;     // while memberShape asks a lambda's call operator: the read's closure
     // A body over a type pack read again for one length of it (readArity), kept by arityKey: the pack's members

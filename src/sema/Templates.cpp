@@ -3818,7 +3818,7 @@ const Type *Templates::boundObjectClass(syntax::NodeId member, const Substituted
     for (std::size_t q = 0; c != nullptr && q < s.to.size(); q++)
         if (c->unqualified() == boundTo(s.to[q])) return c;
     for (std::size_t q = 0; c != nullptr && q < s.needed.size(); q++)     // a local class of the body's own
-        if (c->unqualified() == s.needed[q].second && Parser::underRead(s.needed[q].first->tag())) return c;
+        if (c->unqualified() == s.needed[q].second && (Parser::underRead(s.needed[q].first->tag()) || unnamedOver(s.needed[q].first, s))) return c;
     return nullptr;
 }
 
@@ -11971,6 +11971,36 @@ bool Templates::closuresMade(const std::string &symbol) {
     return made;
 }
 
+// A read's unnamed class with a member the binding changes: one the instance makes anew.
+bool Templates::unnamedOver(const Type *read, const Substituted &s) const {
+    if (!read->isStructOrUnion() || !read->tag().empty() || p_.laidClasses_.count(read) == 0) return false;
+    for (const Member &m : read->members())
+        if (substitute(s, m.type).type != m.type) return true;
+    return false;
+}
+
+// [class.local]: that class laid out under the binding, once for the instance `owner`; empty, or why its replay stands.
+std::string Templates::unnamedMade(const Type *read, const std::string &owner, Substituted *s) {
+    const Type *&had = unnamedMade_[std::make_pair(owner, read)];
+    if (had == nullptr) {
+        for (const Member &m : read->members()) {
+            const Type *const held = substitute(*s, m.type).type, *const e = held->innermostElement()->unqualified();
+            const bool plain = !p_.dependentType(held) && (e->isScalar() || (e->isStructOrUnion() && e->isComplete() && laidAlone(e)));
+            if (!plain || p_.memberInit_.count("::" + m.name) != 0) return "an unnamed local class with a member other than a scalar or a plain class";
+        }
+        Type *const type = p_.types_.anonymousStruct(read->kind());
+        type->setDeclaredClass(read->declaredClass());
+        type->setBeingDefined();
+        Parser::ClassHead head;
+        ClassLaidOut laid;
+        p_.layHead(type, writtenUnder(read, *s), laidAs(read).pack, std::string(), "struct", p_.at_, &head);
+        laidFromRead(read, *s, type, head, false, &laid);
+        had = p_.completeClass(type, std::string(), false, laid, p_.at_);
+    }
+    s->needed.push_back(std::make_pair(read, had));
+    return std::string();
+}
+
 // [class.local]: each local class the read body declares a variable of, made for the instance `owner` as the replay names it.
 std::string Templates::localClassesMade(syntax::NodeId body, const std::string &owner, const std::vector<FrameEvent> &steps, Substituted *s,
                                         std::vector<PendingBody> *closures) {
@@ -11997,14 +12027,16 @@ std::string Templates::localClassesMade(syntax::NodeId body, const std::string &
         if (u->isPointer() || u->isArray()) { dig.push_back(u->pointee()); continue; }
         if (u->isReference()) { dig.push_back(u->referent()); continue; }
         if (!u->isStructOrUnion()) continue;
-        if (Parser::underRead(u->tag())) {
+        if (Parser::underRead(u->tag()) || unnamedOver(u, *s)) {
             if (std::find(found.begin(), found.end(), u) == found.end()) found.push_back(u);
             continue;
         }
         for (const TemplateArg &a : u->templateArgs())
             if (a.isType) dig.push_back(a.type);
     }
-    std::sort(found.begin(), found.end(), [&](const Type *a, const Type *b) { return p_.localClassAt_[a->tag()] < p_.localClassAt_[b->tag()]; });
+    std::sort(found.begin(), found.end(), [&](const Type *a, const Type *b) {     // the unnamed last: a member of theirs may be a named one's
+        return a->tag().empty() || b->tag().empty() ? !a->tag().empty() : p_.localClassAt_[a->tag()] < p_.localClassAt_[b->tag()];
+    });
     // A made closure's call operator still to make: one the replay or an earlier asking defined is owed nothing.
     const auto owed = [&](const Type *read, const Type *made) {
         const std::map<std::string, Parser::ClosureRead>::const_iterator lam = p_.closureRead_.find(read->tag());
@@ -12016,6 +12048,11 @@ std::string Templates::localClassesMade(syntax::NodeId body, const std::string &
     };
     for (const Type *r : found) {
         if (readLocalMade(*s, r) || nestedUnder(*s, r) != nullptr) continue;     // a closure's own, made with the body around it; a nested class
+        if (r->tag().empty()) {
+            const std::string why = unnamedMade(r, owner, s);
+            if (!why.empty()) return why;
+            continue;
+        }
         const std::map<std::string, Parser::ClosureRead>::const_iterator lam = p_.closureRead_.find(r->tag());
         const bool closure = lam != p_.closureRead_.end();
         if (!r->isComplete() || r->polymorphic() || !r->bases().empty() || !r->staticMembers().empty() || r->enclosing() != nullptr)
