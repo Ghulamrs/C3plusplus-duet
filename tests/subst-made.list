@@ -1753,3 +1753,6 @@ template-subst-local-unnamed tms6747 6 substituted with no replay
 template-subst-cast-own-type x86_64-linux 7 substituted with no replay
 template-subst-cast-own-type x86_64-windows 7 substituted with no replay
 template-subst-cast-own-type tms6747 7 substituted with no replay
+template-subst-cond-class x86_64-linux 12 substituted with no replay
+template-subst-cond-class x86_64-windows 12 substituted with no replay
+template-subst-cond-class tms6747 12 substituted with no replay

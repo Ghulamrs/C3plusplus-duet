@@ -1665,7 +1665,7 @@ std::string Templates::chosenReturn(syntax::NodeId a, const std::map<std::uint32
 }
 
 // R5-d step 8: `c ? x : y` passed, as the body's conditionalShape takes it (its arms by armUnder), an arm that is a call one
-// the body or the read chose (chosenReturn) and no other call in it; a prvalue - two lvalue arms replay. Else why not.
+// the body or the read chose (chosenReturn) and no other call in it. Else why not.
 std::string Templates::conditionalArgument(syntax::NodeId a, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                                            const Type **t) {
     const syntax::Tree &st = p_.syntaxTree_;
@@ -1686,7 +1686,7 @@ std::string Templates::conditionalArgument(syntax::NodeId a, const Substituted &
     const Type *x = armUnder(st.child(a, 1), s, calls, noMembers, &lx), *y = armUnder(st.child(a, 2), s, calls, noMembers, &ly);
     if (x->unqualified() != y->unqualified() && (x->isArray() || x->isFunction() || y->isArray() || y->isFunction()))
         x = p_.decayedType(x), y = p_.decayedType(y), lx = ly = false;     // as conditionalShape took them
-    if (lx && ly && x->unqualified() == y->unqualified() && (x->isScalar() || x->isEnumeration())) {
+    if (lx && ly && x->unqualified() == y->unqualified() && (x->isScalar() || x->isEnumeration() || x->unqualified()->isStructOrUnion())) {
         *t = p_.types_.referenceTo(x->isConst() ? x : y);     // [expr.cond]/4: the other arm binds to a reference to the const one
         return std::string();
     }
@@ -5716,7 +5716,8 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
     if (n.kind == SK::Conditional) {     // a nested `?:` (string's compare): scalar arms of one type, or arithmetic by the usual conversions
         bool lc = false;
         const Type *c = n.count == 3 ? armUnder(st.child(arm, 2), s, calls, members, &lc) : nullptr;
-        if (b != nullptr && b == c && b->unqualified()->isStructOrUnion()) return lb && lc ? (*lvalue = true, b) : nullptr;
+        if (b != nullptr && c != nullptr && b->unqualified() == c->unqualified() && b->unqualified()->isStructOrUnion())
+            return lb && lc ? (*lvalue = true, b->isConst() ? b : c) : nullptr;     // [expr.cond]/4: const where either arm is
         if (b == nullptr || c == nullptr || !(b->isArithmetic() || b->isEnumeration() || b->isPointer()) ||
             !(c->isArithmetic() || c->isEnumeration() || c->isPointer())) return nullptr;
         if (b->unqualified() == c->unqualified()) return lb && lc && b == c ? (*lvalue = true, b) : b->unqualified();
@@ -5860,8 +5861,6 @@ bool Templates::scalarMember(syntax::NodeId id, const Substituted &s, const std:
            (m->access == Access::Public || p_.accessibleIn(from, std::string(), c, *m));
 }
 
-static const char ClassLvalues[] = "a 'conditional' of two lvalues of one class, whose use the made path does not yet hold apart from a copy";
-
 // R5-g: why `c ? a : b` replays, or empty with `shape` its kind - [expr.cond] over its two arms typed under `s`, as the Typer
 // and the lowering make it with no slot of the replay's: void, arithmetic, pointer arms of one type or a composite one.
 std::string Templates::conditionalShape(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -5905,14 +5904,15 @@ std::string Templates::conditionalShape(syntax::NodeId id, const Substituted &s,
            : x->isArithmetic() && y->isArithmetic() ? "arithmetic arms by the usual conversions"
            : x->isPointer() && y->isPointer() && x->unqualified() == y->unqualified() ? "pointer arms of one type"
            : x->isPointer() && y->isPointer() && p_.compositePointer(x, y) != nullptr ? "pointer arms at their composite pointer type"
-           : pointerBesideNull(st, id, x, y) != nullptr ? "a pointer arm and a null pointer constant" : "";
-    if (shape->empty() && x->unqualified()->isStructOrUnion() && x->unqualified() == y->unqualified() && !(lx && ly) &&
+           : pointerBesideNull(st, id, x, y) != nullptr ? "a pointer arm and a null pointer constant"
+           : lx && ly && x->unqualified()->isStructOrUnion() && x->unqualified() == y->unqualified() ? "two lvalues of one class" : "";
+    if (shape->empty() && x->unqualified()->isStructOrUnion() && x->unqualified() == y->unqualified() &&
         p_.destructorOf(x->unqualified()) == nullptr && !x->unqualified()->nonTrivialCopy())
         *shape = "class arms of one class, a prvalue among them, copied as bytes";
     if (!shape->empty()) return std::string();
     if (x->isPointer() && y->isPointer()) return "a 'conditional' of pointer arms of two types with no composite pointer type ([expr.cond]/6)";
     if (x->unqualified()->isStructOrUnion() && x->unqualified() == y->unqualified())
-        return lx && ly ? ClassLvalues : "a 'conditional' of a class prvalue arm, which the replay builds in a slot of its own";
+        return "a 'conditional' of a class prvalue arm, which the replay builds in a slot of its own";
     if (x->unqualified()->isStructOrUnion() || y->unqualified()->isStructOrUnion())
         return "a 'conditional' of class arms of two types or a class and a scalar, which [expr.cond]/3 converts";
     if (x->isVoid() || y->isVoid()) return "a 'conditional' of a void and a value";
@@ -6131,18 +6131,6 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     const auto classDereferenced = [&](syntax::NodeId at) {     // `(*p)`
         while (p_.syntaxTree_.node(at).kind == Kind::Paren && p_.syntaxTree_.node(at).count == 1) at = p_.syntaxTree_.child(at, 0);
         return p_.syntaxTree_.node(at).kind == Kind::Unary && p_.syntaxTree_.text(at) == "*" && p_.syntaxTree_.node(at).count == 1;
-    };
-    const auto lvalueBound = [&](syntax::NodeId at) {     // `return c ? a : b;` or `T &r = c ? a : b;`, by a reference to the arms' class
-        std::unordered_map<std::uint32_t, syntax::NodeId>::const_iterator u = up.find(at.v);
-        while (u != up.end() && p_.syntaxTree_.node(u->second).kind == Kind::Paren) u = up.find(u->second.v);
-        const Kind by = u != up.end() ? p_.syntaxTree_.node(u->second).kind : Kind::Null;
-        const std::unordered_map<std::uint32_t, const Type *>::const_iterator v = by == Kind::Var ? p_.declaredTypes_.find(u->second.v) : p_.declaredTypes_.end();
-        const Type *r = by == Kind::Return ? bodyReturns_ : v != p_.declaredTypes_.end() ? need(s, v->second).type : nullptr;
-        bool one = false, two = false;
-        const Type *a = armUnder(p_.syntaxTree_.child(at, 1), s, *calls, *members, &one), *b = armUnder(p_.syntaxTree_.child(at, 2), s, *calls, *members, &two);
-        if (by == Kind::Return && r != nullptr && one && two && a == b && a != nullptr && r->unqualified() == a->unqualified()) return true;     // copied once
-        return r != nullptr && r->isReference() && !r->isRValueReference() && one && two && a == b && a != nullptr &&
-               r->referent()->unqualified() == a->unqualified() && (r->referent()->isConst() || !a->isConst());
     };
     const auto resultMember = [&](syntax::NodeId at) {     // `s[j].label`: a data member of resultOf's object, by `.`
         while (p_.syntaxTree_.node(at).kind == Kind::Paren && p_.syntaxTree_.node(at).count == 1) at = p_.syntaxTree_.child(at, 0);
@@ -7023,8 +7011,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                                                                       p_.dependentType(need(s, r->second.type).type)))) {
             std::string shape;
             const std::string why = conditionalShape(id, s, *calls, *members, &shape);
-            if (!why.empty() && !(why == ClassLvalues && lvalueBound(id))) return why;
-            if (!why.empty()) shape = "two lvalues of one class, bound to a reference to it";
+            if (!why.empty()) return why;
             conditionals.push_back(shape);
             continue;
         }
