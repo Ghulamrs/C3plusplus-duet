@@ -543,6 +543,8 @@ public:
                       const std::map<std::uint32_t, const Type *> &members, const Type *from, bool reached = false);
     bool scalarOperator(syntax::NodeId op, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                         const std::map<std::uint32_t, const Type *> &members);
+    bool vaBuiltin(syntax::NodeId id) const;
+    const Type *vaRead(syntax::NodeId id, const Substituted &s) const;
     const Type *armUnder(syntax::NodeId arm, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
                          const std::map<std::uint32_t, const Type *> &members, bool *lvalue);     // a `?:` arm's type (R5-g)
     std::string conditionalShape(syntax::NodeId id, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,

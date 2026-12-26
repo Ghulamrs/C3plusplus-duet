@@ -5709,6 +5709,21 @@ std::string Templates::dependentMemberCall(syntax::NodeId call, const Substitute
     return std::string();
 }
 
+// `__builtin_va_start(p)` and `__builtin_va_arg(p, T)`, <stdarg.h>'s forms: a call of no function over the list alone.
+bool Templates::vaBuiltin(syntax::NodeId id) const {
+    return p_.syntaxTree_.node(id).kind == syntax::Kind::Call && p_.syntaxTree_.text(id).compare(0, 13, "__builtin_va_") == 0;
+}
+
+// Its type under `s`, void for va_start; null for a T no variadic argument has: promoted ([expr.call]/7), an aggregate, a reference.
+const Type *Templates::vaRead(syntax::NodeId id, const Substituted &s) const {
+    const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(id.v);
+    const Type *const t = r != p_.resolutions_.end() && r->second.type != nullptr ? substitute(s, r->second.type).type->unqualified() : nullptr;
+    if (t == nullptr || t->isVoid()) return t;
+    const bool promoted = t->kind() == Kind::Float || t->kind() == Kind::Char16 || t->kind() == Kind::Char32 || t->kind() == Kind::WChar ||
+                          (t->isInteger() && t->kind() != Kind::Bool && t->size(p_.target_) < p_.types_.intType()->size(p_.target_));
+    return p_.dependentType(t) || !t->isScalar() || promoted ? nullptr : t;
+}
+
 // R5-g: a `?:` arm's type under `s`, `*lvalue` set for an lvalue: the read's record of a name, member or call, the bound class's
 // member, a made call's function, or a built-in operator's rule over such operands; null where none answers.
 const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const std::map<std::uint32_t, std::size_t> &calls,
@@ -5784,6 +5799,7 @@ const Type *Templates::armUnder(syntax::NodeId arm, const Substituted &s, const 
         return t != nullptr && t->isReference() ? (*lvalue = true, t->referent()) : t;
     }
     case SK::Call: {
+        if (vaBuiltin(arm)) return vaRead(arm, s);
         if (r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Temporary)     // `C()` of a class the read knew: that class
             return n.count == 1 && read != nullptr && !p_.dependentType(read) && read->unqualified()->isStructOrUnion() ? read->unqualified() : nullptr;
         const std::map<std::uint32_t, const Type *>::const_iterator m = members.find(arm.v);
@@ -6565,6 +6581,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             case Kind::Do: case Kind::For: case Kind::Break: case Kind::Continue: case Kind::Null: case Kind::Var: case Kind::Function:
                 continue;
             case Kind::Call: {
+                if (vaBuiltin(id)) {
+                    if (vaRead(id, s) == nullptr) return "a va_arg of a type its binding makes one the replay refuses";
+                    continue;
+                }
                 std::size_t chosen = 0;
                 const syntax::NodeId callee = n.count != 0 ? p_.syntaxTree_.child(id, 0) : syntax::NodeId();
                 if ((nondependentCall(id).empty() || byReturnOnly(id)) && staticOfBound(id)) {

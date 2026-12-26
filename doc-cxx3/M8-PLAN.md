@@ -6,7 +6,7 @@ and tms6747's are held and only go down, the next stage's work (see "R5 by Claud
     tests/subst-fallbacks.ceiling: x86_64-windows 0
     tests/subst-fallbacks.ceiling: x86_64-linux 0
     tests/subst-suite.ceiling: x86_64-windows 236 77
-    tests/subst-suite.ceiling: x86_64-linux 240 77
+    tests/subst-suite.ceiling: x86_64-linux 243 78
     tests/subst-suite.ceiling: tms6747 240 77
 <!-- end status -->
 
