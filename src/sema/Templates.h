@@ -520,6 +520,7 @@ public:
     bool discardedLocal(syntax::NodeId operand, const Type *to) const;
     std::string classCast(const Type *v, const Type *to, syntax::NodeId operand);     // `(bool)a` by a's conversion function
     std::string notConverted(syntax::NodeId id, const Substituted &s);     // m8r5k37: `!a` the same way
+    bool rvalueResult(syntax::NodeId member, const std::map<std::uint32_t, std::size_t> &calls, const std::map<std::uint32_t, const Type *> &members) const;
     std::string castsAfter(const Substituted &s, std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members,
                            std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns,
                            const std::vector<std::uint32_t> &held);     // those asked again over the chosen calls

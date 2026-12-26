@@ -4639,6 +4639,17 @@ std::string Templates::resultMemberCall(syntax::NodeId call, syntax::NodeId inne
     return std::string();
 }
 
+// `f(x).m` of a call returning a class by value or by `&&`: no lvalue to write to ([expr.ref]/4).
+bool Templates::rvalueResult(syntax::NodeId member, const std::map<std::uint32_t, std::size_t> &calls, const std::map<std::uint32_t, const Type *> &members) const {
+    if (p_.syntaxTree_.text(member).compare(0, 1, ".") != 0) return false;
+    const syntax::NodeId call = unparenthesised(p_.syntaxTree_, p_.syntaxTree_.child(member, 0));
+    const std::map<std::uint32_t, const Type *>::const_iterator m = members.find(call.v);
+    const std::map<std::uint32_t, std::size_t>::const_iterator c = calls.find(call.v);
+    const Type *const t = m != members.end() && m->second != nullptr && m->second->isFunction() ? m->second->returns()
+                        : c != calls.end() && boundTemporary(c->second) == nullptr ? p_.lookup_.functions_[c->second].returns : nullptr;
+    return t == nullptr ? c != calls.end() : !t->isReference() || t->isRValueReference();
+}
+
 std::string Templates::castsAfter(const Substituted &s, std::map<std::uint32_t, std::size_t> *calls, std::map<std::uint32_t, const Type *> *members,
                                   std::map<std::uint32_t, std::pair<std::string, const Type *> > *assigns, const std::vector<std::uint32_t> &held) {
     for (std::size_t q = 0; q < held.size(); q++) {
@@ -7126,6 +7137,15 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     }
     for (std::size_t q = 0; q < resultMembers.size(); q++) {     // a scalar data member of f()'s class, which the Typer types (boundMember)
         const syntax::NodeId id(resultMembers[q]);
+        syntax::NodeId of = id;
+        std::unordered_map<std::uint32_t, syntax::NodeId>::const_iterator over = up.find(id.v);
+        for (; over != up.end() && (p_.syntaxTree_.node(over->second).kind == Kind::Paren ||
+                                    (p_.syntaxTree_.node(over->second).kind == Kind::Member && p_.syntaxTree_.text(over->second).compare(0, 1, ".") == 0)); over = up.find(of.v))
+            of = over->second;
+        const Kind user = over != up.end() ? p_.syntaxTree_.node(over->second).kind : Kind::Other;
+        const std::string sign = user == Kind::Unary || user == Kind::Postfix ? p_.syntaxTree_.text(over->second) : std::string();
+        const bool written = (user == Kind::Assign && p_.syntaxTree_.child(over->second, 0).v == of.v) || sign == "++" || sign == "--";
+        if (written && rvalueResult(id, *calls, *members)) return "a write to a member of a call's rvalue result, which the replay refuses";
         bool temporary = false;
         const Type *c = resultClass(id, resultOf(id), s, *calls, *members, &temporary);
         const std::string &t = p_.syntaxTree_.text(id);
