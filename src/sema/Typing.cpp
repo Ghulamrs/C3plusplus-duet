@@ -941,13 +941,8 @@ template <class Record> void Typer::copyListBuilt(const Record &r, ListBuilt &ou
 }
 
 bool Typer::listBuilt(syntax::NodeId node, ListBuilt &out) const {
-    const std::unordered_map<std::uint32_t, Parser::ListBuilt>::const_iterator i = p_.listBuilt_.find(node.v);
-    if (i != p_.listBuilt_.end()) { copyListBuilt(i->second, out); return true; }
-    const std::unordered_map<std::uint32_t, Parser::LocalBuilt>::const_iterator l = p_.localBuilt_.find(node.v);
-    const std::uint32_t at = l != p_.localBuilt_.end() && l->second.listOf != nullptr ? l->second.listPos : p_.syntaxTree_.node(node).loc;
-    const std::map<std::uint32_t, Parser::ListBuilt>::const_iterator b = p_.listsAt_.find(at);
-    if (b == p_.listsAt_.end()) return false;
-    copyListBuilt(b->second, out);
+    if (p_.listRecord(node) == nullptr) return false;
+    copyListBuilt(*p_.listRecord(node), out);
     return true;
 }
 

@@ -3064,6 +3064,11 @@ std::vector<std::string> Templates::readBuilt(syntax::NodeId id) const {
     if (t != p_.temporaryBuilt_.end()) made(t->second.symbol, t->second.signature);
     if (v != p_.convertedBuilt_.end()) made(v->second.symbol, v->second.signature);
     if (copy != p_.argumentCopies_.end()) made(copy->second.symbol, copy->second.signature);
+    const Parser::ListBuilt *const list = p_.listRecord(id);     // `{ a, b }`: its elements' or members' constructors
+    const std::map<std::uint32_t, Parser::TemporaryBuilt>::const_iterator braced = p_.syntaxTree_.text(id) == "{}" ? p_.bracedBuilt_.find(p_.syntaxTree_.node(id).loc) : p_.bracedBuilt_.end();
+    for (std::size_t q = 0; list != nullptr && q < list->elems.size(); q++) made(list->elems[q].symbol, list->elems[q].signature);
+    if (list != nullptr) made(list->tail, list->tailSig);
+    if (braced != p_.bracedBuilt_.end()) made(braced->second.symbol, braced->second.signature);
     if (p_.syntaxTree_.node(id).kind == syntax::Kind::Call && r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Call &&
         r->second.type != nullptr && r->second.type->isFunction())
         builds(std::string(), r->second.type->returns());

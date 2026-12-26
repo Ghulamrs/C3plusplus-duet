@@ -1005,6 +1005,15 @@ private:
         if (had == bracedBuilt_.end()) bracedBuilt_[static_cast<std::uint32_t>(pos)] = b;
         else if (had->second.symbol != b.symbol || had->second.signature != b.signature) had->second.symbol.clear();
     }
+    // What built the braced list at `id`: an array local's by its `var`, any other by its braces' place; null where none is kept.
+    const ListBuilt *listRecord(syntax::NodeId id) const {
+        const std::unordered_map<std::uint32_t, ListBuilt>::const_iterator own = listBuilt_.find(id.v);
+        if (own != listBuilt_.end()) return &own->second;
+        const std::unordered_map<std::uint32_t, LocalBuilt>::const_iterator l = localBuilt_.find(id.v);
+        const std::map<std::uint32_t, ListBuilt>::const_iterator b =
+            listsAt_.find(l != localBuilt_.end() && l->second.listOf != nullptr ? l->second.listPos : syntaxTree_.node(id).loc);
+        return b != listsAt_.end() ? &b->second : nullptr;
+    }
     // The converting constructor userConversion called to make a temporary of a value, by the value's node (M3b.2).
     std::unordered_map<std::uint32_t, TemporaryBuilt> convertedBuilt_;
     // The copy materialiseCopy made of a by-value class argument, by the argument's node: the copy or move constructor's
