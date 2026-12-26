@@ -30,7 +30,7 @@ template <class T> struct Box {
 int main() {
     Pair p = plain<Pair>(1); Wide w = plain<Wide>(1); Mixed m = plain<Mixed>(1); Derived d = plain<Derived>(1);
     std::printf("%g %g %ld %d %d %g %d %g %d\n", p.a, p.b, w.a[4], w.n, m.c, static_cast<double>(m.f), m.s, d.b, d.extra);
-    std::printf("%d %d %d %d %d\n", last<Pair>(3).n, last<Wide>(2).n, sized<Empty>(1), sized<Wide>(1), sized<Mixed>(1));
+    std::printf("%d %d %d %d %d\n", last<Pair>(3).n, last<Wide>(2).n, sized<Empty>(1), sized<Wide>(1) == static_cast<int>(sizeof(Wide)), sized<Mixed>(1));
     std::printf("%g %g %g\n", bound<Pair>(1), deduced<Pair>(1), two<Pair>(1));
     Box<Pair> b; b.held.a = 4; b.reset(); Pair f = b.fresh(); Wide o = b.other(w); Mixed o2 = b.other(m);
     Vec<2> v = Vec<2>(); v.v[0] = 6; Vec<2> s = b.sized(v); Vec<3> x = b.wider(v);
