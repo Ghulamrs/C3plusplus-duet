@@ -1219,7 +1219,7 @@ Kept Parser::switchStatement() {
         enterBlock();
         const std::size_t aliveAtEntry = alive_.size();
         cond = ifConditionDeclaration(setup);
-        if (alive_.size() != aliveAtEntry || !cond->type()->isInteger())
+        if (alive_.size() != aliveAtEntry || !(cond->type()->isInteger() || (patternBody_ && dependentType(cond->type()))))
             src_.fail(pos, "a switch's condition declaring a '" + cond->type()->describe() +
                            "' is not supported yet - only an integer or an enumeration is");
     } else {
@@ -1281,8 +1281,10 @@ Kept Parser::caseLabel() {
         long long folded;
         held = valueDependentRead(syn(e)) || (patternBody_ && dependentType(et));
         const sema::Constexpr::StandIn standIn(constant_, held);
-        if (!constant_.fold(*e, &folded, at))
-            src_.fail(at, "expected a case value, and this is not an integer constant expression");
+        if (!constant_.fold(*e, &folded, at)) {
+            if (!held) src_.fail(at, "expected a case value, and this is not an integer constant expression");
+            folded = 0;     // `case (T)-1:`, the binding's to convert
+        }
         value = dependentType(governing) ? folded : constant_.narrowTo(folded, governing);
         for (long long v : switches_.back().values)
             if (v == value && !held)

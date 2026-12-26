@@ -7063,6 +7063,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     const std::unordered_map<std::uint32_t, Parser::Resolved>::const_iterator r = p_.resolutions_.find(u.v);
                     const bool known = un.kind == Kind::IntLit || un.kind == Kind::CharLit || un.kind == Kind::WordLit || un.kind == Kind::Paren ||
                                        un.kind == Kind::Unary || un.kind == Kind::Binary || un.kind == Kind::Conditional ||
+                                       (un.kind == Kind::Cast && p_.castTypes_.count(u.v) != 0 && !p_.dependentType(p_.castTypes_.at(u.v))) ||
                                        (un.kind == Kind::Name && r != p_.resolutions_.end() && r->second.what == Parser::Resolved::Enumerator) ||
                                        (un.kind == Kind::Sizeof && p_.sizeofTypes_.count(u.v) == 0 && p_.keywordValues_.count(u.v) != 0);
                     dependent = dependent || (un.marks & (syntax::TypeDependent | syntax::ValueDependent | syntax::DependentName)) != 0 ||
@@ -10177,6 +10178,14 @@ bool Templates::madeConstant(const Bound &b, syntax::NodeId id, int depth, bool 
         const Token &t = lit->second.token;
         if (t.kind != TokenKind::Num || t.isFloat || t.isChar || t.suffixU || t.suffixL || t.suffixLL || t.value < 0) return false;
         *out = t.value;
+    } else if (n.kind == syntax::Kind::Cast && n.count == 1 && p_.castTypes_.count(id.v) != 0 && p_.refCastTypes_.count(id.v) == 0) {
+        const Type *const to = substitute(b.s, p_.castTypes_.at(id.v)).type;     // `(T)4294967294LL`: a literal of any type, or such a value
+        syntax::NodeId o = unparenthesised(st, st.child(id, 0));
+        const std::unordered_map<std::uint32_t, Parser::LiteralRead>::const_iterator lit = p_.literalTokens_.find(o.v);
+        const bool literal = lit != p_.literalTokens_.end() && lit->second.token.kind == TokenKind::Num && !lit->second.token.isFloat;
+        if (to == nullptr || p_.dependentType(to) || !to->isInteger()) return false;
+        if (!literal && !madeConstant(b, o, depth + 1, sized, &a)) return false;
+        *out = p_.constant_.narrowTo(literal ? lit->second.token.value : a, to->unqualified());
     } else if ((n.kind == syntax::Kind::Paren || n.kind == syntax::Kind::Unary) && n.count == 1) {
         if (!madeConstant(b, st.child(id, 0), depth + 1, sized, &a)) return false;
         if (n.kind == syntax::Kind::Paren || op == "+") *out = a;
