@@ -411,6 +411,7 @@ Kept Parser::declarationBody() {
                                   "would read like a call");
 
         if (peek().is("(") && !parenInit) {
+            if (sc == StorageStatic && atParenInitialiser()) refuseHeldClass(d.type);     // `static V<int> v(1);`: made, and the read made again
             if (sc == StorageStatic)
                 src_.fail(d.pos, "'" + d.name + "' is a function declared inside a "
                                  "block, and such a declaration is always extern - "
