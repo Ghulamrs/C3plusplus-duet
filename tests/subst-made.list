@@ -1903,3 +1903,9 @@ template-subst-throws-in-order tms6747 4 substituted with no replay
 template-subst-pointer-casts-fixed x86_64-linux 5 substituted with no replay
 template-subst-pointer-casts-fixed x86_64-windows 5 substituted with no replay
 template-subst-pointer-casts-fixed tms6747 5 substituted with no replay
+template-subst-defaulted-constructor-ranked x86_64-linux 1 member: substituted with no replay
+template-subst-defaulted-constructor-ranked x86_64-linux 1 substituted with no replay
+template-subst-defaulted-constructor-ranked x86_64-windows 1 member: substituted with no replay
+template-subst-defaulted-constructor-ranked x86_64-windows 1 substituted with no replay
+template-subst-defaulted-constructor-ranked tms6747 1 member: substituted with no replay
+template-subst-defaulted-constructor-ranked tms6747 1 substituted with no replay

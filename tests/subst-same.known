@@ -14,9 +14,6 @@ g3-78e23814-2 | at -O2 only: the same functions, optimized apart
 g3-81224310-min-2 | older than R5: refused in the default mode only
 g3-b0286b84-3 | at -O2 only: the same functions, optimized apart
 g3-b10d09d9-2 | at -O2 only: the same functions, optimized apart
-g3-c06f2f45-1 | older than R5: new T(a) chooses another constructor under substitution
-g3-c06f2f45-3 | older than R5: refused in the default mode only, rightly (`T(a)` over an unsigned is ambiguous); the substitution leaves out the constructors completed from their defaults and takes Over(double), until local 130
-g3-c06f2f45-min-1 | older than R5: new T(a) chooses another constructor under substitution
 g3-d39c126f-1 | the default mode emits three duration_cast specializations no code calls; the substitution emits none
 g3-de932c6b-min-1 | older than R5: refused in the default mode only
 library-cppparse-pieces | at -O2 only: the same functions, optimized apart

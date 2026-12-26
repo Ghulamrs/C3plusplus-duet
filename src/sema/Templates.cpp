@@ -2239,8 +2239,7 @@ std::string Templates::rankedBest(const std::vector<std::size_t> &set, const std
     std::vector<bool> built;     // a viable candidate one of whose arguments a converting constructor makes
     for (std::size_t k = 0; k < set.size(); k++) {
         const Signature &f = p_.lookup_.functions_[set[k]];
-        if (f.variadic || (how.defaults ? f.params.size() < given.size() || p_.overload_.leastArguments(f) > given.size() : f.params.size() != given.size()))
-            continue;
+        if (f.variadic || f.params.size() < given.size() || p_.overload_.leastArguments(f) > given.size()) continue;
         bool unviable = false;
         for (std::size_t q = 0; q < given.size(); q++) {
             const Type *c = (f.params[q]->isReference() ? f.params[q]->referent() : f.params[q])->unqualified();
@@ -2286,6 +2285,7 @@ std::string Templates::rankedBest(const std::vector<std::size_t> &set, const std
         return what + " beside a candidate a converting constructor makes viable, whose slot the replay lays apart";
     }
     *chosen = viable[static_cast<std::size_t>(best)];
+    if (!how.defaults && p_.lookup_.functions_[*chosen].params.size() != given.size()) return what + " by a function completed from its default arguments";
     return std::string();
 }
 
