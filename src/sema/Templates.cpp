@@ -3812,7 +3812,8 @@ std::string Templates::valueCast(syntax::NodeId id, const Substituted &s, const 
     }
     if (pointer && t.compare(0, 17, "reinterpret_cast<") == 0 && v != nullptr && v->isPointer() && apartClasses(v->pointee()->unqualified(), to->pointee()->unqualified()))
         return std::string();     // [expr.reinterpret.cast]/7: the same address
-    if (pointer) return pointerCast(v, to, t.compare(0, 12, "static_cast<") == 0);
+    const bool stat = t.compare(0, 12, "static_cast<") == 0;
+    if (pointer) return pointerCast(v, to, stat);
     if (v != nullptr && v->isStructOrUnion() && (convertsHeld_ != nullptr || discardedLocal(st.child(id, 0), to))) return classCast(v, to, st.child(id, 0));
     if (v == nullptr || !v->isScalar() || v->isMemberPointer())     // `(void)p`, `(int)e` of an enumeration, `(bool)p`
         return "a cast over an operand the typed tree does not type a scalar, which the replay converts";
@@ -6247,7 +6248,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     std::vector<std::uint32_t> resultAssigns;     // `e.s = r.v[i].s`: its operator= asked once `r.v[i]` is chosen
     std::vector<std::uint32_t> switches;     // `switch (e)` over a dependent e
     std::vector<LateOperand> lateMembers;     // `static_cast<N *>(x)->value.v`: a scalar data member, its object typed once the walk ends
-    std::vector<std::uint32_t> throws;     // `throw x` over the parameters
+    std::vector<std::uint32_t> throws;     // `throw x`
     std::vector<std::uint32_t> caught;     // `catch (T x)`
     std::vector<std::uint32_t> lateUnaries;     // `*i++`: a unary operator over an operator's result, asked once that is chosen
     std::vector<LateOperand> lateOperands;     // `*(*q) + 1`: a scalar's operator, its operand typed once each operator* is chosen
@@ -7023,16 +7024,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
             case Kind::Catch: caught.push_back(id.v); continue;     // asked once the walk ends, after the throws of its `try`
             case Kind::Throw:
                 if (n.count == 0) continue;     // `throw;`
-                // `throw E(a)` of a class no binding changes: the read's copy into the exception object (Typer::memberBuilt)
-                if ((p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).marks & (syntax::TypeDependent | syntax::DependentName)) == 0) {
-                    const std::size_t copy = thrownCopy(id);
-                    if (copy == Parser::PendingBody::npos()) { throws.push_back(id.v); continue; }
-                    if (copy != Parser::PendingBody::npos() - 1) p_.noteUsed(copy);     // the exception object's copy, which the replay's read marks
-                    const std::string info = thrownInfo(id);
-                    if (!info.empty()) return std::string("a 'throw' in the body; ") + info;
-                    continue;
-                }
-                throws.push_back(id.v);     // `throw x`, x over the parameters: asked once its calls are chosen
+                throws.push_back(id.v);     // asked once its calls are chosen
                 continue;
             case Kind::WordLit:     // R5-l: `true`, `false`, `nullptr` - the Typer's types, the lowering's constants (Lowering::literal)
                 if (p_.syntaxTree_.text(id) == "true" || p_.syntaxTree_.text(id) == "false" || p_.syntaxTree_.text(id) == "nullptr") continue;
@@ -7448,9 +7440,18 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const std::string why = t != nullptr && !p_.dependentType(t) && t->unqualified()->isStructOrUnion() ? boundUnary(id, s, classBound, calls, members, t, lvalue) : std::string();
         if (!why.empty()) return why + "; its operand an operator's result";
     }
-    for (const std::uint32_t w : throws) {     // [except.throw]/3: a scalar stored as it is, a class's object copied by its copy constructor
+    for (std::size_t q = throws.size(); q-- > 0; ) {     // [except.throw]/3: a scalar stored as it is, a class's object copied by its copy constructor
         bool lvalue = false;
-        const syntax::NodeId id(w);
+        const syntax::NodeId id(throws[q]);
+        // `throw E(a)` of a class no binding changes: the read's copy into the exception object (Typer::memberBuilt)
+        const std::size_t copy = (p_.syntaxTree_.node(p_.syntaxTree_.child(id, 0)).marks & (syntax::TypeDependent | syntax::DependentName)) == 0
+                                 ? thrownCopy(id) : Parser::PendingBody::npos();
+        if (copy != Parser::PendingBody::npos()) {
+            if (copy != Parser::PendingBody::npos() - 1) p_.noteUsed(copy);     // which the replay's read marks
+            const std::string info = thrownInfo(id);
+            if (!info.empty()) return "a 'throw' in the body; " + info;
+            continue;
+        }
         const Type *t = armUnder(p_.syntaxTree_.child(id, 0), s, *calls, *members, &lvalue);
         const syntax::NodeId from = unparenthesised(p_.syntaxTree_, p_.syntaxTree_.child(id, 0));
         const std::map<std::uint32_t, std::size_t>::const_iterator made = calls->find(from.v);     // `throw Error<T>(x)`: its constructor

@@ -1897,3 +1897,6 @@ template-subst-scalar-element-assigned tms6747 4 substituted with no replay
 template-subst-argument-category x86_64-linux 6 substituted with no replay
 template-subst-argument-category x86_64-windows 6 substituted with no replay
 template-subst-argument-category tms6747 6 substituted with no replay
+template-subst-throws-in-order x86_64-linux 4 substituted with no replay
+template-subst-throws-in-order x86_64-windows 4 substituted with no replay
+template-subst-throws-in-order tms6747 4 substituted with no replay
