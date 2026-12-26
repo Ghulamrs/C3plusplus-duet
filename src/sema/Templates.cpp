@@ -1403,10 +1403,6 @@ std::string Templates::nondependentCall(syntax::NodeId call) const {
     std::vector<const Type *> fixed;
     if (!scalars && templateCallee() && fixedArguments(call, &fixed)) return TemplateCallee;
     if (!scalars && templateCallee()) return "a call of a function template over a class, a reference or variadic arguments";
-    for (std::uint32_t q = 0; q < f.params().size() && q + 1 < st.node(call).count; q++) {     // R6: over any other types, its record and temporaries the read's
-        const Type *p = f.params()[q]->isReference() ? f.params()[q]->referent() : f.params()[q];
-        if (p->unqualified()->isStructOrUnion() && holdsString(st, st.child(call, q + 1))) return "a call of a function over a class made of a string, whose label the replay gives it";
-    }
     // `value(&head_)`, `N::size<short>(1)`: a function template's, which the replay asks for whether or not it is made.
     if (templateCallee()) return TemplateCallee;
     for (std::size_t q = 0; !viaMember && q < specializations_.size(); q++)
@@ -9124,7 +9120,7 @@ const Type *Templates::typeUnder(syntax::NodeId e, const Bound &b) {
 // what a bound call returns by value, an operator's as the Typer types it; else null.
 const Type *Templates::keptValue(syntax::NodeId e, const Bound &b) {
     const syntax::Tree &st = p_.syntaxTree_;
-    if (st.node(e).kind != syntax::Kind::Call && !holdsString(st, e)) {
+    if (st.node(e).kind != syntax::Kind::Call) {
         const Type *const v = typeUnder(e, b);
         return v != nullptr && v->isScalar() ? v : nullptr;
     }
