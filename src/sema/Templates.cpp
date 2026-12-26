@@ -6801,8 +6801,8 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     if (full != nullptr) (*members)[id.v] = (*members)[callee.v] = full;
                     continue;
                 }
-                const Type *reached = callee.valid() && p_.syntaxTree_.node(callee).kind == Kind::Member && p_.syntaxTree_.node(callee).count == 1 &&
-                                      p_.resolutions_.count(callee.v) == 0 ? operandNeeded(s, p_.syntaxTree_.child(callee, 0)) : nullptr;
+                const Type *reached = callee.valid() && p_.syntaxTree_.node(callee).kind == Kind::Member && p_.syntaxTree_.node(callee).count == 1
+                                      ? operandNeeded(s, p_.syntaxTree_.child(callee, 0)) : nullptr;
                 const std::string &via = p_.syntaxTree_.text(callee.valid() ? callee : id);
                 if (reached != nullptr && via[0] == '-') reached = reached->isPointer() ? reached->pointee() : nullptr;
                 if (reached != nullptr && reached->unqualified()->isStructOrUnion() && reached->unqualified()->isComplete()) {     // `(p + i)->f()`
