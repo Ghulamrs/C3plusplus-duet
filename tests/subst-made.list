@@ -1777,3 +1777,12 @@ template-subst-member-template-value-signature tms6747 6 member template: substi
 constructor-template-in-member-template x86_64-linux 1 member template: substituted with no replay
 constructor-template-in-member-template x86_64-windows 1 member template: substituted with no replay
 constructor-template-in-member-template tms6747 1 member template: substituted with no replay
+template-subst-auto-valueinit-frame x86_64-linux 4 substituted with no replay
+template-subst-auto-valueinit-frame x86_64-linux 2 member: substituted with no replay
+template-subst-auto-valueinit-frame x86_64-linux 2 member template: substituted with no replay
+template-subst-auto-valueinit-frame x86_64-windows 4 substituted with no replay
+template-subst-auto-valueinit-frame x86_64-windows 2 member: substituted with no replay
+template-subst-auto-valueinit-frame x86_64-windows 2 member template: substituted with no replay
+template-subst-auto-valueinit-frame tms6747 4 substituted with no replay
+template-subst-auto-valueinit-frame tms6747 2 member: substituted with no replay
+template-subst-auto-valueinit-frame tms6747 2 member template: substituted with no replay

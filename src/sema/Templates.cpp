@@ -9242,13 +9242,17 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             r.kind = 'a', r.type = u, castOf = nullptr;
         }
         if (r.kind == 'Z') {     // a read's `return T();` or `T t = T();`: the replay's temporary where the binding makes T a class
-            const Type *u = r.argument || r.block == 1 ? need(s, r.type).type : nullptr;
+            // `auto t = T();`: the reading its type is deduced over lays the replay a temporary too, ahead of the declarator's
+            const bool deducing = !r.argument && r.block == 0 && k + 1 < read.size() && read[k + 1].kind == 'Z' && read[k + 1].block == 1 &&
+                                  read[k + 1].type == r.type;
+            const Type *u = r.argument || r.block == 1 || deducing ? need(s, r.type).type : nullptr;
             if (u == nullptr || p_.dependentType(u) || !u->isStructOrUnion()) continue;
             u = u->unqualified();
-            const std::map<std::uint32_t, std::size_t>::const_iterator c = b != nullptr ? b->calls.find(static_cast<std::uint32_t>(r.serial)) : std::map<std::uint32_t, std::size_t>::const_iterator();
+            const std::uint32_t at = static_cast<std::uint32_t>(deducing ? read[k + 1].serial : r.serial);
+            const std::map<std::uint32_t, std::size_t>::const_iterator c = b != nullptr ? b->calls.find(at) : std::map<std::uint32_t, std::size_t>::const_iterator();
             const bool built = b != nullptr && c != b->calls.end() && p_.lookup_.functions_[c->second].params.empty();     // its default constructor, no defaults' temporaries
             if (p_.destructorOf(u) != nullptr || (!built && (p_.needsConstruction(u) || p_.hasConstructors(u->tag())))) continue;
-            if (!built && r.block == 1) continue;     // a declarator's, zeroed where it stands: no temporary
+            if (!built && (r.block == 1 || deducing)) continue;     // a declarator's, zeroed where it stands: no temporary
             r.kind = 'a', r.type = u, r.serial = 0, r.block = 0, r.argument = false, castOf = nullptr;
         }
         if (r.kind == 'M') {     // a read's `o.f()` over a dependent `o`: completeCall's result slot where the bound call returns a class
