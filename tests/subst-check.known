@@ -55,6 +55,8 @@ template-subst-madepads x86_64-linux 1
 template-subst-madepads x86_64-windows 1
 template-subst-mcall x86_64-linux 1
 template-subst-mcall x86_64-windows 1
+template-subst-member-call-local x86_64-linux 1
+template-subst-member-call-local x86_64-windows 1
 template-subst-member-result x86_64-linux 1
 template-subst-member-result x86_64-windows 1
 template-subst-memberarg x86_64-linux 1

@@ -6792,9 +6792,7 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     while (u != up.end() && p_.syntaxTree_.node(u->second).kind == Kind::Paren) at = u->second, u = up.find(at.v);
                     const bool paired = u != up.end() && prvaluePair(u->second, s) != nullptr;     // `a.base() != b.base()`: boundOperator's pair
                     const Kind by = u != up.end() ? p_.syntaxTree_.node(u->second).kind : Kind::Null;
-                    const Type *of = rt->isReference() ? rt->referent() : rt;     // a `const T &` bound to a temporary has its destructor, the replay's to lay
-                    const bool taken = by == Kind::Member || by == Kind::ExprStmt || by == Kind::Call || ofLateUser(id) ||     // asked of its user once chosen
-                                       (by == Kind::Var && (rt->isReference() || !of->hasDestructor() || !need(s, p_.declaredTypes_.at(u->second.v)).type->isReference()));
+                    const bool taken = by == Kind::Member || by == Kind::ExprStmt || by == Kind::Call || by == Kind::Var || ofLateUser(id);     // asked of its user once chosen
                     if (!paired && !taken && !(rt->isReference() ? rt->referent() : rt)->unqualified()->isScalar() && !rt->isVoid())
                         return "a member call on a class the read named over its parameter, returning a class, whose operators the replay chooses";
                     (*calls)[id.v] = (*calls)[callee.v] = chosen;

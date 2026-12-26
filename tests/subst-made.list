@@ -1879,3 +1879,9 @@ template-subst-class-arguments x86_64-windows 15 member: substituted with no rep
 template-subst-class-arguments x86_64-windows 27 substituted with no replay
 template-subst-class-arguments tms6747 15 member: substituted with no replay
 template-subst-class-arguments tms6747 27 substituted with no replay
+template-subst-member-call-local x86_64-linux 6 member: substituted with no replay
+template-subst-member-call-local x86_64-linux 2 substituted with no replay
+template-subst-member-call-local x86_64-windows 6 member: substituted with no replay
+template-subst-member-call-local x86_64-windows 2 substituted with no replay
+template-subst-member-call-local tms6747 6 member: substituted with no replay
+template-subst-member-call-local tms6747 2 substituted with no replay
