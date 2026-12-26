@@ -6833,7 +6833,11 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
                     const Kind at = up.count(id.v) != 0 ? p_.syntaxTree_.node(up.at(id.v)).kind : Kind::Block;     // the replay's elided temporaries
                     // R5 (m8r5e79): or a call's argument, `value_type(k, V())`, its temporary the lowering's own (map:97)
                     const bool argument = at == Kind::Call && p_.syntaxTree_.child(up.at(id.v), 0).v != id.v;
-                    if (at != Kind::Return && at != Kind::Var && at != Kind::Assign && !argument)     // m8r5e62: split by where it stands
+                    // `T();`, a statement: made unless its destructor guards it or its constructor's defaults lay temporaries
+                    const Type *made = need(s, p_.castTypes_.at(id.v)).type;
+                    const bool unread = at == Kind::ExprStmt && made != nullptr && !made->unqualified()->hasDestructor() &&
+                                        (built == static_cast<std::size_t>(-1) || p_.lookup_.functions_[built].params.empty());
+                    if (at != Kind::Return && at != Kind::Var && at != Kind::Assign && !argument && !unread)     // m8r5e62: split by where it stands
                         return "a value-initialised class `T()` but a return's, a declarator's or an assignment's, whose temporary the replay lays a slot for, under " +
                                std::string(syntax::kindName(at)) + castShape(id, s);
                     if (built != static_cast<std::size_t>(-1)) (*calls)[id.v] = built;     // Typer::boundCall's Temporary
@@ -9259,7 +9263,7 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             // `auto t = T();`: the reading its type is deduced over lays the replay a temporary too, ahead of the declarator's
             const bool deducing = !r.argument && r.block == 0 && k + 1 < read.size() && read[k + 1].kind == 'Z' && read[k + 1].block == 1 &&
                                   read[k + 1].type == r.type;
-            const Type *u = r.argument || r.block == 1 || deducing ? need(s, r.type).type : nullptr;
+            const Type *u = r.argument || r.block != 0 || deducing ? need(s, r.type).type : nullptr;
             if (u == nullptr || p_.dependentType(u) || !u->isStructOrUnion()) continue;
             u = u->unqualified();
             const std::uint32_t at = static_cast<std::uint32_t>(deducing ? read[k + 1].serial : r.serial);

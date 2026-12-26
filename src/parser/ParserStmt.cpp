@@ -2704,7 +2704,11 @@ Kept Parser::statementBody() {
     if (peek().is("{")) return block();
     if (consume(";")) return Kept(std::vector<Kept>());
 
-    ExprPtr e = endFullExpression(expr());
+    ExprPtr e = expr();
+    if (patternBody_ && frameLog_ != nullptr && !frameLog_->empty() && frameLog_->back().kind == 'Z' && e &&
+        frameLog_->back().serial == static_cast<int>(syn(e).v))
+        frameLog_->back().block = 2;     // `T();`: the statement's own value
+    e = endFullExpression(std::move(e));
     expect(";");
     return Kept(std::move(e));
 }
