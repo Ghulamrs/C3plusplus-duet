@@ -1955,11 +1955,12 @@ bool Templates::overClass(syntax::NodeId e, const Substituted &s) {
     return false;
 }
 
+static bool derivesFromClass(const Type *cls, const Type *want);
 // Each parameter of `f` a scalar by value, or a reference binding its lvalue argument of the same type as it is - a class's by `&`;
 // with `temporaries`, a `const T &` or `T &&` binding a scalar prvalue of T by the temporary it makes ([dcl.init.ref]/5.2.1.1), or
 // an arithmetic value of another type by the temporary its conversion makes ([dcl.init.ref]/5.4.2).
 static bool bindsAsItIs(const Signature &f, const std::vector<const Type *> &argTypes, bool temporaries = false, bool copies = false,
-                        const std::vector<std::size_t> *moved = nullptr, bool built = false, bool copied = false) {
+                        const std::vector<std::size_t> *moved = nullptr, bool built = false, bool copied = false, bool derived = false) {
     for (std::size_t k = 0; k < f.params.size() && k < argTypes.size(); k++) {
         const Type *given = (argTypes[k]->isReference() ? argTypes[k]->referent() : argTypes[k])->unqualified();
         // a class's xvalue by value of its own class, moved into the parameter by its move constructor
@@ -1986,6 +1987,9 @@ static bool bindsAsItIs(const Signature &f, const std::vector<const Type *> &arg
             (f.params[k]->isRValueReference() || f.params[k]->referent()->isConst()) && f.params[k]->referent()->unqualified() == given)
             continue;
         const Type *to = f.params[k]->isReference() ? f.params[k]->referent()->unqualified() : nullptr;
+        if (derived && to != nullptr && argTypes[k]->isReference() && !f.params[k]->isRValueReference() && given->isStructOrUnion() &&
+            derivesFromClass(given, to))
+            continue;     // `: B(o)` of a derived `o`, bound to its B
         if (to != nullptr && argTypes[k]->isReference() && !f.params[k]->isRValueReference() && to->isArray() && given->isArray() &&
             to->length() == given->length() && to->pointee()->unqualified() == given->pointee()->unqualified())
             continue;     // `const T (&a)[N]`
@@ -2241,7 +2245,6 @@ std::string Templates::argumentCopies(syntax::NodeId call, const Signature &call
     return std::string();
 }
 
-static bool derivesFromClass(const Type *cls, const Type *want);
 static bool openBase(const Type *cls, const Type *base);
 
 // Overload::bestViable over `set` for the bound argument types (an lvalue as a reference): a class candidate is ranked with the
@@ -2264,6 +2267,8 @@ std::string Templates::rankedBest(const std::vector<std::size_t> &set, const std
                 (f.params[q]->isReference() && !f.params[q]->isRValueReference() && !f.params[q]->referent()->isConst()))
                 continue;
             if (given[q]->unqualified()->isStructOrUnion() && noConversion(given[q], c)) { unviable = true; break; }
+            if (argTypes[q]->isReference() && f.params[q]->isReference() && !f.params[q]->isRValueReference() && p_.accessibleBaseOffset(given[q], c) > -1)
+                continue;     // its base, bound
             // `insert(value_type(a, b))` beside `insert(const pair<K, V> &)`: reached by a constructor alone, its templates made in a door's walk
             if (given[q]->unqualified()->isStructOrUnion() &&
                 (derivesFromClass(given[q], c) || (!noOneArgumentTemplate(c) && returnsConverted_ == nullptr) || !noConversionFunction(given[q], c)))
@@ -10725,7 +10730,7 @@ std::string Templates::constructorFor(const Type *mc, const std::vector<const Ty
         if (pc->isStructOrUnion() && !(bound[q]->isReference() ? bound[q]->referent() : bound[q])->unqualified()->isStructOrUnion()) bound[q] = pc;
     }
     if (f.access != Access::Public || f.deleted || (!how.defaults && argTypes.size() != f.params.size()) ||
-        !bindsAsItIs(f, bound, true, how.copies, how.moved, how.builtWinner))
+        !bindsAsItIs(f, bound, true, how.copies, how.moved, how.builtWinner, false, true))
         return what + " by a constructor not public, with defaults, or over a reference that binds no lvalue as it is";
     *chosen = &f;
     return std::string();

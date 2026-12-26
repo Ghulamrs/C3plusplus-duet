@@ -1960,3 +1960,6 @@ template-subst-virtual-base-entries tms6747 25 member: substituted with no repla
 template-subst-virtual-base-static x86_64-linux 13 member: substituted with no replay
 template-subst-virtual-base-static x86_64-windows 13 member: substituted with no replay
 template-subst-virtual-base-static tms6747 13 member: substituted with no replay
+template-subst-entry-names-derived x86_64-linux 9 member: substituted with no replay
+template-subst-entry-names-derived x86_64-windows 9 member: substituted with no replay
+template-subst-entry-names-derived tms6747 9 member: substituted with no replay
