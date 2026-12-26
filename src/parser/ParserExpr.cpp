@@ -3370,6 +3370,7 @@ ExprPtr Parser::postfix() {
             }
             const Member *m = in->findMember(name);
             if (!m && leftOutBase(in)) { n = zeroOf(dependentResult()); continue; }
+            if (!m) refuseHeldClass(in);
             if (!m) src_.fail(pos, "'" + in->describe() + "' has no member '" + name + "'");
             if (m->ambiguous) refuseAmbiguousMember(in, *m, pos);
             checkAccessible(obj, *m, pos);
@@ -3456,6 +3457,7 @@ ExprPtr Parser::postfix() {
             }
             const Member *m = in->findMember(name);
             if (!m && leftOutBase(in)) { n = zeroOf(dependentResult()); continue; }
+            if (!m) refuseHeldClass(in);
             if (!m) src_.fail(pos, "'" + in->describe() + "' has no member '" + name + "'");
             if (m->ambiguous) refuseAmbiguousMember(in, *m, pos);
             checkAccessible(obj, *m, pos);

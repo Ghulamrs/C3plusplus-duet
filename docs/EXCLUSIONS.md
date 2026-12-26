@@ -209,7 +209,7 @@ is left:
   `src/parser/ParserType.cpp:128`
 - **`sizeof` of a template parameter in a signature outside a template argument
   or a `decltype`** - an array bound, `void f(T, int (*)[sizeof(T)])`, whose
-  Itanium spelling was not measured. `src/parser/ParserExpr.cpp:3919`
+  Itanium spelling was not measured. `src/parser/ParserExpr.cpp:3921`
 
 ## Classes, members and friends
 
