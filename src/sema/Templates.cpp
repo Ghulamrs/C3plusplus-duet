@@ -1126,7 +1126,7 @@ std::string Templates::resultsTaken(syntax::NodeId body, const std::vector<synta
             const Type *const to = k == syntax::Kind::Assign && i == 1 ? armUnder(st.child(n, 0), s, made.calls, made.members, &lvalue) : nullptr;     // assignedValue's
             const bool chosen = made.calls.count(n.v) != 0 || (to != nullptr && to->unqualified()->isStructOrUnion());
             const bool taken = k == syntax::Kind::Member || (k == syntax::Kind::Call && i != 0) || k == syntax::Kind::Cast || k == syntax::Kind::ExprStmt ||
-                               ((k == syntax::Kind::Var || k == syntax::Kind::Return) && !scalar) || chosen;
+                               (k == syntax::Kind::Conditional && i != 0) || ((k == syntax::Kind::Var || k == syntax::Kind::Return) && !scalar) || chosen;
             if (!taken) return "a deduced call's class result where a scalar is wanted, which the replay converts";
         }
     }
@@ -2739,8 +2739,14 @@ bool Templates::memberTypeTemporary(syntax::NodeId call, const Substituted &s, c
         return true;
     }
     else if (injected && (f = constCopy(cls, argTypes)) != nullptr) {}     // no template's trial: [over.match.best]/1.6
-    else if ((*why = constructorFor(cls, argTypes, "a class temporary of a member type", &f, convertingRanking(cls, argTypes, call, zeros).withMoved(&moved))).empty() && f == nullptr)
+    else if ((*why = constructorFor(cls, argTypes, "a class temporary of a member type", &f, convertingRanking(cls, argTypes, call, zeros).withMoved(&moved))).empty() && f == nullptr) {
+        if (argTypes.size() == 1 && boundTo(argTypes[0]) == cls && plainsHeld_ != nullptr && !cls->nonTrivialCopy() && !cls->hasDestructor()) {     // `P(make(k))`
+            (*plainsHeld_)[call.v] = (*plainsHeld_)[st.child(call, 0).v] = cls;
+            *chosen = static_cast<std::size_t>(-1);
+            return true;
+        }
         *why = "a class temporary of a member type copied as bytes";
+    }
     for (std::size_t q = 0; why->empty() && f != nullptr && q < moved.size(); q++) {     // `function(std::move(f))`: F's bytes alone
         const Type *pc = moved[q] < f->params.size() && !f->params[moved[q]]->isReference() ? f->params[moved[q]]->unqualified() : nullptr;
         if (pc != nullptr && (pc->nonTrivialCopy() || p_.destructorOf(pc) != nullptr))
@@ -7422,14 +7428,16 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
         const Type *r = calls->count(v.v) != 0 ? p_.lookup_.functions_[calls->at(v.v)].returns : nullptr;
         const Signature *d = cls->isStructOrUnion() ? p_.destructorOf(cls) : nullptr;
         if (r == nullptr) r = readResult(v);
-        if (r != nullptr && r->isReference() && cls->isStructOrUnion() && cls->isComplete()) {     // `T x = f(k);`, f's an lvalue: a copy after all
+        if ((r == nullptr || r->isReference() || r->unqualified() != cls) && cls->isStructOrUnion() && cls->isComplete()) {     // `T x = f(k);`, f's an lvalue, or `H h(f<T>(k));`
             std::size_t chosen = 0;
             const std::string why = ownedLocal(var, s, *calls, &chosen);
-            if (!why.empty()) return "a local of a class from a call that returns a reference: " + why;
+            if (why == NotChosen && castsHeld_ != nullptr) castsHeld_->push_back(var.v);
+            if (why == NotChosen && castsHeld_ != nullptr) continue;
+            if (!why.empty()) return "a local of a class from a call: " + why;
             if (chosen != static_cast<std::size_t>(-1)) (*calls)[var.v] = chosen;
             continue;
         }
-        if (r == nullptr || r->isReference() || r->unqualified() != cls || plainsHeld_ == nullptr || (d != nullptr && (d->access != Access::Public || d->deleted)))
+        if (r == nullptr || !cls->isStructOrUnion() || r->unqualified() != cls || plainsHeld_ == nullptr || (d != nullptr && (d->access != Access::Public || d->deleted)))
             return "a local of a class from a call the walk chose no function returning that class for";
         (*plainsHeld_)[var.v] = cls;
     }

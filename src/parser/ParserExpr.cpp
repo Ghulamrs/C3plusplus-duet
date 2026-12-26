@@ -1177,7 +1177,10 @@ ExprPtr Parser::primary(Program *program) {
         // R5 (m8r5e74): `pair<T1, T2>(a, b)`, a class template-id's temporary over the parameters - its class, for the binding.
         const bool classId = patternBody_ && argGen_ != gen && name.find('<') != std::string::npos && name[name.size() - 1] == '>' && r &&
                              r->type() != nullptr && r->type()->isStructOrUnion() && dependentType(r->type()) && isClassTemplate(name.substr(0, name.find('<')));
-        if (classId) templateIdCallees_[call[0].v] = r->type();
+        const bool fixedClass = patternBody_ && unqualified && r && r->type() != nullptr && r->type()->isStructOrUnion() && !dependentType(r->type()) &&
+                                !hasConstructors(r->type()->tag()) && lookup_.findTypedef(name) == r->type() &&
+                                lookup_.overloadsOf(name) == nullptr;     // `P(make<T>(k))`
+        if (classId || fixedClass) templateIdCallees_[call[0].v] = r->type();
         const auto waited = patternBody_ && argGen_ != gen ? waitedScope_.find(k - 1) : waitedScope_.end();
         // `typename Tag<It>::type(t)`: a scope the read waited for may name a member type too
         if ((unqualified || typeOnly || qualified || classId || waited != waitedScope_.end()) && patternBody_)
