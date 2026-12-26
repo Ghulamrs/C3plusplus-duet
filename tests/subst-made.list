@@ -1807,3 +1807,18 @@ template-subst-valueinit-class-statement x86_64-windows 2 member template: subst
 template-subst-valueinit-class-statement tms6747 14 substituted with no replay
 template-subst-valueinit-class-statement tms6747 5 member: substituted with no replay
 template-subst-valueinit-class-statement tms6747 2 member template: substituted with no replay
+typename-temporary x86_64-linux 2 substituted with no replay
+template-subst-nestpath x86_64-linux 1 substituted with no replay
+template-subst-scoped-member-type-temporary x86_64-linux 7 substituted with no replay
+template-subst-scoped-member-type-temporary x86_64-linux 7 member: substituted with no replay
+template-subst-scoped-member-type-temporary x86_64-linux 1 member template: substituted with no replay
+typename-temporary x86_64-windows 2 substituted with no replay
+template-subst-nestpath x86_64-windows 1 substituted with no replay
+template-subst-scoped-member-type-temporary x86_64-windows 7 substituted with no replay
+template-subst-scoped-member-type-temporary x86_64-windows 7 member: substituted with no replay
+template-subst-scoped-member-type-temporary x86_64-windows 1 member template: substituted with no replay
+typename-temporary tms6747 2 substituted with no replay
+template-subst-nestpath tms6747 1 substituted with no replay
+template-subst-scoped-member-type-temporary tms6747 7 substituted with no replay
+template-subst-scoped-member-type-temporary tms6747 7 member: substituted with no replay
+template-subst-scoped-member-type-temporary tms6747 1 member template: substituted with no replay

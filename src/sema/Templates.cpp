@@ -2559,6 +2559,14 @@ const Type *Templates::memberTypeCalled(syntax::NodeId callee, const Substituted
     const syntax::Tree &st = p_.syntaxTree_;
     const auto held = callee.valid() ? p_.templateIdCallees_.find(callee.v) : p_.templateIdCallees_.end();
     if (held != p_.templateIdCallees_.end()) return need(s, held->second).type;     // R5 (m8r5e74): `pair<T1, T2>(a, b)`'s class
+    const auto scoped = callee.valid() ? p_.scopedCallees_.find(callee.v) : p_.scopedCallees_.end();
+    if (scoped != p_.scopedCallees_.end()) {     // `typename Tag<It>::type(t)`: a member type of the class the scope makes, no function
+        const Type *in = scoped->second.first != nullptr ? need(s, scoped->second.first).type : nullptr;
+        in = in == nullptr ? nullptr : (in->isReference() ? in->referent() : in)->unqualified();
+        if (in == nullptr || !in->isStructOrUnion() || p_.dependentType(in) || !in->isComplete()) return nullptr;
+        const std::string name = in->tag() + "::" + scoped->second.second;
+        return p_.lookup_.overloadsOf(name) == nullptr ? p_.lookup_.findTypedef(name) : nullptr;
+    }
     const bool named = callee.valid() && ((st.node(callee).marks & syntax::DependentName) != 0 ||
                                           ((st.node(callee).marks & syntax::TypeDependent) != 0 && p_.resolutions_.count(callee.v) == 0));
     const auto r = callee.valid() && !named && st.node(callee).kind == syntax::Kind::Name ? p_.resolutions_.find(callee.v) : p_.resolutions_.end();
@@ -7101,8 +7109,10 @@ std::string Templates::substShape(syntax::NodeId body, const Substituted &s, std
     for (std::size_t q = 0; q < scoped.size(); q++) {
         std::size_t chosen = 0;
         const Type *full = nullptr;
-        const std::string why = scopedCall(syntax::NodeId(scoped[q]), s, *calls, &chosen, &full);
+        std::string why;
+        if (!memberTypeTemporary(syntax::NodeId(scoped[q]), s, *calls, &chosen, &why)) why = scopedCall(syntax::NodeId(scoped[q]), s, *calls, &chosen, &full);
         if (!why.empty()) return why + "; its callee " + calleeShape(syntax::NodeId(scoped[q]), s);
+        if (chosen == static_cast<std::size_t>(-1)) continue;     // a plain class's temporary (plainsHeld_)
         if (full != nullptr) (*members)[scoped[q]] = full;
         (*calls)[scoped[q]] = (*calls)[p_.syntaxTree_.child(syntax::NodeId(scoped[q]), 0).v] = chosen;
     }
