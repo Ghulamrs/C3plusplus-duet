@@ -9422,14 +9422,16 @@ std::string Templates::layFrame(const std::vector<FrameEvent> &read, const std::
             const Type *mc = u != nullptr && !p_.dependentType(u) && u->isArray() ? memberClass(u) : nullptr;
             const Signature *c = mc != nullptr && !mc->tag().empty() && p_.lookup_.overloadsOf(Parser::constructorKey(mc->tag())) != nullptr
                                  ? p_.classes_.defaultConstructorOf(mc) : nullptr;
-            if (c == nullptr || !c->params.empty()) continue;     // one with defaults: their temporaries first, the replay's yet
+            if (c == nullptr) continue;
             r.kind = 'a', r.type = p_.types_.intType(), castOf = nullptr;
+            if (p_.destructorOf(mc) != nullptr && !p_.target_.microsoftNames()) bound.push_back(p_.types_.pointerTo(p_.types_.get(Kind::Void)));     // guardElements' pad
         }
         if (r.kind == 'Q') {     // a read's `: m()` of a dependent member: the temporaries of the defaults its bound default constructor takes
             const Type *u = substitute(s, r.type, At{ p_.at_ }).type;
             if (u == nullptr || p_.dependentType(u)) return "a value-initialised member: a type the binding does not carry";
             std::vector<const Type *> slots;
-            if (!u->unqualified()->isStructOrUnion() || defaultedDefault(u->unqualified(), &slots) == nullptr || slots.empty()) continue;
+            const Type *mc = memberClass(u);
+            if (mc == nullptr || defaultedDefault(mc, &slots) == nullptr || slots.empty()) continue;
             r.kind = 'a', r.type = slots.front(), r.serial = 0, r.block = 0, castOf = nullptr;
             bound.assign(slots.begin() + 1, slots.end());
         }
@@ -10359,12 +10361,12 @@ std::string Templates::membersBuilt(const PendingBody &body, const std::string &
     for (const Member &m : cls->members()) {
         const Type *mc = m.declaredIn == nullptr ? p_.constructedClass(m) : nullptr;
         if (mc == nullptr) continue;
-        if (cls->kind() == Kind::Union || m.anonUnion != nullptr || m.type->isArray() || (named.count(m.name) == 0 && p_.memberInit_.count(body.tag + "::" + m.name) != 0))
+        if (cls->kind() == Kind::Union || m.anonUnion != nullptr || (m.type->isArray() && named.count(m.name) != 0) || (named.count(m.name) == 0 && p_.memberInit_.count(body.tag + "::" + m.name) != 0))
             return "a class-typed member in a union or an array, or with an initialiser of its own";
         const std::map<std::string, syntax::NodeId>::const_iterator e = named.find(m.name);
         const Signature *c = e != named.end() ? nullptr : p_.classes_.defaultConstructorOf(mc);
         std::string key = symbol + "|" + m.name + "|0";
-        const Signature *defaulted = e != named.end() && st.node(e->second).count == 0 ? defaultedDefault(mc) : nullptr;
+        const Signature *defaulted = e == named.end() || st.node(e->second).count == 0 ? defaultedDefault(mc) : nullptr;
         if (defaulted != nullptr) c = defaulted;
         else if (e != named.end()) {
             const std::string why = memberConstructor(e->second, mc, s, b->second, &c);
@@ -10382,14 +10384,18 @@ std::string Templates::membersBuilt(const PendingBody &body, const std::string &
         if (guardOwed(mc, had != nullptr ? had->type : nullptr)) guards->push_back(d->symbol);
         if (d != nullptr && pads != nullptr) pads->push_back(d->symbol);
         std::vector<const Type *> ps(1, p_.types_.pointerTo(mc));
+        if (d != nullptr && m.type->isArray())     // guardElements' record: the loop that destroys the elements built
+            out->push_back(std::make_pair(symbol + "|~[]" + m.name + "|0",
+                BuiltBy{ p_.vectorDestructor(mc, 0), p_.types_.functionType(p_.types_.get(Kind::Void), { ps[0], p_.types_.get(p_.target_.sizeType()) }, false), false, false }));
         if (c == nullptr) {     // copied as its bytes (constructMember's `$bytes`), its signature the member's type
             out->push_back(std::make_pair(key, BuiltBy{ "$bytes", m.type, false, false }));
             continue;
         }
         ps.insert(ps.end(), c->params.begin(), c->params.end());
         out->push_back(std::make_pair(key, BuiltBy{ c->symbol, p_.types_.functionType(p_.types_.get(Kind::Void), ps, false), zeroed, defaulted != nullptr }));
-        if (defaulted != nullptr)
-            p_.memberDefaults_[symbol + "|^." + m.name] = defaultsOf(static_cast<std::size_t>(defaulted - &p_.lookup_.functions_[0]), mc)->group;
+        if (defaulted == nullptr) continue;
+        const DefaultsRead own = readDefaults(static_cast<std::size_t>(defaulted - &p_.lookup_.functions_[0]), mc);     // its own strings, as the replay's
+        p_.memberDefaults_[symbol + "|^." + m.name] = own.group, defaultsWithin(own, symbol);
     }
     return std::string();
 }
@@ -15753,13 +15759,15 @@ std::vector<std::vector<const Type *> > Templates::valueInitArguments(syntax::No
 // R5: the defaults `T()` leaves to constructor `f` of `cls`, read once beside the program; null where they leave no group.
 const Templates::DefaultsRead *Templates::defaultsOf(std::size_t f, const Type *cls) {
     std::map<std::size_t, DefaultsRead>::iterator d = defaultsRead_.find(f);
-    if (d == defaultsRead_.end()) {
-        DefaultsRead r;
-        r.owner = p_.currentFunction_.empty() ? p_.defaultsOwner_ : p_.currentFunction_;
-        r.group = p_.temporaryDefaultsRead(cls, p_.lookup_.functions_[f], p_.lookup_.functions_[f].pos, &r.slots);
-        d = defaultsRead_.insert(std::make_pair(f, r)).first;
-    }
+    if (d == defaultsRead_.end()) d = defaultsRead_.insert(std::make_pair(f, readDefaults(f, cls))).first;
     return d->second.group.valid() ? &d->second : nullptr;
+}
+
+Templates::DefaultsRead Templates::readDefaults(std::size_t f, const Type *cls) {
+    DefaultsRead r;
+    r.owner = p_.currentFunction_.empty() ? p_.defaultsOwner_ : p_.currentFunction_;
+    r.group = p_.temporaryDefaultsRead(cls, p_.lookup_.functions_[f], p_.lookup_.functions_[f].pos, &r.slots);
+    return r;
 }
 
 // A default that is itself a `T()` completed from defaults (`Chain(Counted c = Counted())`): the read noted its group under

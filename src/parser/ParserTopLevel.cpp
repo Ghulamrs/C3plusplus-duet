@@ -1399,6 +1399,7 @@ void Parser::topLevel(Program &program) {
                 memberDefaultFor_.clear();
                 std::vector<ExprPtr> none;
                 if (!one && memberOf->kind() != Kind::Union && m->anonUnion == nullptr) {
+                    if (patternBody_ && dependentType(m->type)) logFrame('Q', m->type, 0, 0, 0, &m->name);     // its constructor's defaults
                     if (patternBody_ && m->type->isArray() && dependentType(m->type)) logFrame('A', m->type, 0, frameSize_);     // its elements' counter, if built
                     Effect built = constructMember(d.qualifier, memberOf, *m, thisOffset_, none, d.pos, false);
                     one = built.expr != nullptr;

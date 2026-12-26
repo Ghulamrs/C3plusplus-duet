@@ -18,6 +18,8 @@ template-member-not-instantiated x86_64-linux 1
 template-member-not-instantiated x86_64-windows 1
 template-sfinae-leading-decltype x86_64-linux 1
 template-sfinae-leading-decltype x86_64-windows 1
+template-subst-array-member-built x86_64-linux 5
+template-subst-array-member-built x86_64-windows 5
 template-subst-assign-const-result x86_64-linux 1
 template-subst-assign-const-result x86_64-windows 1
 template-subst-assigned-temporary x86_64-linux 2
